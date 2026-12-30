@@ -1,0 +1,90 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Codex is configured. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-connected",
+      "panel": "setup-connected",
+      "events": [],
+      "anchors": {
+        "setup-connected--back": "connect/close",
+        "setup-connected-4": "connect/client",
+        "setup-connected--c0": "connect/client/0",
+        "setup-connected--c1": "connect/client/1",
+        "setup-connected--c2": "connect/client/2",
+        "setup-connected--c3": "connect/client/3",
+        "setup-connected--c4": "connect/client/4",
+        "setup-connected--c5": "connect/client/5",
+        "setup-connected--c6": "connect/client/6",
+        "setup-connected--c7": "connect/client/7",
+        "setup-connected--c8": "connect/client/8",
+        "setup-connected--c9": "connect/client/9",
+        "setup-connected--guide": "connect/guide",
+        "setup-connected-38": "connect/details",
+        "setup-connected-39": "connect/heading",
+        "setup-connected-40": "connect/privacy",
+        "setup-connected--default": "connect/access",
+        "setup-connected--option0": "switch/One tool for each operation",
+        "setup-connected--option1": "switch/Web pages",
+        "setup-connected-53": "connect/target",
+        "setup-connected-54": "connect/file",
+        "setup-connected--remove": "connect/remove",
+        "setup-connected--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-connected-light",
+      "panel": "setup-connected-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-connected-light--back": "connect/close",
+        "setup-connected-light-4": "connect/client",
+        "setup-connected-light--c0": "connect/client/0",
+        "setup-connected-light--c1": "connect/client/1",
+        "setup-connected-light--c2": "connect/client/2",
+        "setup-connected-light--c3": "connect/client/3",
+        "setup-connected-light--c4": "connect/client/4",
+        "setup-connected-light--c5": "connect/client/5",
+        "setup-connected-light--c6": "connect/client/6",
+        "setup-connected-light--c7": "connect/client/7",
+        "setup-connected-light--c8": "connect/client/8",
+        "setup-connected-light--c9": "connect/client/9",
+        "setup-connected-light--guide": "connect/guide",
+        "setup-connected-light-38": "connect/details",
+        "setup-connected-light-39": "connect/heading",
+        "setup-connected-light-40": "connect/privacy",
+        "setup-connected-light--default": "connect/access",
+        "setup-connected-light--option0": "switch/One tool for each operation",
+        "setup-connected-light--option1": "switch/Web pages",
+        "setup-connected-light-53": "connect/target",
+        "setup-connected-light-54": "connect/file",
+        "setup-connected-light--remove": "connect/remove",
+        "setup-connected-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

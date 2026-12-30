@@ -1,0 +1,92 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Add a local ACP program. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-provider-add",
+      "panel": "setup-provider-add",
+      "events": [],
+      "anchors": {
+        "setup-provider-add--back": "settings/close",
+        "setup-provider-add--search": "settings/search",
+        "setup-provider-add-25": "settings/sections",
+        "setup-provider-add--section0": "settings/section/appearance",
+        "setup-provider-add--section1": "settings/section/files",
+        "setup-provider-add--section2": "settings/section/agents",
+        "setup-provider-add--section3": "settings/section/voice",
+        "setup-provider-add--section4": "settings/section/shortcuts",
+        "setup-provider-add--section5": "settings/section/about",
+        "setup-provider-add--reset": "settings/reset",
+        "setup-provider-add--add": "providers/add",
+        "setup-provider-add--t3": "providers/t3",
+        "setup-provider-add--links": "switch/Open pasted links",
+        "setup-provider-add--style": "agent-name-style",
+        "setup-provider-add--custom": "agent-custom-names",
+        "setup-provider-add--names": "switch/Let agents choose their own names",
+        "setup-provider-add--clients": "switch/Show client names",
+        "setup-provider-add--connect": "agents/connect",
+        "setup-provider-add--defaults": "agents/permissions",
+        "setup-provider-add--type": "providers/type",
+        "setup-provider-add--name": "providers/name",
+        "setup-provider-add--executable": "providers/executable",
+        "setup-provider-add--args": "providers/args",
+        "setup-provider-add--save": "providers/save"
+      }
+    },
+    "light": {
+      "frame": "setup-provider-add-light",
+      "panel": "setup-provider-add-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-provider-add-light--back": "settings/close",
+        "setup-provider-add-light--search": "settings/search",
+        "setup-provider-add-light-25": "settings/sections",
+        "setup-provider-add-light--section0": "settings/section/appearance",
+        "setup-provider-add-light--section1": "settings/section/files",
+        "setup-provider-add-light--section2": "settings/section/agents",
+        "setup-provider-add-light--section3": "settings/section/voice",
+        "setup-provider-add-light--section4": "settings/section/shortcuts",
+        "setup-provider-add-light--section5": "settings/section/about",
+        "setup-provider-add-light--reset": "settings/reset",
+        "setup-provider-add-light--add": "providers/add",
+        "setup-provider-add-light--t3": "providers/t3",
+        "setup-provider-add-light--links": "switch/Open pasted links",
+        "setup-provider-add-light--style": "agent-name-style",
+        "setup-provider-add-light--custom": "agent-custom-names",
+        "setup-provider-add-light--names": "switch/Let agents choose their own names",
+        "setup-provider-add-light--clients": "switch/Show client names",
+        "setup-provider-add-light--connect": "agents/connect",
+        "setup-provider-add-light--defaults": "agents/permissions",
+        "setup-provider-add-light--type": "providers/type",
+        "setup-provider-add-light--name": "providers/name",
+        "setup-provider-add-light--executable": "providers/executable",
+        "setup-provider-add-light--args": "providers/args",
+        "setup-provider-add-light--save": "providers/save"
+      }
+    }
+  },
+  "key": "settings"
+}

@@ -1,0 +1,90 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Remove the Ink entry. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-remove",
+      "panel": "setup-remove",
+      "events": [],
+      "anchors": {
+        "setup-remove--back": "connect/close",
+        "setup-remove-4": "connect/client",
+        "setup-remove--c0": "connect/client/0",
+        "setup-remove--c1": "connect/client/1",
+        "setup-remove--c2": "connect/client/2",
+        "setup-remove--c3": "connect/client/3",
+        "setup-remove--c4": "connect/client/4",
+        "setup-remove--c5": "connect/client/5",
+        "setup-remove--c6": "connect/client/6",
+        "setup-remove--c7": "connect/client/7",
+        "setup-remove--c8": "connect/client/8",
+        "setup-remove--c9": "connect/client/9",
+        "setup-remove--guide": "connect/guide",
+        "setup-remove-38": "connect/details",
+        "setup-remove-39": "connect/heading",
+        "setup-remove-40": "connect/privacy",
+        "setup-remove--default": "connect/access",
+        "setup-remove-45": "connect/target",
+        "setup-remove-46": "connect/file",
+        "setup-remove-47": "connect/change",
+        "setup-remove-61": "connect/note",
+        "setup-remove--write": "connect/write",
+        "setup-remove--cancel": "connect/cancel"
+      }
+    },
+    "light": {
+      "frame": "setup-remove-light",
+      "panel": "setup-remove-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-remove-light--back": "connect/close",
+        "setup-remove-light-4": "connect/client",
+        "setup-remove-light--c0": "connect/client/0",
+        "setup-remove-light--c1": "connect/client/1",
+        "setup-remove-light--c2": "connect/client/2",
+        "setup-remove-light--c3": "connect/client/3",
+        "setup-remove-light--c4": "connect/client/4",
+        "setup-remove-light--c5": "connect/client/5",
+        "setup-remove-light--c6": "connect/client/6",
+        "setup-remove-light--c7": "connect/client/7",
+        "setup-remove-light--c8": "connect/client/8",
+        "setup-remove-light--c9": "connect/client/9",
+        "setup-remove-light--guide": "connect/guide",
+        "setup-remove-light-38": "connect/details",
+        "setup-remove-light-39": "connect/heading",
+        "setup-remove-light-40": "connect/privacy",
+        "setup-remove-light--default": "connect/access",
+        "setup-remove-light-45": "connect/target",
+        "setup-remove-light-46": "connect/file",
+        "setup-remove-light-47": "connect/change",
+        "setup-remove-light-61": "connect/note",
+        "setup-remove-light--write": "connect/write",
+        "setup-remove-light--cancel": "connect/cancel"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

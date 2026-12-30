@@ -1,0 +1,66 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "File preferences reset. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-files-reset",
+      "panel": "setup-files-reset",
+      "events": [],
+      "anchors": {
+        "setup-files-reset--back": "settings/close",
+        "setup-files-reset--search": "settings/search",
+        "setup-files-reset-25": "settings/sections",
+        "setup-files-reset--section0": "settings/section/appearance",
+        "setup-files-reset--section1": "settings/section/files",
+        "setup-files-reset--section2": "settings/section/agents",
+        "setup-files-reset--section3": "settings/section/voice",
+        "setup-files-reset--section4": "settings/section/shortcuts",
+        "setup-files-reset--section5": "settings/section/about",
+        "setup-files-reset--auto": "switch/Save changes automatically",
+        "setup-files-reset--fonts": "switch/Download fonts for imports"
+      }
+    },
+    "light": {
+      "frame": "setup-files-reset-light",
+      "panel": "setup-files-reset-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-files-reset-light--back": "settings/close",
+        "setup-files-reset-light--search": "settings/search",
+        "setup-files-reset-light-25": "settings/sections",
+        "setup-files-reset-light--section0": "settings/section/appearance",
+        "setup-files-reset-light--section1": "settings/section/files",
+        "setup-files-reset-light--section2": "settings/section/agents",
+        "setup-files-reset-light--section3": "settings/section/voice",
+        "setup-files-reset-light--section4": "settings/section/shortcuts",
+        "setup-files-reset-light--section5": "settings/section/about",
+        "setup-files-reset-light--auto": "switch/Save changes automatically",
+        "setup-files-reset-light--fonts": "switch/Download fonts for imports"
+      }
+    }
+  },
+  "key": "settings"
+}

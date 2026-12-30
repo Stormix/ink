@@ -1,0 +1,94 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Add Ink to Codex. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-connect",
+      "panel": "setup-connect",
+      "events": [],
+      "anchors": {
+        "setup-connect--back": "connect/close",
+        "setup-connect-4": "connect/client",
+        "setup-connect--c0": "connect/client/0",
+        "setup-connect--c1": "connect/client/1",
+        "setup-connect--c2": "connect/client/2",
+        "setup-connect--c3": "connect/client/3",
+        "setup-connect--c4": "connect/client/4",
+        "setup-connect--c5": "connect/client/5",
+        "setup-connect--c6": "connect/client/6",
+        "setup-connect--c7": "connect/client/7",
+        "setup-connect--c8": "connect/client/8",
+        "setup-connect--c9": "connect/client/9",
+        "setup-connect--guide": "connect/guide",
+        "setup-connect-38": "connect/details",
+        "setup-connect-39": "connect/heading",
+        "setup-connect-40": "connect/privacy",
+        "setup-connect--default": "connect/access",
+        "setup-connect--option0": "switch/One tool for each operation",
+        "setup-connect--option1": "switch/Web pages",
+        "setup-connect-53": "connect/target",
+        "setup-connect-54": "connect/file",
+        "setup-connect-55": "connect/change",
+        "setup-connect-69": "connect/note",
+        "setup-connect--write": "connect/write",
+        "setup-connect--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-connect-light",
+      "panel": "setup-connect-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-connect-light--back": "connect/close",
+        "setup-connect-light-4": "connect/client",
+        "setup-connect-light--c0": "connect/client/0",
+        "setup-connect-light--c1": "connect/client/1",
+        "setup-connect-light--c2": "connect/client/2",
+        "setup-connect-light--c3": "connect/client/3",
+        "setup-connect-light--c4": "connect/client/4",
+        "setup-connect-light--c5": "connect/client/5",
+        "setup-connect-light--c6": "connect/client/6",
+        "setup-connect-light--c7": "connect/client/7",
+        "setup-connect-light--c8": "connect/client/8",
+        "setup-connect-light--c9": "connect/client/9",
+        "setup-connect-light--guide": "connect/guide",
+        "setup-connect-light-38": "connect/details",
+        "setup-connect-light-39": "connect/heading",
+        "setup-connect-light-40": "connect/privacy",
+        "setup-connect-light--default": "connect/access",
+        "setup-connect-light--option0": "switch/One tool for each operation",
+        "setup-connect-light--option1": "switch/Web pages",
+        "setup-connect-light-53": "connect/target",
+        "setup-connect-light-54": "connect/file",
+        "setup-connect-light-55": "connect/change",
+        "setup-connect-light-69": "connect/note",
+        "setup-connect-light--write": "connect/write",
+        "setup-connect-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

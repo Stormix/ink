@@ -1,0 +1,92 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Duplicate provider name. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-provider-invalid",
+      "panel": "setup-provider-invalid",
+      "events": [],
+      "anchors": {
+        "setup-provider-invalid--back": "settings/close",
+        "setup-provider-invalid--search": "settings/search",
+        "setup-provider-invalid-25": "settings/sections",
+        "setup-provider-invalid--section0": "settings/section/appearance",
+        "setup-provider-invalid--section1": "settings/section/files",
+        "setup-provider-invalid--section2": "settings/section/agents",
+        "setup-provider-invalid--section3": "settings/section/voice",
+        "setup-provider-invalid--section4": "settings/section/shortcuts",
+        "setup-provider-invalid--section5": "settings/section/about",
+        "setup-provider-invalid--reset": "settings/reset",
+        "setup-provider-invalid--add": "providers/add",
+        "setup-provider-invalid--t3": "providers/t3",
+        "setup-provider-invalid--links": "switch/Open pasted links",
+        "setup-provider-invalid--style": "agent-name-style",
+        "setup-provider-invalid--custom": "agent-custom-names",
+        "setup-provider-invalid--names": "switch/Let agents choose their own names",
+        "setup-provider-invalid--clients": "switch/Show client names",
+        "setup-provider-invalid--connect": "agents/connect",
+        "setup-provider-invalid--defaults": "agents/permissions",
+        "setup-provider-invalid--type": "providers/type",
+        "setup-provider-invalid--name": "providers/name",
+        "setup-provider-invalid--executable": "providers/executable",
+        "setup-provider-invalid--args": "providers/args",
+        "setup-provider-invalid--save": "providers/save"
+      }
+    },
+    "light": {
+      "frame": "setup-provider-invalid-light",
+      "panel": "setup-provider-invalid-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-provider-invalid-light--back": "settings/close",
+        "setup-provider-invalid-light--search": "settings/search",
+        "setup-provider-invalid-light-25": "settings/sections",
+        "setup-provider-invalid-light--section0": "settings/section/appearance",
+        "setup-provider-invalid-light--section1": "settings/section/files",
+        "setup-provider-invalid-light--section2": "settings/section/agents",
+        "setup-provider-invalid-light--section3": "settings/section/voice",
+        "setup-provider-invalid-light--section4": "settings/section/shortcuts",
+        "setup-provider-invalid-light--section5": "settings/section/about",
+        "setup-provider-invalid-light--reset": "settings/reset",
+        "setup-provider-invalid-light--add": "providers/add",
+        "setup-provider-invalid-light--t3": "providers/t3",
+        "setup-provider-invalid-light--links": "switch/Open pasted links",
+        "setup-provider-invalid-light--style": "agent-name-style",
+        "setup-provider-invalid-light--custom": "agent-custom-names",
+        "setup-provider-invalid-light--names": "switch/Let agents choose their own names",
+        "setup-provider-invalid-light--clients": "switch/Show client names",
+        "setup-provider-invalid-light--connect": "agents/connect",
+        "setup-provider-invalid-light--defaults": "agents/permissions",
+        "setup-provider-invalid-light--type": "providers/type",
+        "setup-provider-invalid-light--name": "providers/name",
+        "setup-provider-invalid-light--executable": "providers/executable",
+        "setup-provider-invalid-light--args": "providers/args",
+        "setup-provider-invalid-light--save": "providers/save"
+      }
+    }
+  },
+  "key": "settings"
+}

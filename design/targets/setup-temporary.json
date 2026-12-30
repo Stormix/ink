@@ -1,0 +1,62 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Temporary access for Ada. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-temporary",
+      "panel": "setup-temporary",
+      "events": [],
+      "anchors": {
+        "setup-temporary-7": "connected-agents",
+        "setup-temporary-8": "person/milo",
+        "setup-temporary--rename0": "rename/milo",
+        "setup-temporary--access0": "agent-access/milo",
+        "setup-temporary-35": "person/ada",
+        "setup-temporary--rename1": "rename/ada",
+        "setup-temporary--access1": "agent-access/ada",
+        "setup-temporary--connect": "activity/connect",
+        "setup-temporary--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-temporary-light",
+      "panel": "setup-temporary-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-temporary-light-7": "connected-agents",
+        "setup-temporary-light-8": "person/milo",
+        "setup-temporary-light--rename0": "rename/milo",
+        "setup-temporary-light--access0": "agent-access/milo",
+        "setup-temporary-light-35": "person/ada",
+        "setup-temporary-light--rename1": "rename/ada",
+        "setup-temporary-light--access1": "agent-access/ada",
+        "setup-temporary-light--connect": "activity/connect",
+        "setup-temporary-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

@@ -1,0 +1,90 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Add a word. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-word",
+      "panel": "setup-word",
+      "events": [],
+      "anchors": {
+        "setup-word--back": "settings/close",
+        "setup-word--search": "settings/search",
+        "setup-word-25": "settings/sections",
+        "setup-word--section0": "settings/section/appearance",
+        "setup-word--section1": "settings/section/files",
+        "setup-word--section2": "settings/section/agents",
+        "setup-word--section3": "settings/section/voice",
+        "setup-word--section4": "settings/section/shortcuts",
+        "setup-word--section5": "settings/section/about",
+        "setup-word--voice": "switch/Voice input",
+        "setup-word--mic": "voice/microphone",
+        "setup-word--shortcut": "choice/Ctrl+Shift+D",
+        "setup-word--smart": "switch/Smart cleanup",
+        "setup-word--ai": "switch/AI cleanup",
+        "setup-word--add": "voice/add",
+        "setup-word-71": "voice/entry/0",
+        "setup-word--edit": "voice/edit/0",
+        "setup-word--remove": "voice/remove/0",
+        "setup-word--model": "voice/delete",
+        "setup-word--word": "voice/word",
+        "setup-word--heard": "voice/heard",
+        "setup-word--cancel": "voice/cancel-word",
+        "setup-word--save": "voice/save-word"
+      }
+    },
+    "light": {
+      "frame": "setup-word-light",
+      "panel": "setup-word-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-word-light--back": "settings/close",
+        "setup-word-light--search": "settings/search",
+        "setup-word-light-25": "settings/sections",
+        "setup-word-light--section0": "settings/section/appearance",
+        "setup-word-light--section1": "settings/section/files",
+        "setup-word-light--section2": "settings/section/agents",
+        "setup-word-light--section3": "settings/section/voice",
+        "setup-word-light--section4": "settings/section/shortcuts",
+        "setup-word-light--section5": "settings/section/about",
+        "setup-word-light--voice": "switch/Voice input",
+        "setup-word-light--mic": "voice/microphone",
+        "setup-word-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-word-light--smart": "switch/Smart cleanup",
+        "setup-word-light--ai": "switch/AI cleanup",
+        "setup-word-light--add": "voice/add",
+        "setup-word-light-71": "voice/entry/0",
+        "setup-word-light--edit": "voice/edit/0",
+        "setup-word-light--remove": "voice/remove/0",
+        "setup-word-light--model": "voice/delete",
+        "setup-word-light--word": "voice/word",
+        "setup-word-light--heard": "voice/heard",
+        "setup-word-light--cancel": "voice/cancel-word",
+        "setup-word-light--save": "voice/save-word"
+      }
+    }
+  },
+  "key": "settings"
+}

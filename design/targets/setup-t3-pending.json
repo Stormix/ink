@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Waiting for T3 Code. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-t3-pending",
+      "panel": "setup-t3-pending",
+      "events": [],
+      "anchors": {
+        "setup-t3-pending--back": "settings/close",
+        "setup-t3-pending--search": "settings/search",
+        "setup-t3-pending-25": "settings/sections",
+        "setup-t3-pending--section0": "settings/section/appearance",
+        "setup-t3-pending--section1": "settings/section/files",
+        "setup-t3-pending--section2": "settings/section/agents",
+        "setup-t3-pending--section3": "settings/section/voice",
+        "setup-t3-pending--section4": "settings/section/shortcuts",
+        "setup-t3-pending--section5": "settings/section/about",
+        "setup-t3-pending--reset": "settings/reset",
+        "setup-t3-pending--add": "providers/add",
+        "setup-t3-pending--t3": "providers/t3",
+        "setup-t3-pending--links": "switch/Open pasted links",
+        "setup-t3-pending--style": "agent-name-style",
+        "setup-t3-pending--custom": "agent-custom-names",
+        "setup-t3-pending--names": "switch/Let agents choose their own names",
+        "setup-t3-pending--clients": "switch/Show client names",
+        "setup-t3-pending--connect": "agents/connect",
+        "setup-t3-pending--defaults": "agents/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-t3-pending-light",
+      "panel": "setup-t3-pending-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-t3-pending-light--back": "settings/close",
+        "setup-t3-pending-light--search": "settings/search",
+        "setup-t3-pending-light-25": "settings/sections",
+        "setup-t3-pending-light--section0": "settings/section/appearance",
+        "setup-t3-pending-light--section1": "settings/section/files",
+        "setup-t3-pending-light--section2": "settings/section/agents",
+        "setup-t3-pending-light--section3": "settings/section/voice",
+        "setup-t3-pending-light--section4": "settings/section/shortcuts",
+        "setup-t3-pending-light--section5": "settings/section/about",
+        "setup-t3-pending-light--reset": "settings/reset",
+        "setup-t3-pending-light--add": "providers/add",
+        "setup-t3-pending-light--t3": "providers/t3",
+        "setup-t3-pending-light--links": "switch/Open pasted links",
+        "setup-t3-pending-light--style": "agent-name-style",
+        "setup-t3-pending-light--custom": "agent-custom-names",
+        "setup-t3-pending-light--names": "switch/Let agents choose their own names",
+        "setup-t3-pending-light--clients": "switch/Show client names",
+        "setup-t3-pending-light--connect": "agents/connect",
+        "setup-t3-pending-light--defaults": "agents/permissions"
+      }
+    }
+  },
+  "key": "settings"
+}

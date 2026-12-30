@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Other MCP clients. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-json",
+      "panel": "setup-json",
+      "events": [],
+      "anchors": {
+        "setup-json--back": "connect/close",
+        "setup-json-4": "connect/client",
+        "setup-json--c0": "connect/client/0",
+        "setup-json--c1": "connect/client/1",
+        "setup-json--c2": "connect/client/2",
+        "setup-json--c3": "connect/client/3",
+        "setup-json--c4": "connect/client/4",
+        "setup-json--c5": "connect/client/5",
+        "setup-json--c6": "connect/client/6",
+        "setup-json--c7": "connect/client/7",
+        "setup-json--c8": "connect/client/8",
+        "setup-json--c9": "connect/client/9",
+        "setup-json--guide": "connect/guide",
+        "setup-json-38": "connect/details",
+        "setup-json-39": "connect/heading",
+        "setup-json-40": "connect/privacy",
+        "setup-json--default": "connect/access",
+        "setup-json-47": "connect/preview",
+        "setup-json--copy": "connect/copy",
+        "setup-json--hide": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-json-light",
+      "panel": "setup-json-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-json-light--back": "connect/close",
+        "setup-json-light-4": "connect/client",
+        "setup-json-light--c0": "connect/client/0",
+        "setup-json-light--c1": "connect/client/1",
+        "setup-json-light--c2": "connect/client/2",
+        "setup-json-light--c3": "connect/client/3",
+        "setup-json-light--c4": "connect/client/4",
+        "setup-json-light--c5": "connect/client/5",
+        "setup-json-light--c6": "connect/client/6",
+        "setup-json-light--c7": "connect/client/7",
+        "setup-json-light--c8": "connect/client/8",
+        "setup-json-light--c9": "connect/client/9",
+        "setup-json-light--guide": "connect/guide",
+        "setup-json-light-38": "connect/details",
+        "setup-json-light-39": "connect/heading",
+        "setup-json-light-40": "connect/privacy",
+        "setup-json-light--default": "connect/access",
+        "setup-json-light-47": "connect/preview",
+        "setup-json-light--copy": "connect/copy",
+        "setup-json-light--hide": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

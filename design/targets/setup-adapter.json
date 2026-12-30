@@ -1,0 +1,80 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Adapter missing. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-adapter",
+      "panel": "setup-adapter",
+      "events": [],
+      "anchors": {
+        "setup-adapter--back": "connect/close",
+        "setup-adapter-4": "connect/client",
+        "setup-adapter--c0": "connect/client/0",
+        "setup-adapter--c1": "connect/client/1",
+        "setup-adapter--c2": "connect/client/2",
+        "setup-adapter--c3": "connect/client/3",
+        "setup-adapter--c4": "connect/client/4",
+        "setup-adapter--c5": "connect/client/5",
+        "setup-adapter--c6": "connect/client/6",
+        "setup-adapter--c7": "connect/client/7",
+        "setup-adapter--c8": "connect/client/8",
+        "setup-adapter--c9": "connect/client/9",
+        "setup-adapter--guide": "connect/guide",
+        "setup-adapter-38": "connect/details",
+        "setup-adapter-39": "connect/heading",
+        "setup-adapter-40": "connect/privacy",
+        "setup-adapter--default": "connect/access",
+        "setup-adapter--check": "connect/locate"
+      }
+    },
+    "light": {
+      "frame": "setup-adapter-light",
+      "panel": "setup-adapter-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-adapter-light--back": "connect/close",
+        "setup-adapter-light-4": "connect/client",
+        "setup-adapter-light--c0": "connect/client/0",
+        "setup-adapter-light--c1": "connect/client/1",
+        "setup-adapter-light--c2": "connect/client/2",
+        "setup-adapter-light--c3": "connect/client/3",
+        "setup-adapter-light--c4": "connect/client/4",
+        "setup-adapter-light--c5": "connect/client/5",
+        "setup-adapter-light--c6": "connect/client/6",
+        "setup-adapter-light--c7": "connect/client/7",
+        "setup-adapter-light--c8": "connect/client/8",
+        "setup-adapter-light--c9": "connect/client/9",
+        "setup-adapter-light--guide": "connect/guide",
+        "setup-adapter-light-38": "connect/details",
+        "setup-adapter-light-39": "connect/heading",
+        "setup-adapter-light-40": "connect/privacy",
+        "setup-adapter-light--default": "connect/access",
+        "setup-adapter-light--check": "connect/locate"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}
