@@ -8,6 +8,7 @@ pub(super) struct Change {
     /// A picture for each frame of `proposal.shader`.
     pub frames: Vec<Image>,
     pub decision: Decision,
+    pub selection: Option<(usize, usize)>,
 }
 pub(super) enum Decision {
     Pending,
@@ -28,17 +29,7 @@ impl Change {
                 .collect(),
             proposal,
             decision: Decision::Pending,
+            selection: None,
         }
-    }
-    pub fn decide(&mut self, apply: bool) {
-        if !matches!(self.decision, Decision::Pending) {
-            return;
-        }
-        let result = if apply {
-            self.proposal.apply().map(Decision::Applied)
-        } else {
-            self.proposal.decline().map(|_| Decision::Declined)
-        };
-        self.decision = result.unwrap_or_else(|e| Decision::Failed(e.to_string()));
     }
 }

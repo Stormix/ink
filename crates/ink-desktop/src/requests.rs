@@ -1,5 +1,6 @@
 //! Canvas comments and requests that a connected agent can take and answer.
 
+pub(crate) mod changes;
 mod comments;
 pub mod directions;
 mod lint;
@@ -69,6 +70,21 @@ pub const ACTIONS: &[Action] = &[
         run: ask,
     },
     Action {
+        id: "see-changes",
+        title: "See changes",
+        group: Group::Agents,
+        keys: "",
+        words: "pending proposal preview draft",
+        ready: |s| {
+            ready::document(s)?;
+            if crate::chat::previews::count(s) == 0 {
+                return Err("No proposals on this page");
+            }
+            Ok(())
+        },
+        run: crate::chat::previews::review_next,
+    },
+    Action {
         id: ink_agent::operations::Operation::Review.id(),
         title: "Review",
         group: Group::Agents,
@@ -100,18 +116,17 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.confirm.is_some()
         || settings::is_open(s)
         || shapes::icons_open(s);
-    if e.key != Key::Escape
-        || covered
-        || tx.text_focused()
-        || !matches!(s.gesture, Gesture::Idle)
-        || !(commenting(s) || is_open(s))
-    {
+    if e.key != Key::Escape || covered || tx.text_focused() || !matches!(s.gesture, Gesture::Idle) {
         return false;
     }
     if directions::is_open(s) {
         directions::close(s, tx);
-    } else {
+    } else if commenting(s) || is_open(s) {
         comments::cancel(s, tx);
+    } else if changes::active(s).is_some() {
+        changes::close(s, tx);
+    } else {
+        return false;
     }
     true
 }

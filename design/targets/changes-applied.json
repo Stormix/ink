@@ -1,0 +1,52 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Live changes already applied by Claude with all boxes checked. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-applied",
+      "panel": "changes-applied",
+      "events": [],
+      "anchors": {
+        "changes-applied-close": "chat/review-back/poster",
+        "changes-applied-undo": "edit/420"
+      }
+    },
+    "light": {
+      "frame": "changes-applied-light",
+      "panel": "changes-applied-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-applied-light/changes-applied-close": "chat/review-back/poster",
+        "changes-applied-light/changes-applied-66/changes-applied-undo": "edit/420"
+      }
+    }
+  },
+  "key": "inspector"
+}

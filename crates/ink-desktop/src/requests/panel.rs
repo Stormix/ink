@@ -28,6 +28,7 @@ static CHECK: Icon = Icon {
 
 #[derive(Default)]
 pub struct ReviewPanel {
+    pub(super) changes: Option<super::changes::Review>,
     scroll_y: f32,
     pub(super) checks: Option<super::lint::Run>,
 }
@@ -38,7 +39,7 @@ pub fn review_open(s: &Ink) -> bool {
 
 pub fn set_review(s: &mut Ink, open: bool) {
     if open {
-        s.request_review.get_or_insert_default();
+        s.request_review.get_or_insert_default().changes = None;
     } else {
         s.request_review = None;
     }
@@ -60,10 +61,7 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
         return;
     };
     let page = c.page(s.full()).to_owned();
-    let target = c
-        .node_id
-        .clone()
-        .filter(|id| s.resting_node(id).is_some());
+    let target = c.node_id.clone().filter(|id| s.resting_node(id).is_some());
     if let Some(target) = target {
         if !history::inspect(s, &target) {
             return;
@@ -76,6 +74,9 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 }
 
 pub fn review_panel(s: &Ink) -> El {
+    if let Some(review) = super::changes::active(s) {
+        return super::changes::panel(s, review);
+    }
     let k = &*kit();
     let scroll_y = s.request_review.as_ref().map_or(0., |r| r.scroll_y);
     let tab = s.tab_id;

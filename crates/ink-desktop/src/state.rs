@@ -1465,6 +1465,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::tabs::watch(s);
     crate::tabs::dev::poll(s);
     changed |= crate::extensions::poll(s, now, tx);
+    changed |= crate::requests::changes::poll(s);
     tx.wake_after_key(PRESENCE, PRESENCE_POLL);
 
     if let Some((_, due)) = s.nudge {

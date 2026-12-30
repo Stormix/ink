@@ -1,0 +1,74 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Poster proposal with Nib and Background selected while Codex edits Card. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-selection",
+      "panel": "changes-selection",
+      "events": [],
+      "anchors": {
+        "changes-selection-panel": "inspector",
+        "changes-selection-c19": "tools",
+        "changes-selection-chat": "layers",
+        "changes-selection-c109": "tab/Chat",
+        "changes-selection-c110": "chat/composer",
+        "changes-selection-c119": "chat/message",
+        "changes-selection-c129": "chat/stop",
+        "changes-selection-c165": "chat/locate/poster",
+        "changes-selection-see": "chat/review/poster",
+        "changes-selection-close": "chat/review-back/poster",
+        "changes-selection-checks": "chat/review/checks",
+        "changes-selection-apply": "chat/apply/poster",
+        "changes-selection-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-selection-light",
+      "panel": "changes-selection-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-selection-light/changes-selection-panel": "inspector",
+        "changes-selection-light/changes-selection-panel/changes-selection-close": "chat/review-back/poster",
+        "changes-selection-light/changes-selection-panel/changes-selection-264/changes-selection-checks": "chat/review/checks",
+        "changes-selection-light/changes-selection-panel/changes-selection-264/changes-selection-apply": "chat/apply/poster",
+        "changes-selection-light/changes-selection-panel/changes-selection-264/changes-selection-decline": "chat/decline/poster",
+        "changes-selection-light/changes-selection-c19": "tools",
+        "changes-selection-light/changes-selection-chat": "layers",
+        "changes-selection-light/changes-selection-chat/changes-selection-c109": "tab/Chat",
+        "changes-selection-light/changes-selection-chat/changes-selection-c110": "chat/composer",
+        "changes-selection-light/changes-selection-chat/changes-selection-c110/changes-selection-c119": "chat/message",
+        "changes-selection-light/changes-selection-chat/changes-selection-c110/changes-selection-c129": "chat/stop",
+        "changes-selection-light/changes-selection-chat/changes-selection-161/changes-selection-c165": "chat/locate/poster",
+        "changes-selection-light/changes-selection-chat/changes-selection-see": "chat/review/poster"
+      }
+    }
+  },
+  "key": "workspace"
+}

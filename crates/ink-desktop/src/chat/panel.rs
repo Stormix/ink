@@ -56,18 +56,7 @@ pub(super) fn menu_height(s: &Ink, most: f32) -> f32 {
 
 /// Placement decides whether the left panel fits and clamps this preference to the available space.
 pub fn card_request(s: &Ink) -> Option<f32> {
-    super::card_open(s).then(|| {
-        if is_reviewing(s) {
-            f32::INFINITY
-        } else {
-            settings::prefs().chat_height.unwrap_or_default()
-        }
-    })
-}
-
-fn is_reviewing(s: &Ink) -> bool {
-    let thread = s.chat.threads.first();
-    !s.chat.history && thread.is_some_and(|thread| timeline::is_reviewing(s, thread))
+    super::card_open(s).then(|| settings::prefs().chat_height.unwrap_or_default())
 }
 
 fn divider(s: &Ink, width: f32, height: f32) -> El {
@@ -233,8 +222,6 @@ fn main(s: &Ink, layer: &mut Vec<El>, width: f32, height: f32, card: bool) -> El
     let body = if let Some(thread) = chat.threads.first() {
         if chat.history {
             conversations::list(s).key("chat/history-view")
-        } else if let Some(review) = timeline::active_review(s, thread, height) {
-            review
         } else {
             let conversation = col()
                 .key("chat/conversation")
@@ -526,9 +513,7 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         .clip_rounded(k.radius.xl)
         .child(main)
         .child(below)
-        .children(
-            (!is_reviewing(s)).then(|| divider(s, width, height)),
-        )))
+        .child(divider(s, width, height))))
 }
 
 /// Buttons in a message box, as high as Send.

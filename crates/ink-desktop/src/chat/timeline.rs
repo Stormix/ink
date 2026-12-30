@@ -12,7 +12,6 @@ use crate::{
     state::Ink,
     theme::{self, ink, kit},
 };
-pub(super) use review::{active as active_review, is_reviewing};
 use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::{context as usage_percent, usage_details};
@@ -160,6 +159,10 @@ fn identity(s: &Ink, thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
                 .shrink()
                 .truncate()
                 .help_when_truncated(actor.name),
+        )
+        .children(
+            turn.reply_at
+                .map(|time| caption(super::previews::clock(time)).font(k.ty.mono)),
         )
         .child(el().grow(1.))
         .children((!reply_text(thread, turn).trim().is_empty()).then(|| {
@@ -463,8 +466,11 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 reply = reply.child(plan::team_rows(s, thread, plan));
             }
         }
-        messages =
-            messages.child(reply.children(turn.changes.iter().map(|c| review::card(s, actor, c))));
+        messages = messages.child(
+            reply
+                .children(turn.changes.iter().map(|c| review::card(s, actor, c)))
+                .children(review::live(s, turn)),
+        );
         if let Some(reason) = &turn.ended {
             messages = messages.child(
                 col().w_full().gap(6.).child(note(t(reason))).child(

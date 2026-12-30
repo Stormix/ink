@@ -1,6 +1,151 @@
 use super::*;
 use ink_engine::LayerKind;
 
+#[path = "../../../../crates/ink-desktop/src/requests/changes/selection.rs"]
+mod selection;
+use selection::Selection;
+
+#[tear_pbt::test]
+fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value: u8) {
+    let mut engine = Engine::new(document()).unwrap();
+    let create = |id: &str, parent: &str| Command::Create {
+        node: Node {
+            id: id.into(),
+            name: id.into(),
+            kind: Kind::Frame,
+            ..Node::default()
+        },
+        parent: Some(parent.into()),
+        index: None,
+    };
+    let edit = batch(
+        "group".into(),
+        0,
+        vec![
+            create("card", "outer"),
+            create("art", "card"),
+            update("words", json!({"name":"New title"})),
+        ],
+    );
+    let set = if live {
+        engine.apply(edit).unwrap();
+        engine.edit_changes(1).unwrap()
+    } else {
+        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
+    };
+    let mut choices = Selection::new(&set, None);
+    if live {
+        prop_assert!(choices.toggle("art"));
+        prop_assert!(choices.toggle("words"));
+    }
+    let all_ids = choices.ids();
+    let all = engine.preview_changes(&set, &all_ids).unwrap();
+    prop_assert_eq!(all.selected(), all_ids.as_slice());
+    if live {
+        apply(
+            &mut engine,
+            "later",
+            update("art", json!({"x":u32::from(value) + 1})),
+        );
+    } else {
+        apply(
+            &mut engine,
+            "layout",
+            update("outer", json!({"layout":{"direction":"row"}})),
+        );
+    }
+    let fresh = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&fresh, Some(&choices));
+    for id in ["card", "art"] {
+        prop_assert!(choices.blocked.contains(id));
+        prop_assert_eq!(choices.checked(id), live);
+        prop_assert!(!choices.toggle(id));
+    }
+    prop_assert!(choices.toggle("words"));
+    prop_assert!(choices.selected.is_empty());
+    prop_assert!(choices.toggle("words"));
+    let ids = choices.ids();
+    let preview = engine.preview_changes(&fresh, &ids).unwrap();
+    prop_assert_eq!(preview.selected(), ids.as_slice());
+    prop_assert_eq!(ids, vec!["words".to_owned()]);
+    prop_assert_eq!(
+        preview.after().nodes.get("card"),
+        engine.document().nodes.get("card")
+    );
+    prop_assert_eq!(
+        preview.after().nodes.get("art"),
+        engine.document().nodes.get("art")
+    );
+}
+
+#[tear_pbt::test]
+fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
+    let mut engine = Engine::new(document()).unwrap();
+    let edit = batch(
+        "review".into(),
+        0,
+        vec![
+            update("inner", json!({"x": u32::from(value) + 1})),
+            update("words", json!({"name": "Proposed"})),
+        ],
+    );
+    let set = if live {
+        engine.apply(edit).unwrap();
+        engine.edit_changes(1).unwrap()
+    } else {
+        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
+    };
+    let mut choices = Selection::new(&set, None);
+    prop_assert!(choices.checked("inner") && choices.checked("words"));
+    prop_assert!(choices.toggle(if live { "inner" } else { "words" }));
+    let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
+    prop_assert_eq!(preview.selected(), &["inner".to_string()]);
+    prop_assert_eq!(preview.before(), &engine.shared_document());
+    apply(&mut engine, "unrelated", update("inner", json!({"y": 17})));
+    prop_assert!(
+        engine
+            .apply_changes(
+                "editor",
+                if live { "stale" } else { "review" },
+                &preview,
+                false,
+                None
+            )
+            .is_err()
+    );
+    let set = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&set, Some(&choices));
+    prop_assert_eq!(choices.ids(), vec!["inner".to_string()]);
+    let next = engine.preview_changes(&set, &choices.ids()).unwrap();
+    prop_assert_eq!(next.after().nodes["inner"].y, 17.);
+    prop_assert!(choices.toggle("inner"));
+    prop_assert!(choices.ids().is_empty());
+    prop_assert!(engine.preview_changes(&set, &choices.ids()).is_err());
+    prop_assert!(choices.toggle("inner"));
+    apply(&mut engine, "overlap", update("inner", json!({"x": 400})));
+    let set = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&set, Some(&choices));
+    prop_assert!(choices.ids().is_empty());
+    prop_assert!(!choices.toggle("inner"));
+    prop_assert!(choices.toggle("words"));
+    let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
+    let before = engine.shared_document();
+    let applied = engine
+        .apply_changes(
+            "editor",
+            if live { "revert" } else { "review" },
+            &preview,
+            false,
+            None,
+        )
+        .unwrap();
+    prop_assert_eq!(engine.document().nodes["inner"].x, 400.);
+    engine
+        .undo("editor", "restore", Some(applied.revision), false)
+        .unwrap();
+    prop_assert_eq!(engine.document(), &at(&before, before.revision + 2));
+}
+
 #[tear_pbt::test]
 fn a_changed_layout_blocks_its_own_rows_only(value: u8, add_child: bool) {
     let mut engine = Engine::new(document()).unwrap();
@@ -257,6 +402,13 @@ fn child_selection_follows_the_frame_and_only_its_shared_values(value: u8) {
         ],
     );
     let (changes, full) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
+    let mut choices = Selection::new(&changes, None);
+    prop_assert!(choices.toggle("card"));
+    prop_assert!(!choices.checked("art"));
+    prop_assert!(choices.toggle("art"));
+    prop_assert!(choices.checked("card"));
+    prop_assert!(choices.toggle("words"));
+    prop_assert_eq!(choices.ids(), vec!["art".to_owned(), "card".to_owned()]);
     let row = changes.layers().find(|r| r.id == "art").unwrap();
     prop_assert_eq!(row.kind, LayerKind::Created);
     prop_assert!(row.dependencies.iter().any(|id| id == "card"));

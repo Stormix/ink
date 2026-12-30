@@ -152,8 +152,15 @@ fn activity_stays_between_messages(n: u8, adapter_first: bool, failed: bool) {
     prop_assert_eq!(groups[0].len(), 2);
     prop_assert_eq!(groups[0][0].offset, first);
     prop_assert_eq!(groups[0][0].tool().unwrap().status, result);
+    prop_assert_eq!(groups[0][0].tool().unwrap().duration_ms, Some(10));
+    prop_assert_eq!(groups[0][0].timing.started.is_some(), !adapter_first);
+    prop_assert!(groups[0][0].timing.ended.is_some());
+    prop_assert!(groups[0][1].timing.started.is_none());
+    prop_assert!(groups[0][1].tool().unwrap().duration_ms.is_none());
     prop_assert_eq!(groups[1][0].offset, second);
     prop_assert_eq!(groups[1][0].tool().unwrap().status, Status::Stopped);
+    prop_assert!(groups[1][0].timing.started.is_some());
+    prop_assert!(groups[1][0].timing.ended >= groups[1][0].timing.started);
     prop_assert_eq!(log.agents().next().unwrap().status, Status::Stopped);
 }
 
