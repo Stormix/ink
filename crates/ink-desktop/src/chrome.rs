@@ -140,7 +140,11 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             )
             .children(disk(s, s.view.size[0] - left - right))
             .children(appearance::changed_images(s))
-            .children((!is_covered(s)).then(|| notice(s)).flatten()),
+            .children(
+                (!is_covered(s) && crate::overlay::conflict::visible(s).is_none())
+                    .then(|| notice(s))
+                    .flatten(),
+            ),
     );
     tabs_pages::overlays(s, &mut layer);
     layers::context_menu(s, &mut layer);
@@ -333,7 +337,7 @@ pub fn panel_top() -> f32 {
 }
 
 /// Whether something covers the window, title bar included.
-fn has_dialog(s: &Ink) -> bool {
+pub fn has_dialog(s: &Ink) -> bool {
     s.confirm.is_some()
         || onboarding::is_open(s)
         || settings::is_open(s)

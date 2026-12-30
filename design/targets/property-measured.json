@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Image size measured. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-measured",
+      "panel": "property-measured",
+      "events": [],
+      "anchors": {
+        "property-measured-hide-inspector": "toggle-inspector",
+        "property-measured-compact": "compact",
+        "property-measured-10": "selection",
+        "property-measured-14": "inspect-edit",
+        "property-measured-scale": "export-scale",
+        "property-measured-format": "export-format",
+        "property-measured-background": "export-background",
+        "property-measured-export": "export-selection",
+        "property-measured-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-measured-light",
+      "panel": "property-measured-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-measured-light/property-measured-hide-inspector": "toggle-inspector",
+        "property-measured-light/property-measured-compact": "compact",
+        "property-measured-light/property-measured-10": "selection",
+        "property-measured-light/property-measured-14": "inspect-edit",
+        "property-measured-light/property-measured-115/property-measured-scale": "export-scale",
+        "property-measured-light/property-measured-115/property-measured-format": "export-format",
+        "property-measured-light/property-measured-115/property-measured-background": "export-background",
+        "property-measured-light/property-measured-115/property-measured-export": "export-selection",
+        "property-measured-light/property-measured-115/property-measured-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

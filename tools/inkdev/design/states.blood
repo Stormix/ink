@@ -177,9 +177,9 @@ fn pointer(name: str, capture_key: str, tree: Tree) -> Found fails { inkdev.Stop
         let measure = tree.by_key("measure")?
         inkdev.require(tree.by_key("field/name")?.has_text("Cover") && shows(tree.below(measure.path), "314 × 314"),
             "Expected the selected 314 × 314 Cover")?
-        // Include the handles, both selection outlines, the size tag and Noa's pointer.
+        // Include the brackets, both selection outlines, the size tag and Noa's pointer.
         let at = found(tree.by_key(capture_key)?)
-        at.rect = [measure.rect[0] - 93.0, measure.rect[1] - 337.0, 346.0, 356.0]
+        at.rect = [measure.rect[0] - 93.0, measure.rect[1] - 342.0, 346.0, 361.0]
         return at
     }
     // Rune positions this overlay in zero-sized containers. Crop the visible children.
@@ -193,7 +193,8 @@ fn pointer(name: str, capture_key: str, tree: Tree) -> Found fails { inkdev.Stop
     }
     inkdev.require(x1 > x0, "Noa's pointer is empty")?
     let at = found(noa)
-    at.rect = [x0, y0, x1 - x0, y1 - y0]
+    // The name's one-point outside stroke extends past the layout box.
+    at.rect = [x0, y0, x1 - x0 + 1.0, y1 - y0 + 1.0]
     at
 }
 

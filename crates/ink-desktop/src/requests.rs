@@ -34,7 +34,7 @@ const CARD_HEADER: f32 = 38.;
 const CARD_FOOTER: f32 = 46.;
 /// Layer name and five lines of input, including field padding.
 const COMPOSER_HEIGHT: f32 = CARD_HEADER + 140. + CARD_FOOTER;
-const PIN: f32 = 22.;
+const PIN: f32 = comments::SIZE;
 /// From a layer's corner to its pin, which leaves the resize handle free.
 const PIN_OFFSET: [f32; 2] = [8., -30.];
 /// Between pins at the same place.
@@ -116,7 +116,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn is_open(s: &Ink) -> bool {
+pub fn is_open(s: &Ink) -> bool {
     s.pins
         .card
         .as_deref()
@@ -384,7 +384,11 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
     let (width, edge) = (if open { 2. } else { 1. }, crate::theme::opposite(fill));
     let (_, mut status) = status(s, comment);
     if let Some(id) = session.filter(|_| holder(s, comment).is_none()) {
-        status = format!("{}, {status}", chrome::name(s, id));
+        let name = comment
+            .replies
+            .last()
+            .map_or_else(|| chrome::name(s, id), |r| r.author.as_str());
+        status = format!("{name}, {status}");
     }
     let id = comment.id.clone();
     k.interactive(row())
@@ -410,7 +414,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         })
         .child(pair.map_or_else(
             || icon(&icons::AGENT, 16.).color(color),
-            crate::theme::stripe,
+            |pair| crate::theme::stripe(pair).size(9., 9.),
         ))
         .children(caption.map(|caption| {
             text(caption)

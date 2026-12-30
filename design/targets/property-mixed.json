@@ -1,0 +1,74 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Mixed selection, row. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-mixed",
+      "panel": "property-mixed",
+      "events": [],
+      "anchors": {
+        "property-mixed-hide-inspector": "toggle-inspector",
+        "property-mixed-compact": "compact",
+        "property-mixed-10": "selection",
+        "property-mixed-27": "spacing-actions",
+        "property-mixed-40": "align-more",
+        "property-mixed-48": "spacing-key/value",
+        "property-mixed-arrange": "tidy-arrangement/value",
+        "property-mixed-108": "make-component",
+        "property-mixed-scale": "export-scale",
+        "property-mixed-format": "export-format",
+        "property-mixed-background": "export-background",
+        "property-mixed-export": "export-selection",
+        "property-mixed-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-mixed-light",
+      "panel": "property-mixed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-mixed-light/property-mixed-hide-inspector": "toggle-inspector",
+        "property-mixed-light/property-mixed-compact": "compact",
+        "property-mixed-light/property-mixed-10": "selection",
+        "property-mixed-light/property-mixed-27": "spacing-actions",
+        "property-mixed-light/property-mixed-27/property-mixed-40": "align-more",
+        "property-mixed-light/property-mixed-48": "spacing-key/value",
+        "property-mixed-light/property-mixed-arrange": "tidy-arrangement/value",
+        "property-mixed-light/property-mixed-108": "make-component",
+        "property-mixed-light/property-mixed-110/property-mixed-scale": "export-scale",
+        "property-mixed-light/property-mixed-110/property-mixed-format": "export-format",
+        "property-mixed-light/property-mixed-110/property-mixed-background": "export-background",
+        "property-mixed-light/property-mixed-110/property-mixed-export": "export-selection",
+        "property-mixed-light/property-mixed-110/property-mixed-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

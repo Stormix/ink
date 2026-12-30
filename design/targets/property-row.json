@@ -1,0 +1,68 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Layer placed by its row. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-row",
+      "panel": "property-row",
+      "events": [],
+      "anchors": {
+        "property-row-hide-inspector": "toggle-inspector",
+        "property-row-compact": "compact",
+        "property-row-10": "selection",
+        "property-row-39": "width-mode/value",
+        "property-row-43": "height-mode/value",
+        "property-row-scale": "export-scale",
+        "property-row-format": "export-format",
+        "property-row-background": "export-background",
+        "property-row-export": "export-selection",
+        "property-row-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-row-light",
+      "panel": "property-row-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-row-light/property-row-hide-inspector": "toggle-inspector",
+        "property-row-light/property-row-compact": "compact",
+        "property-row-light/property-row-10": "selection",
+        "property-row-light/property-row-39": "width-mode/value",
+        "property-row-light/property-row-43": "height-mode/value",
+        "property-row-light/property-row-107/property-row-scale": "export-scale",
+        "property-row-light/property-row-107/property-row-format": "export-format",
+        "property-row-light/property-row-107/property-row-background": "export-background",
+        "property-row-light/property-row-107/property-row-export": "export-selection",
+        "property-row-light/property-row-107/property-row-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

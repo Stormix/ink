@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Restore property on hover. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-restore",
+      "panel": "property-restore",
+      "events": [],
+      "anchors": {
+        "property-restore-hide-inspector": "toggle-inspector",
+        "property-restore-compact": "compact",
+        "property-restore-10": "selection",
+        "property-restore-master": "go-to-master",
+        "property-restore-swap": "swap-component",
+        "property-restore-53": "reset",
+        "property-restore-55": "detach",
+        "property-restore-61": "variant/Size",
+        "property-restore-finish": "variant/Finish",
+        "property-restore-72": "knob-row/Title",
+        "property-restore-undo": "knob-reset/Title",
+        "property-restore-79": "knob/Mark",
+        "property-restore-scale": "export-scale",
+        "property-restore-format": "export-format",
+        "property-restore-background": "export-background",
+        "property-restore-export": "export-selection",
+        "property-restore-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-restore-light",
+      "panel": "property-restore-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-restore-light/property-restore-hide-inspector": "toggle-inspector",
+        "property-restore-light/property-restore-compact": "compact",
+        "property-restore-light/property-restore-10": "selection",
+        "property-restore-light/property-restore-44/property-restore-master": "go-to-master",
+        "property-restore-light/property-restore-swap": "swap-component",
+        "property-restore-light/property-restore-53": "reset",
+        "property-restore-light/property-restore-55": "detach",
+        "property-restore-light/property-restore-61": "variant/Size",
+        "property-restore-light/property-restore-finish": "variant/Finish",
+        "property-restore-light/property-restore-72": "knob-row/Title",
+        "property-restore-light/property-restore-undo": "knob-reset/Title",
+        "property-restore-light/property-restore-79": "knob/Mark",
+        "property-restore-light/property-restore-105/property-restore-scale": "export-scale",
+        "property-restore-light/property-restore-105/property-restore-format": "export-format",
+        "property-restore-light/property-restore-105/property-restore-background": "export-background",
+        "property-restore-light/property-restore-105/property-restore-export": "export-selection",
+        "property-restore-light/property-restore-105/property-restore-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

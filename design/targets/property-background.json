@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Image background. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-background",
+      "panel": "property-background",
+      "events": [],
+      "anchors": {
+        "property-background-hide-inspector": "toggle-inspector",
+        "property-background-compact": "compact",
+        "property-background-10": "selection",
+        "property-background-14": "inspect-edit",
+        "property-background-scale": "export-scale",
+        "property-background-format": "export-format",
+        "property-background-background": "export-background",
+        "property-background-export": "export-selection",
+        "property-background-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-background-light",
+      "panel": "property-background-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-background-light/property-background-hide-inspector": "toggle-inspector",
+        "property-background-light/property-background-compact": "compact",
+        "property-background-light/property-background-10": "selection",
+        "property-background-light/property-background-14": "inspect-edit",
+        "property-background-light/property-background-115/property-background-scale": "export-scale",
+        "property-background-light/property-background-115/property-background-format": "export-format",
+        "property-background-light/property-background-115/property-background-background": "export-background",
+        "property-background-light/property-background-115/property-background-export": "export-selection",
+        "property-background-light/property-background-115/property-background-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}
