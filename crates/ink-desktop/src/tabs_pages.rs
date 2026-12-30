@@ -3,11 +3,13 @@
 use std::borrow::Cow;
 
 use ink_model::{Command, Page};
-use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{
+    El, GrowthSpec, Key, LineCap, ScrollSpec, Shape, TextEdit, Tx, col, el, row, text, text_input,
+};
 use rune_kit::{Menu, MenuItem};
 
 pub use crate::state::pages::Pages;
-use crate::state::pages::{Dragged, Naming};
+use crate::state::pages::{Dragged, Naming, PageMap};
 use crate::{
     canvas, files, icons,
     icons::icon,
@@ -16,7 +18,7 @@ use crate::{
     tabs,
     theme::space::EDGE,
     theme::{ink, kit, menu_kit},
-    widgets::{avatar, header, mini, mini_action},
+    widgets::{mini, mini_action},
 };
 
 const NAME: &str = "page-name";
@@ -337,9 +339,8 @@ pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
     )
 }
 
-const HEADER: f32 = 40.;
-const ROW: f32 = 30.;
-const BOTTOM: f32 = 10.;
+const ROW: f32 = 28.;
+const BOTTOM: f32 = 12.;
 const MAX_ROWS: usize = 6;
 
 fn rows_height(s: &Ink) -> f32 {
@@ -349,7 +350,7 @@ fn rows_height(s: &Ink) -> f32 {
 }
 
 pub fn height(s: &Ink) -> f32 {
-    HEADER + rows_height(s) + BOTTOM + 1.
+    ROW + rows_height(s) + BOTTOM
 }
 
 pub fn list(s: &Ink) -> El {
@@ -360,27 +361,19 @@ pub fn list(s: &Ink) -> El {
         |s: &Ink, i| Cow::Owned(format!("page/{}", s.full().pages[i].id)),
         |s: &Ink, i| line(s, &s.full().pages[i]),
     );
-    let add = mini_action(&icons::PLUS, "page-new").into_iter().collect();
+    let add = mini_action(&icons::PLUS, "page-new");
     col()
         .key("pages")
         .w_full()
         .h(height(s))
         .shrink_by(0.)
         .pb(BOTTOM)
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(
-            header(t("Pages"), add)
-                .h(HEADER)
-                .pl(EDGE)
-                .pr(EDGE)
-                .border(0., k.c.border_base),
-        )
+        .child(crate::layers::section_title("Pages", add))
         .child(
             k.scroll_bar(
                 col()
                     .key("page-list")
                     .w_full()
-                    .px(8.)
                     .h(rows_height(s))
                     .scroll(ScrollSpec::default())
                     .role("listbox")
@@ -391,10 +384,41 @@ pub fn list(s: &Ink) -> El {
         )
 }
 
+fn small_map(map: &PageMap, shown: bool) -> El {
+    let k = &*kit();
+    let color = if shown { ink().on_row } else { k.c.text_faint };
+    let mut shape = Shape::new();
+    if let Some(area) = map.area {
+        let scale = (18. / area.width.max(1.)).min(12. / area.height.max(1.));
+        for mark in &map.marks {
+            let w = (mark.width * scale).round().clamp(1., 18.);
+            let h = (mark.height * scale).round().clamp(1., 12.);
+            let x = (13. + (mark.x - area.x - area.width / 2.) * scale)
+                .round()
+                .clamp(4., 22. - w);
+            let y = (9. + (mark.y - area.y - area.height / 2.) * scale)
+                .round()
+                .clamp(3., 15. - h)
+                + h / 2.;
+            shape = shape.line([x, y], [x + w, y], h, LineCap::Butt, color);
+        }
+    }
+    el().key("map")
+        .size(26., 18.)
+        .shrink_by(0.)
+        .fill(if shown {
+            k.c.layer_02
+        } else {
+            ink().context.cell
+        })
+        .shape(shape)
+}
+
 fn line(s: &Ink, page: &Page) -> El {
     let k = &*kit();
     let shown = page.id == s.page_id;
-    let color = if shown { ink().on_row } else { k.c.text_base };
+    let color = if shown { ink().on_row } else { k.c.text_weak };
+    let map = s.page_map(&page.id);
     let id = || page.id.clone();
     let name = match &s.pages.naming {
         Some(naming) if naming.page == page.id => name_field(&naming.edit),
@@ -409,10 +433,10 @@ fn line(s: &Ink, page: &Page) -> El {
         .key(format!("page/{}", page.id))
         .w_full()
         .h(ROW)
-        .px(8.)
-        .gap(6.)
+        .px(EDGE)
+        .gap(10.)
         .items_center()
-        .radius(k.radius.sm)
+        .hover_group_focus()
         .role("option")
         .a11y_selected(shown)
         .label(page.name.as_str())
@@ -468,6 +492,7 @@ fn line(s: &Ink, page: &Page) -> El {
                 }
             }
         })
+        .child(small_map(&map, shown))
         .child(name);
     out = if shown {
         out.fill(ink().row)
@@ -478,31 +503,45 @@ fn line(s: &Ink, page: &Page) -> El {
         .filter(|other| other.page_id == page.id)
         .take(3)
     {
-        out = out.child(avatar(s, &other.session, &other.name));
+        out = out.child(crate::layers::session_mark(s, other));
     }
+    let mut digits = map.count.to_string();
+    for at in (1..digits.len()).rev().skip(2).step_by(3) {
+        digits.insert(at, ',');
+    }
+    let count = text(digits)
+        .key("count")
+        .font(k.ty.mono)
+        .color(if shown { k.c.text_weak } else { k.c.text_faint });
     if shown {
-        out = out.child(mini(
-            "page-actions".into(),
-            &icons::MORE,
-            "Page actions",
-            |s, tx| {
-                finish_naming(s);
-                tx.read_layout("page-actions", |s: &mut Ink, rect, _| {
-                    if let Some([x, y, w, h]) = rect {
-                        s.open = Some(Open::Page(
-                            [x + w - MENU_WIDTH, y + h + 4.],
-                            s.page_id.clone(),
-                        ));
-                    }
-                });
-            },
-        ));
+        out = out.child(count.group_opacity(1., 0.)).child(
+            mini(
+                "page-actions".into(),
+                &icons::MORE,
+                "Page actions",
+                |s, tx| {
+                    finish_naming(s);
+                    tx.read_layout("page-actions", |s: &mut Ink, rect, _| {
+                        if let Some([x, y, w, h]) = rect {
+                            s.open = Some(Open::Page(
+                                [x + w - MENU_WIDTH, y + h + 4.],
+                                s.page_id.clone(),
+                            ));
+                        }
+                    });
+                },
+            )
+            .pin(None, Some(3.), Some(EDGE - 4.), None)
+            .group_opacity(0., 1.),
+        );
+    } else {
+        out = out.child(count);
     }
     if let Some((_, after)) = s.pages.drop.as_ref().filter(|(id, _)| *id == page.id) {
         let [top, bottom] = if *after {
-            [None, Some(-1.)]
+            [None, Some(0.)]
         } else {
-            [Some(-1.), None]
+            [Some(0.), None]
         };
         out = out.child(
             el().key("drop")

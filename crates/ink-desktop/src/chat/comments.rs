@@ -6,13 +6,11 @@ use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
 
 use crate::{
-    icons,
     overlay::number,
     requests,
     settings::{t, tf},
     state::Ink,
     theme::kit,
-    widgets::dot,
 };
 
 const ROW: f32 = 48.;
@@ -119,42 +117,25 @@ pub(super) fn insert(thread: &mut super::Thread, block: &str) {
     });
 }
 
-pub(super) fn button(s: &Ink, layer: &mut Vec<El>) -> El {
+pub(super) fn open(s: &mut Ink, tx: &mut Tx) {
+    s.chat.dismiss_menus();
+    s.chat.comments_open = true;
+    tx.focus_when_shown("chat/comments/panel", tx.by_keys());
+}
+
+pub(super) fn menu(s: &Ink, layer: &mut Vec<El>) {
+    if !s.chat.comments_open {
+        return;
+    }
     let k = &*kit();
-    let open = s.chat.comments_open;
-    let mut trigger = super::panel::header_button(
-        "chat/comments",
-        &icons::COMMENT,
-        "Canvas comments",
-        |s, tx| {
-            let open = !s.chat.comments_open;
-            s.chat.dismiss_menus();
-            s.chat.comments_open = open;
-            if open {
-                tx.focus("chat/comments/panel", tx.by_keys());
-            }
-        },
-    );
-    if open {
-        trigger = trigger.fill(k.c.hover);
-    }
-    if s.full()
-        .comments
-        .iter()
-        .any(|c| requests::local(c) && !c.resolved)
-    {
-        trigger = trigger.child(dot(k.c.bg_accent, 6.).pin(None, Some(1.), Some(1.), None));
-    }
-    let mut popup = Popover::new("chat/comments")
+    Popover::new("chat/comments")
         .label(t("Canvas comments"))
-        .open(open)
-        // From the panel's own edge, it ends before whatever is on the right.
-        .anchor_key("chat/header")
-        .placement(Placement::BottomStart)
+        .open(true)
+        .anchor_key("chat/composer")
+        .placement(Placement::TopStart)
         .gutter(8.)
         .width(super::panel::menu_width(s, 344.))
         .padding(6.)
-        .trigger(trigger.focusable(true))
         .close_on_escape(true)
         .focus_return(false)
         .on_close_tx(close)
@@ -165,16 +146,14 @@ pub(super) fn button(s: &Ink, layer: &mut Vec<El>) -> El {
                 _ => return false,
             }
             true
-        });
-    if open {
-        popup = popup.child(list(s));
-    }
-    popup.build(k, layer)
+        })
+        .child(list(s))
+        .build_overlay(k, layer)
 }
 
 fn close(s: &mut Ink, tx: &mut Tx) {
     s.chat.comments_open = false;
-    tx.focus("chat/comments", tx.by_keys());
+    tx.focus(super::COMPOSER, false);
 }
 
 fn list(s: &Ink) -> El {

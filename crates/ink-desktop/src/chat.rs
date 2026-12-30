@@ -1,5 +1,7 @@
 //! Each document owns its conversation tabs. No chat data is part of the design.
 mod activity;
+mod agent_menu;
+mod ask;
 mod change;
 mod clipboard;
 mod comments;
@@ -8,6 +10,7 @@ mod dictation;
 mod images;
 mod installed;
 mod left_out;
+mod light;
 pub mod links;
 mod mentions;
 mod order;
@@ -51,13 +54,12 @@ use rune::{Image, ImageCache, TextEdit, Tx};
 use team::Access;
 
 pub(crate) use comments::share_comment;
-pub use conversations::leave_teammate;
+pub use conversations::{chats, leave_teammate};
 pub use dictation::focus;
 pub use images::add_picture;
+pub use light::dry;
 pub use mentions::{ask, draft_for_layer, variation_inputs};
-pub use panel::{
-    COMPOSER, CONTROLS, card, card_request, conversation, message_box, message_box_height,
-};
+pub use panel::{COMPOSER, card, card_request, conversation, message_box, message_box_height};
 pub use skill_draft::draft_with_skill;
 
 fn next_id() -> u64 {
@@ -74,7 +76,8 @@ pub struct Chat {
     comments_open: bool,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
-    access_open: bool,
+    plus: bool,
+    typing: ask::Typing,
     history: bool,
     pending_mentions: Vec<Layer>,
     pending_text: String,
@@ -728,6 +731,18 @@ impl Chat {
         self.threads.iter().any(|thread| thread.unread)
     }
 
+    pub fn search_chats(&self) -> impl Iterator<Item = (u64, String, &str)> {
+        self.threads
+            .iter()
+            .filter(|thread| thread.parent.is_none())
+            .map(|thread| (thread.id, thread.title(), thread.name.as_str()))
+    }
+
+    pub fn ask_agent(&self) -> Option<&str> {
+        let thread = self.threads.first()?;
+        Some(&self.find(thread.lead())?.name)
+    }
+
     pub fn tab_agent(&self) -> Option<(&str, Option<usize>)> {
         let thread = self.threads.iter().find(|t| t.sending() || t.unread)?;
         Some(match thread.turns.last() {
@@ -852,7 +867,6 @@ impl Chat {
                 thread.access = Access::Edit;
             }
             self.insert_tab(thread);
-            self.history = false;
         }
         if self.wanted && !self.pending_mentions.is_empty() && !self.threads.is_empty() {
             self.add_pending_mentions();
@@ -895,6 +909,36 @@ impl Chat {
 /// Whether the message box is on screen. Only an expanded browser without the left panel hides it.
 pub fn composer_shown(s: &Ink) -> bool {
     !s.at_home && (s.layers_visible() || !browser::is_expanded(s))
+}
+
+pub fn chats_shown(s: &Ink) -> bool {
+    s.left_tab == LeftTab::Chat && s.chat.history
+}
+
+pub fn select_chats(s: &mut Ink, shown: bool) {
+    if shown {
+        settings::show_tab(s, LeftTab::Chat);
+    }
+    s.chat.dismiss_menus();
+    s.chat.history = shown;
+}
+
+pub fn open_chat(s: &mut Ink, id: u64, tx: &mut Tx) {
+    if s.chat.find(id).is_some() {
+        s.chat.switch(id);
+        open(s, tx);
+    }
+}
+
+pub fn draft_query(s: &mut Ink, query: &str, tx: &mut Tx) {
+    let Some(thread) = s.chat.threads.first() else {
+        return;
+    };
+    let lead = thread.lead();
+    s.chat.switch(lead);
+    conversations::new_chat(s, tx);
+    s.chat.active().draft.insert(query);
+    open(s, tx);
 }
 
 /// Whether the conversation, or the list of them, is on screen.
@@ -1006,7 +1050,7 @@ pub fn toggle(s: &mut Ink, tx: &mut Tx) {
     if settings::waits_for_word(s, toggle) {
         return;
     }
-    if !conversation_shown(s) {
+    if !conversation_shown(s) || chats_shown(s) {
         return open(s, tx);
     }
     s.chat.dismiss_menus();
@@ -1028,7 +1072,7 @@ fn send(s: &mut Ink, tx: &mut Tx) {
     tx.focus(panel::COMPOSER, false)
 }
 
-/// Sends the draft of one thread and shows the conversation, unless the message waits for a reply.
+/// A send can finish after the designer has moved to another tab or draft.
 pub fn deliver(s: &mut Ink, id: u64) {
     let ready =
         |thread: &&Thread| thread.has_message() && !thread.sending() && s.chat.can_message(thread);
@@ -1039,7 +1083,6 @@ pub fn deliver(s: &mut Ink, id: u64) {
             .active()
             .expanded
             .retain(|key| !key.starts_with("review/"));
-        show(s);
     }
 }
 

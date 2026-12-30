@@ -5,23 +5,25 @@ use rune_kit::{
 };
 
 use super::{
-    Access, Delivery, Layer, Thread, compose, conversation_shown, conversations, images, mentions,
+    Access, Delivery, Layer, Thread, agent_menu,
+    ask::{self, FollowUp},
+    compose, conversation_shown, conversations, images, light, mentions,
     place::{self, LINE},
     previews, selection, send, timeline,
 };
 use crate::{
-    extensions, icons,
+    icons,
     icons::icon,
     settings::{self, Panel, Section, t, tf},
     state::Ink,
     theme::{ink, kit, menu_kit},
     voice,
-    widgets::{dot, mini, surface},
+    widgets::{accent_button, dot, keyboard_button, mini, surface},
 };
 
 pub const COMPOSER: &str = "chat/message";
 /// The height of the row of controls under the message.
-pub const CONTROLS: f32 = 32.;
+const CONTROLS: f32 = 28.;
 
 fn manage(s: &mut Ink, tx: &mut Tx) {
     settings::open(s, Panel::Settings(Section::Agents), tx);
@@ -39,11 +41,7 @@ pub(super) fn menu_height(s: &Ink, most: f32) -> f32 {
     let place = s.place();
     let (top, lines) = match place.ask {
         Some(ask) if place.left_width == 0. && conversation_shown(s) => {
-            let spare = if place::is_roomy(ask.w) { 28. } else { 0. };
-            (
-                ask.y + ask.h - INNER - message_box_height(s) + spare,
-                CARD_LINES,
-            )
+            (ask.y + ask.h - INNER - message_box_height(s), CARD_LINES)
         }
         Some(ask) if place.left_width == 0. => (ask.y, 1),
         Some(ask) => (ask.y, place::lines(place.column())),
@@ -127,10 +125,12 @@ pub(super) fn header_button(
 }
 
 /// The conversations and what can be done with them. The chat card also folds from here.
-fn header(s: &Ink, layer: &mut Vec<El>, width: f32, card: bool) -> El {
+fn header(s: &Ink, width: f32, card: bool) -> El {
+    if !card {
+        return conversations::header(s);
+    }
     const INSET: f32 = 8.;
     const BUTTON_GAP: f32 = 2.;
-    const PAIR: f32 = 2. * HEADER_BUTTON + BUTTON_GAP;
     const SEPARATOR: f32 = 17.;
     let k = &*kit();
     let chat = &s.chat;
@@ -145,11 +145,8 @@ fn header(s: &Ink, layer: &mut Vec<El>, width: f32, card: bool) -> El {
     };
     let leading = match thread {
         Some(thread) if !chat.history => {
-            let mut room = width - 3. * INSET - PAIR;
-            if card {
-                room -= 2. * HEADER_BUTTON + SEPARATOR + INSET;
-            }
-            conversations::strip(s, thread, room, card, new_chat())
+            let room = width - 4. * INSET - 3. * HEADER_BUTTON - SEPARATOR;
+            conversations::strip(s, thread, room, new_chat())
         }
         _ => {
             let title = t(if chat.history {
@@ -190,7 +187,7 @@ fn header(s: &Ink, layer: &mut Vec<El>, width: f32, card: bool) -> El {
         .items_center()
         .shrink_by(0.)
         .border_sides([0., 0., 1., 0.], k.c.border_base);
-    if card {
+    {
         let fold = header_button(
             "chat/fold",
             &icons::CHEVRON_DOWN,
@@ -199,14 +196,10 @@ fn header(s: &Ink, layer: &mut Vec<El>, width: f32, card: bool) -> El {
         );
         header = header.child(fold.mr(INSET));
     }
-    header = header.child(leading).child(
-        row()
-            .ml(INSET)
-            .gap(BUTTON_GAP)
-            .child(super::comments::button(s, layer))
-            .children(history),
-    );
-    if card {
+    header = header
+        .child(leading)
+        .child(row().ml(INSET).gap(BUTTON_GAP).children(history));
+    {
         header = header
             .child(
                 row()
@@ -235,36 +228,21 @@ pub fn conversation(s: &Ink, layer: &mut Vec<El>, width: f32, height: f32) -> El
 fn main(s: &Ink, layer: &mut Vec<El>, width: f32, height: f32, card: bool) -> El {
     let k = &*kit();
     let chat = &s.chat;
-    let header = header(s, layer, width, card);
+    let header = header(s, width, card);
     let height = height - 42.;
     let body = if let Some(thread) = chat.threads.first() {
         if chat.history {
-            history(s).key("chat/history-view")
+            conversations::list(s).key("chat/history-view")
         } else if let Some(review) = timeline::active_review(s, thread, height) {
             review
         } else {
-            let setup = voice::card(s);
-            let cramped =
-                setup.is_some() && (height < 180. || (height < 350. && voice::is_offering(s)));
-            let mut conversation = col().key("chat/conversation").w_full().grow(1.).min_h(0.);
-            if cramped {
-                conversation = conversation.child(
-                    k.scroll_bar(
-                        col()
-                            .key("chat/setup")
-                            .grow(1.)
-                            .min_h(0.)
-                            .pt(8.)
-                            .scroll(ScrollSpec::default())
-                            .children(setup),
-                    ),
-                );
-            } else {
-                conversation = conversation
-                    .child(agent_tabs(s, thread, layer, width))
-                    .child(timeline::messages(s, thread, width, height))
-                    .children(setup);
-            }
+            let conversation = col()
+                .key("chat/conversation")
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .child(agent_tabs(s, thread, layer, width))
+                .child(timeline::messages(s, thread, width, height));
             images::target(conversation)
         }
     } else {
@@ -303,21 +281,35 @@ struct Fit {
     lines: usize,
     /// Only the draft and controls show while the conversation is folded.
     folded: bool,
-    /// The controls have room for canvas access.
-    roomy: bool,
-    /// In the chat card, which has its own surface.
-    card: bool,
     /// Says which conversation gets the message, because it isn't on screen.
     named: bool,
 }
 
+fn has_scope(s: &Ink, thread: &Thread) -> bool {
+    thread.planning
+        || thread.sending()
+        || thread.queued.is_some()
+        || thread.dictation.is_some()
+        || !thread.mentions.images.is_empty()
+        || selection::visible(s, thread)
+        || (!thread.turns.is_empty() && (!conversation_shown(s) || s.chat.history))
+}
+
 /// How high the message box under the left panel is, while its message has one line.
 pub fn message_box_height(s: &Ink) -> f32 {
-    let thread = s.chat.threads.first();
-    place::full_height(
-        thread.is_some_and(|t| !t.mentions.images.is_empty()),
-        thread.is_some_and(|t| t.queued.is_some()),
-    )
+    let Some(thread) = s.chat.threads.first() else {
+        return 88.;
+    };
+    if s.chat.show_agent_footer(thread) {
+        return 92.;
+    }
+    let base = place::full_height(!thread.mentions.images.is_empty(), thread.queued.is_some());
+    let scope = has_scope(s, thread);
+    let warning = thread.access == Access::Off && mentions::has_layer(&thread.draft);
+    let voice_draft = thread.dictation.is_some() && thread.has_draft();
+    base - if scope { 0. } else { 24. }
+        + if warning { 32. } else { 0. }
+        + if voice_draft { 30. } else { 0. }
 }
 
 /// The message box under the left panel, where `column` is the height of both.
@@ -326,16 +318,14 @@ pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El 
         return nobody(s).h(message_box_height(s));
     };
     if s.chat.show_agent_footer(thread) {
-        return calm("chat/agent-status")
+        return calm("chat/composer")
             .h(message_box_height(s))
-            .children(agent_footer(s, thread, layer));
+            .child(agent_footer(s, thread, layer));
     }
     let fit = Fit {
         width,
         lines: place::lines(column),
         folded: false,
-        roomy: false,
-        card: false,
         named: !conversation_shown(s) || s.chat.history,
     };
     images::target(composer(s, thread, layer, fit)).on_key_preview(conversations::cycle)
@@ -360,23 +350,41 @@ fn calm(key: &'static str) -> El {
 
 fn nobody(s: &Ink) -> El {
     let k = &*kit();
-    let row = calm("chat/composer");
-    let words = |words: &str| {
-        text(t(words).to_owned())
-            .font(k.ty.ui)
-            .color(k.c.text_muted)
-            .grow(1.)
-            .min_w(0.)
-            .truncate()
-    };
+    let base = col()
+        .key("chat/composer")
+        .w_full()
+        .h(88.)
+        .px(12.)
+        .py(14.)
+        .gap(14.)
+        .fill(ink().context.ask)
+        .shrink_by(0.)
+        .hit()
+        .on_background_press(|_: &mut Ink| {});
     if s.ext.settings.t3.scanning {
-        return row
-            .child(icon(&icons::REFRESH_PAGE, 16.).color(k.c.icon_muted))
-            .child(words("Looking for providers…"));
+        return base.child(
+            row()
+                .grow(1.)
+                .items_center()
+                .gap(8.)
+                .child(icon(&icons::REFRESH_PAGE, 16.).color(k.c.icon_muted))
+                .child(
+                    text(t("Looking for providers…"))
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted),
+                ),
+        );
     }
-    row.child(words("No provider yet")).child(
-        Button::new(t("Add provider"))
-            .variant(ButtonVariant::Contrast)
+    base.child(
+        row()
+            .h(18.)
+            .items_center()
+            .gap(8.)
+            .child(icon(&icons::MESSAGE, 16.).color(k.c.icon_muted))
+            .child(text(t("No provider yet")).font(k.ty.ui_medium)),
+    )
+    .child(
+        timeline::primary(t("Add provider"))
             .on_press(manage)
             .build(k)
             .key("chat/add")
@@ -401,10 +409,10 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     if !conversation_shown(s) {
         let Some(thread) = thread.filter(|_| footer.is_none()) else {
             let row = match footer {
-                Some(thread) => calm("chat/agent-status")
+                Some(thread) => calm("chat/composer")
                     .pl(8.)
                     .child(unfold(s, width))
-                    .children(agent_footer(s, thread, layer)),
+                    .child(agent_footer(s, thread, layer)),
                 None => nobody(s),
             };
             return Some(pin(row));
@@ -413,8 +421,6 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             width,
             lines: 1,
             folded: true,
-            roomy: false,
-            card: true,
             named: false,
         };
         let draft = images::target(composer(s, thread, layer, fit));
@@ -422,24 +428,22 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     }
     const MIN_CONVERSATION: f32 = 42. + 64.;
     let k = &*kit();
-    let roomy = place::is_roomy(width);
+
     let below = match (thread, footer) {
         (_, Some(thread)) => row()
-            .key("chat/agent-status")
+            .key("chat/composer")
             .w_full()
-            .h(LINE)
+            .h(92.)
             .px(12.)
             .gap(8.)
             .items_center()
             .border_sides([1., 0., 0., 0.], k.c.border_base)
-            .children(agent_footer(s, thread, layer)),
+            .child(agent_footer(s, thread, layer)),
         (Some(thread), None) => {
             let fit = Fit {
                 width: width - 2. * INNER,
                 lines: CARD_LINES,
                 folded: false,
-                roomy,
-                card: true,
                 named: s.chat.history,
             };
             col()
@@ -454,7 +458,7 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         }
         (None, None) => nobody(s),
     };
-    let rest = height - INNER - message_box_height(s) + if roomy { 28. } else { 0. };
+    let rest = height - INNER - message_box_height(s);
     let main = main(s, layer, width, rest, true).min_h(MIN_CONVERSATION);
     Some(pin(surface(col().key("chat-card"))
         .clip_rounded(k.radius.xl)
@@ -466,9 +470,9 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
 }
 
 /// Buttons in a message box, as high as Send.
-const BUTTON: f32 = 30.;
+const BUTTON: f32 = 28.;
 /// The field while its message has one line.
-const FIELD: f32 = 34.;
+const FIELD: f32 = 26.;
 /// Around the message box in the chat card.
 const INNER: f32 = 8.;
 /// How many lines a message shows in the open chat card before it scrolls.
@@ -557,7 +561,7 @@ pub(super) fn short_label(value: &str, len: usize) -> String {
     label
 }
 
-fn follow_button(s: &Ink, thread: &Thread) -> Option<El> {
+pub(super) fn follow_button(s: &Ink, thread: &Thread) -> Option<El> {
     let k = &*kit();
     thread.grant.as_ref().and_then(|g| {
         let id = g.session().to_owned();
@@ -598,8 +602,9 @@ fn queued_message(thread: &Thread) -> Option<El> {
         row()
             .key("chat/queued")
             .w_full()
-            .h(24.)
-            .px(4.)
+            .h(28.)
+            .fill(ink().context.cell)
+            .pl(6.)
             .items_center()
             .gap(6.)
             .child(
@@ -625,9 +630,10 @@ fn queued_message(thread: &Thread) -> Option<El> {
                     .on_press(super::steer_queued)
                     .build(k)
                     .key("chat/queue-steer")
+                    .size(44., 28.)
                     .help(t("Send this message to the agent now"))
             }))
-            .child(
+            .children((!steering).then(|| {
                 Button::new(t(if thread.has_draft() { "Swap" } else { "Edit" }))
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
@@ -637,84 +643,148 @@ fn queued_message(thread: &Thread) -> Option<El> {
                         tx.focus(COMPOSER, false);
                     })
                     .build(k)
-                    .key("chat/queue-edit"),
-            )
+                    .key("chat/queue-edit")
+                    .size(44., 28.)
+            }))
             .children((!steering).then(|| {
                 mini(
                     "chat/queue-remove".into(),
                     &icons::CLOSE,
-                    "Remove",
+                    "Remove queued message",
                     |s, tx| {
                         s.chat.active().queued = None;
                         tx.focus(COMPOSER, false);
                     },
                 )
+                .size(26., 28.)
+                .help_anchor("chat/composer")
+                .help_above()
             })),
     )
 }
 
-fn stop_button(thread: &Thread, k: &rune_kit::Kit) -> El {
+fn stop_button(thread: &Thread, compact: bool) -> El {
+    let k = &*kit();
     let id = thread.id;
-    Button::new(t(if thread.stopping() {
+    let label = t(if thread.stopping() {
         "Stopping…"
     } else {
         "Stop"
-    }))
-    .variant(ButtonVariant::Neutral)
-    .skin_with(|skin| skin.fill(kit().c.layer_03))
-    .disabled(thread.stopping())
-    .on_press(move |s: &mut Ink, tx: &mut Tx| {
+    });
+    let base = row()
+        .key("chat/stop")
+        .role("button")
+        .label(label)
+        .help(label)
+        .help_anchor("chat/composer")
+        .help_above()
+        .h(BUTTON)
+        .center();
+    let base = if compact {
+        base.w(BUTTON)
+            .child(icon(&icons::STOP, 16.).color(if thread.has_draft() {
+                k.c.text_base
+            } else {
+                k.c.submit_fg
+            }))
+    } else {
+        base.px(12.).child(text(label).font(k.ty.ui_medium))
+    };
+    let base = if compact && !thread.has_draft() {
+        accent_button(base)
+    } else {
+        k.interactive(base.fill(k.c.layer_03))
+    };
+    if thread.stopping() {
+        return base.aria_disabled(true);
+    }
+    keyboard_button(base).on_press(move |s: &mut Ink, tx: &mut Tx| {
         s.chat.stop_child(id);
         if s.chat.active().parent.is_none() {
             tx.focus(COMPOSER, false);
         }
     })
-    .build(k)
-    .key("chat/stop")
-    .h(BUTTON)
 }
 
-/// What stands in for the message box of a teammate that can't receive messages.
-fn agent_footer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> Vec<El> {
+fn identity(s: &Ink, thread: &Thread) -> El {
+    let name = agent_menu::name(s, thread);
+    row()
+        .items_center()
+        .gap(6.)
+        .min_w(0.)
+        .shrink()
+        .child(agent_menu::mark(s, thread))
+        .child(
+            text(name)
+                .font(kit().ty.ui_medium)
+                .min_w(0.)
+                .shrink()
+                .truncate()
+                .help_when_truncated(name),
+        )
+}
+
+fn agent_footer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let parent = thread.lead();
     let action = if thread.sending() {
-        stop_button(thread, k)
+        stop_button(thread, false)
     } else {
         Button::new(t("Back to lead"))
             .variant(ButtonVariant::Neutral)
-            .skin_with(|skin| skin.fill(kit().c.layer_03))
-            .on_press(move |s: &mut Ink| s.chat.switch(parent))
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.chat.switch(parent);
+                tx.focus(COMPOSER, false)
+            })
             .build(k)
             .key("chat/back-to-lead")
             .h(BUTTON)
     };
     let model = super::picker::label(&s.ext.settings.t3, &thread.provider);
-    let mut footer = Vec::new();
-    if conversation_shown(s) {
-        footer.extend(timeline::latest(thread, true));
-    }
-    footer.push(
-        text(&model)
-            .font(k.ty.small_medium)
-            .grow(1.)
-            .min_w(0.)
-            .shrink()
-            .truncate()
-            .help_when_truncated(model),
-    );
-    footer.push(
-        text(t(thread.scope(&s.access).label()))
-            .font(k.ty.small)
-            .color(k.c.text_muted),
-    );
-    footer.extend(timeline::usage(thread, layer));
-    footer.extend(follow_button(s, thread));
-    footer.push(action);
-    footer
+    col()
+        .grow(1.)
+        .min_w(0.)
+        .gap(4.)
+        .child(
+            row()
+                .items_center()
+                .gap(8.)
+                .child(agent_menu::button(s, thread, layer, 110.))
+                .child(el().grow(1.))
+                .child(
+                    text(t(thread.scope(&s.access).label()))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                ),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(8.)
+                .child(
+                    text(&model)
+                        .font(k.ty.small)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate()
+                        .color(k.c.text_muted)
+                        .help_when_truncated(model),
+                )
+                .children(
+                    timeline::usage_percent(thread).map(|p| text(format!("{p}%")).font(k.ty.mono)),
+                ),
+        )
+        .child(
+            row()
+                .items_center()
+                .h(BUTTON)
+                .children(follow_button(s, thread))
+                .child(el().grow(1.))
+                .child(action),
+        )
 }
 
-fn agent_status(thread: &Thread) -> &'static str {
+pub(super) fn agent_status(thread: &Thread) -> &'static str {
     match thread.run {
         super::Run::New => t("Queued"),
         super::Run::Sending(_) if thread.stopping() => t("Stopping…"),
@@ -750,7 +820,11 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     if thread.parent.is_some() && !children.iter().any(|c| c.id == thread.id) {
         children.push(thread);
     }
-    let limit = if width < 360. { 1 } else { 2 };
+    let limit = if width < 360. && children.len() > 2 {
+        1
+    } else {
+        2
+    };
     let overflow = children.len() > limit;
     if overflow
         && let Some(i) = children.iter().position(|child| child.id == thread.id)
@@ -764,20 +838,19 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     let mut tabs = row()
         .key("chat/agents")
         .w_full()
-        .h(36.)
+        .h(42.)
+        .pb(14.)
         .items_center()
-        .px(12.)
-        .gap(6.)
-        .border_sides([0., 0., 1., 0.], k.c.border_base);
+        .px(10.)
+        .gap(2.);
     let active = thread.id == lead.id;
     let leader = lead.actor(s);
-    let mut lead_tab = row().key("chat/lead-tab").h(35.).items_center();
+    let mut lead_tab = row().key("chat/lead-tab").h(28.).items_center();
     if active {
         lead_tab = lead_tab
-            .border_sides([0., 0., 2., 0.], k.c.border_focus)
+            .fill(ink().row)
             .gap(8.)
             .px(6.)
-            .child(leader.mark())
             .child(text(t("Lead")).font(k.ty.ui_medium))
             .help(leader.name);
     } else {
@@ -786,7 +859,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             k.interactive(
                 row()
                     .key("chat/lead")
-                    .h(32.)
+                    .h(28.)
                     .items_center()
                     .gap(8.)
                     .px(6.)
@@ -797,7 +870,6 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .label(t("Back to lead"))
             .help(leader.name)
             .on_press(move |s: &mut Ink| s.chat.switch(id))
-            .child(leader.mark())
             .child(text(t("Lead")).font(k.ty.ui_medium).color(k.c.text_muted)),
         );
     }
@@ -811,12 +883,12 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .w(0.)
             .grow(1.)
             .shrink()
-            .h(35.)
+            .h(28.)
             .items_center()
             .gap(6.)
             .px(6.);
         if current {
-            tab = tab.border_sides([0., 0., 2., 0.], k.c.border_focus);
+            tab = tab.fill(ink().row);
         }
         tabs = tabs.child(
             k.interactive(tab)
@@ -831,7 +903,6 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                     child.provider.name
                 ))
                 .on_press(move |s: &mut Ink| s.chat.switch(id))
-                .child(actor.mark())
                 .child(
                     text(actor.name)
                         .font(k.ty.ui_medium)
@@ -880,24 +951,285 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     tabs
 }
 
+fn plan(s: &mut Ink, tx: &mut Tx) {
+    let thread = s.chat.active();
+    if thread.sending() || thread.parent.is_some() {
+        return;
+    }
+    let (access, planning) = (thread.access, thread.planning);
+    s.chat.fresh(access, !planning, true);
+    tx.focus(COMPOSER, false);
+}
+
+fn plus(s: &Ink, thread: &Thread, layer: &mut Vec<El>, height: f32) -> El {
+    let k = &*kit();
+    let trigger = keyboard_button(k.interactive(row().size(26., 28.).center()))
+        .label(t("Add to the draft"))
+        .help(t("Add to the draft"))
+        .help_anchor("chat/composer")
+        .help_above()
+        .child(icon(&icons::PLUS, 16.).color(k.c.icon_muted));
+    let menu = Menu::new("chat/plus")
+        .label(t("Add to the draft"))
+        .trigger(trigger)
+        .placement(Placement::TopStart)
+        .min_width(228.)
+        .gutter(height - 29.)
+        .focus_return(COMPOSER)
+        .open(s.chat.plus)
+        .on_toggle(|s: &mut Ink| {
+            let open = !s.chat.plus;
+            s.chat.dismiss_menus();
+            s.chat.plus = open;
+        })
+        .on_close(|s: &mut Ink| s.chat.plus = false)
+        .item(
+            MenuItem::new(t("Add files…"))
+                .key("chat/files")
+                .on_select_tx(images::choose),
+        )
+        .item(
+            MenuItem::new(t("Mention a layer"))
+                .key("chat/mention")
+                .shortcut("@")
+                .disabled(
+                    s.server.is_none() || (thread.parent.is_some() && thread.access == Access::Off),
+                )
+                .on_select_tx(|s: &mut Ink, tx| mentions::begin(s, tx, false)),
+        )
+        .item(
+            MenuItem::new(t("Use a skill"))
+                .key("chat/skill")
+                .shortcut("/")
+                .on_select_tx(|s: &mut Ink, tx| mentions::begin(s, tx, true)),
+        )
+        .item(
+            MenuItem::new(t("Canvas comments…"))
+                .key("chat/comments")
+                .on_select_tx(super::comments::open),
+        )
+        .separator()
+        .item(
+            MenuItem::new(t(if thread.planning {
+                "Exit plan"
+            } else {
+                "Plan with a team"
+            }))
+            .key("chat/plan")
+            .disabled(thread.parent.is_some() || thread.sending())
+            .on_select_tx(plan),
+        )
+        .build(&menu_kit(), layer);
+    super::comments::menu(s, layer);
+    menu
+}
+
+fn queue(s: &mut Ink, tx: &mut Tx) {
+    let thread = s.chat.active();
+    if thread.sending() && !thread.draft.is_composing() {
+        let id = thread.id;
+        super::submit(s, id, true);
+    }
+    tx.focus(COMPOSER, false);
+}
+
+fn actions(s: &Ink, thread: &Thread, follow_up: Option<FollowUp>) -> El {
+    let k = &*kit();
+    if thread.sending() {
+        return row()
+            .items_center()
+            .gap(12.)
+            .children(follow_up.map(|choice| {
+                let (key, label, help) = match choice {
+                    FollowUp::SteerOrQueue => ("chat/steer", "Steer", "Steer this reply (Enter)"),
+                    FollowUp::Queue => ("chat/queue", "Queue", "Send after this reply (Enter)"),
+                };
+                timeline::primary(t(label))
+                    .on_press(send)
+                    .build(k)
+                    .key(key)
+                    .size(58., BUTTON)
+                    .help(t(help))
+                    .help_anchor("chat/composer")
+                    .help_above()
+            }))
+            .child(stop_button(thread, true));
+    }
+    let enabled = (thread.has_message() || voice::is_awaited(s))
+        && s.chat.can_message(thread)
+        && (thread.provider.driver != Driver::T3 || ink_provider::t3::connected());
+    let variation = thread.variation_request(thread.scope(&s.access));
+    let (label, help) = variation.unwrap_or(("Send", "Send (Enter)"));
+    let button = row()
+        .key("chat/send")
+        .role("button")
+        .label(t(label))
+        .help(t(help))
+        .help_anchor("chat/composer")
+        .help_above()
+        .h(BUTTON)
+        .min_w(BUTTON)
+        .center()
+        .aria_disabled(!enabled);
+    let (button, fg) = if enabled {
+        (
+            keyboard_button(accent_button(button)).on_press(send),
+            k.c.submit_fg,
+        )
+    } else {
+        (button.fill(k.c.surface_disabled), ink().context.text_off)
+    };
+    if variation.is_some() {
+        button
+            .px(12.)
+            .child(text(t(label)).font(k.ty.ui_medium).color(fg))
+    } else {
+        button.child(icon(&icons::UP, 16.).color(fg))
+    }
+}
+
+fn scope(s: &Ink, thread: &Thread, named: bool, queue_later: bool) -> El {
+    let k = &*kit();
+    let plan_chip = thread.planning.then(|| {
+        row()
+            .key("chat/plan-chip")
+            .h(22.)
+            .items_center()
+            .pl(6.)
+            .gap(4.)
+            .fill(k.c.layer_03)
+            .child(icon(&icons::PLAN, 12.))
+            .child(text(t("Plan")).font(k.ty.small_medium))
+            .children((!thread.sending()).then(|| {
+                header_button("chat/exit-plan", &icons::CLOSE, "Exit plan", plan)
+                    .size(22., 22.)
+                    .help_anchor("chat/composer")
+                    .help_above()
+            }))
+    });
+    let title = named.then(|| {
+        let title = thread.title_beside_draft();
+        text(&title)
+            .min_w(0.)
+            .shrink()
+            .truncate()
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .help(tf("Goes to {0}", &[&title]))
+            .help_anchor("chat/composer")
+            .help_above()
+    });
+    let queue_button = queue_later.then(queue_button);
+    row()
+        .key("chat/scope")
+        .w_full()
+        .h(24.)
+        .items_center()
+        .gap(6.)
+        .children(plan_chip)
+        .children(selection::chip(s, thread, !thread.planning || !queue_later))
+        .child(el().grow(1.))
+        .children(title)
+        .children(queue_button)
+}
+
+fn controls(
+    s: &Ink,
+    thread: &Thread,
+    fit: Fit,
+    layer: &mut Vec<El>,
+    height: f32,
+    follow_up: Option<FollowUp>,
+    action: El,
+) -> El {
+    let mic = voice::button(s).map(|el| el.help_anchor("chat/composer"));
+    let variation = thread.variation_target().is_some();
+    let action_width = if follow_up.is_some() {
+        98.
+    } else if variation {
+        84.
+    } else {
+        28.
+    };
+    let room = fit.width - 18. - 52. - action_width - 4.;
+    let usage = if room >= 135. {
+        agent_menu::near_limit(thread)
+    } else {
+        None
+    };
+    let max_agent = room - if usage.is_some() { 42. } else { 0. };
+    let status = fit
+        .folded
+        .then(|| line_status(s, thread, fit.width))
+        .flatten();
+    let menu = agent_menu::button(s, thread, layer, max_agent);
+    row()
+        .key("chat/controls")
+        .w_full()
+        .h(CONTROLS)
+        .items_center()
+        .pl(8.)
+        .pr(10.)
+        .child(plus(s, thread, layer, height))
+        .children(mic)
+        .children(status.map(|el| el.ml(8.).min_w(0.).shrink()))
+        .children(usage)
+        .child(el().grow(1.))
+        .child(menu)
+        .child(action.ml(4.))
+}
+
+fn queue_button() -> El {
+    let k = &*kit();
+
+    let help = if cfg!(target_os = "macos") {
+        "Queue for later (⌘Enter)"
+    } else {
+        "Queue for later (Ctrl+Enter)"
+    };
+    Button::new(t("Queue"))
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .on_press(queue)
+        .build(k)
+        .key("chat/queue")
+        .size(76., 24.)
+        .help(t(help))
+        .help_anchor("chat/composer")
+        .help_above()
+}
+
 fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let k = &*kit();
     let Fit { width, folded, .. } = fit;
-    let compact = width < 365.;
-    let narrow = width < 320.;
     let effective = thread.scope(&s.access);
-    let limited = thread.limited(&s.access);
-    let variation = thread.variation_request(effective);
+    let height = message_box_height(s);
+    layer.extend(voice::card(s).or_else(|| voice::notice(s)));
     // A brief for variations is easier to check when all of it shows.
     let lines = match thread.show_full_brief(effective) {
-        true => fit.lines.max(4),
+        true if !folded => fit.lines.max(4),
         false => fit.lines,
     };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
     } else {
-        tf("Message {0}…", &[&short_label(&thread.name, 28)])
+        if thread.sending() {
+            tf(
+                "Add something for {0}",
+                &[&short_label(agent_menu::name(s, thread), 24)],
+            )
+        } else {
+            t("What should change?").to_owned()
+        }
     };
+    let mut field_kit = k.clone();
+    field_kit.metrics.text_area = Some(rune_kit::TextAreaMetrics {
+        style: rune::TextStyle {
+            line_height: 19.,
+            ..k.ty.body
+        },
+        padding: 3.5,
+    });
     let field = TextArea::new(&thread.draft)
         .label(t("Message"))
         .placeholder(prompt)
@@ -921,9 +1253,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             if !thread.sending() || thread.draft.is_composing() {
                 return false;
             }
-            let id = thread.id;
-            super::submit(s, id, true);
-            tx.focus(COMPOSER, false);
+            queue(s, tx);
             true
         });
     let field = mentions::field(s, thread, field, layer, width)
@@ -934,369 +1264,117 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             }
             false
         })
-        .build(k)
+        .build(&field_kit)
+        .px(1.)
         .key(COMPOSER);
-    let from_t3 = thread.provider.driver == Driver::T3;
-    let action = if thread.sending() {
-        row()
-            .items_center()
-            .gap(2.)
-            .children(
-                (thread.has_message() && s.chat.can_message(thread)).then(|| {
-                    let steer = thread.can_steer(&thread.mentions);
-                    Button::new(t(if steer { "Steer" } else { "Queue" }))
-                        .variant(ButtonVariant::Neutral)
-                        .skin_with(|skin| skin.fill(kit().c.layer_03))
-                        .on_press(send)
-                        .build(k)
-                        .key(if steer { "chat/steer" } else { "chat/queue" })
-                        .h(BUTTON)
-                        .help(t(if !steer {
-                            "Send after this reply (Enter)"
-                        } else if cfg!(target_os = "macos") {
-                            "Steer this reply (Enter). Queue for later (⌘Enter)."
-                        } else {
-                            "Steer this reply (Enter). Queue for later (Ctrl+Enter)."
-                        }))
-                }),
-            )
-            .child(stop_button(thread, k))
-    } else {
-        let enabled = (thread.has_message() || voice::is_awaited(s))
-            && s.chat.can_message(thread)
-            && (!from_t3 || ink_provider::t3::connected());
-        let (label, help) = variation.unwrap_or(("Send", "Send (Enter)"));
-        let button = row()
-            .key("chat/send")
-            .role("button")
-            .label(t(label))
-            .help(t(help))
-            .h(30.)
-            .min_w(30.)
-            .px(if variation.is_some() { 10. } else { 0. })
-            .gap(4.)
-            .radius(k.radius.sm)
-            .center()
-            .aria_disabled(!enabled);
-        let (button, fg) = if enabled {
-            (
-                crate::widgets::accent_button(button)
-                    .keyboard_focus_only()
-                    .on_press(send),
-                rune_kit::legible_on_all(k.c.submit_fg, &[k.c.bg_accent], 4.5),
-            )
-        } else {
-            let off = button
-                .fill(k.c.surface_disabled)
-                .border(1., k.c.border_strong);
-            (off, ink().context.text_off)
-        };
-        button
-            .children(variation.map(|_| text(t(label)).font(k.ty.small_medium).color(fg)))
-            .child(icon(&icons::UP, 16.).color(fg))
-    };
-    let recorder = voice::recorder(s, (!thread.sending()).then(|| action.clone()));
-    let mut controls = row()
-        .w_full()
-        .h(CONTROLS)
-        .items_center()
-        .gap(if compact { 2. } else { 5. });
-    let access = thread.access;
-    let planning = thread.planning;
-    let can_share = s.server.is_some();
-    if folded {
-        controls = controls.child(unfold(s, width));
-    } else if can_share && (thread.parent.is_none() || access != Access::Off) {
-        controls = controls.child(mentions::button());
-    }
-    controls = controls.child(images::button());
-    if !folded && thread.parent.is_none() && !thread.sending() {
-        let mut plan = row()
-            .key("chat/plan")
-            .h(28.)
-            .items_center()
-            .gap(6.)
-            .px(6.)
-            .radius(k.radius.sm);
-        plan = if planning {
-            plan.fill(ink().row)
-        } else {
-            k.interactive(plan)
-        };
-        let tone = if planning {
-            ink().on_row
-        } else {
-            k.c.text_base
-        };
-        if !compact {
-            plan = plan.child(icon(&icons::PLAN, 16.).color(tone));
-        }
-        let label = if thread.turns.is_empty() {
-            "Plan"
-        } else if planning {
-            "Exit plan"
-        } else {
-            "New plan"
-        };
-        plan = plan.child(text(t(label)).font(k.ty.small_medium).color(tone));
-        controls = controls.child(
-            plan.role("button")
-                .label(t(label))
-                .keyboard_focus_only()
-                .a11y_selected(planning)
-                .help(t(if planning {
-                    "Move this draft to a new regular chat"
-                } else {
-                    "Move this draft to a new team chat"
-                }))
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    s.chat.fresh(access, !planning, true);
-                    tx.focus(COMPOSER, false);
-                }),
-        );
-    }
-    controls = controls.child(
-        super::picker::button(s, thread, layer)
-            .min_w(0.)
-            .grow(1.)
-            .shrink(),
+    let follow_up = ask::follow_up(
+        thread.sending(),
+        s.chat.can_message(thread),
+        thread.has_message(),
+        thread.can_steer(&thread.mentions),
     );
-    let access_button = if thread.parent.is_some() {
-        Some(
-            text(t(effective.label()))
-                .font(k.ty.small)
-                .color(k.c.text_muted),
-        )
-    } else if can_share {
-        let or_limited = |detail| if limited { "Limited by Agents" } else { detail };
-        let options = [
-            (Access::Edit, or_limited("Edits apply at once")),
-            (Access::Propose, or_limited("You approve each edit")),
-            (Access::Review, "View the canvas"),
-            (Access::Off, "Keep the canvas private"),
-        ];
-        let mut trigger = Select::options("chat/access", Vec::<SelectOption>::new())
-            .label(t("Canvas access"))
-            .control_size(ControlSize::Small)
-            .current_label(Some(t(effective.label())))
-            .open(s.chat.access_open);
-        if !narrow {
-            trigger = trigger.icon(if effective == Access::Review {
-                &icons::EYE
-            } else {
-                &icons::SHIELD
-            });
-        }
-        let trigger = trigger
-            .trigger(&menu_kit())
-            .help(t("Changing canvas access starts a new conversation."));
-        let mut menu = Menu::new("chat/access")
-            .label(t("Canvas access"))
-            .trigger(trigger)
-            .placement(Placement::TopEnd)
-            // Any wider than the message box, it would go over the browser.
-            .min_width((width - 12.).min(272.))
-            .open(s.chat.access_open)
-            .on_toggle(|s: &mut Ink| s.chat.access_open = !s.chat.access_open)
-            .on_close(|s: &mut Ink| s.chat.access_open = false)
-            .group_label(t("Changing access starts a new chat"));
-        for (level, detail) in options {
-            menu = menu.item(
-                MenuItem::new(t(level.label()))
-                    .key(level.label())
-                    .description(t(detail))
-                    .checked(level == effective)
-                    .disabled(limited && level >= Access::Propose)
-                    .on_select_tx(move |s: &mut Ink, tx| {
-                        s.chat.access_open = false;
-                        if level == access {
-                            return;
-                        }
-                        if level >= Access::Propose {
-                            settings::change(|p| p.chat_edits = level == Access::Edit);
-                        }
-                        s.chat.fresh(level, planning, true);
-                        tx.focus(COMPOSER, false)
-                    }),
-            );
-        }
-        Some(menu.build(&menu_kit(), layer))
-    } else {
-        None
+    let queue_later = follow_up == Some(FollowUp::SteerOrQueue);
+    let action = actions(s, thread, follow_up);
+    let recorder = voice::recorder(
+        s,
+        (!thread.sending()).then(|| action.clone()),
+        identity(s, thread).max_w(76.),
+    );
+    let (meter, tail) = match recorder {
+        Some((meter, tail)) => (Some(meter), tail),
+        None => (
+            None,
+            controls(s, thread, fit, layer, height, follow_up, action),
+        ),
     };
-    let follow = follow_button(s, thread);
-    let limit_link = (limited && can_share && access != Access::Off).then(|| {
-        let session = thread
-            .grant
-            .as_ref()
-            .is_some_and(|g| s.access.level_override(g.session()).is_some());
-        rune_kit::Link::new(t(if compact && follow.is_some() {
-            "Agents"
-        } else {
-            "Limited by Agents"
-        }))
-        .font(k.ty.small_medium)
-        .help(t(if session {
-            "Manage this session in Agents"
-        } else {
-            "Manage default access for this window"
-        }))
-        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-            s.chat.dismiss_menus();
-            if session {
-                s.ext.settings.access_menu = None;
-                s.open = Some(crate::state::Open::Activity);
-            } else {
-                extensions::open_extensions(s);
-                tx.focus_when_shown("permissions/access", tx.by_keys());
-            }
-        })
-        .build(k)
-        .key("chat/permissions")
-    });
-
-    let scope = if from_t3 {
-        Some(
-            text(t("T3 Code Scratch"))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .min_w(0.)
-                .shrink()
-                .truncate(),
-        )
-    } else {
-        None
-    };
-    let seen = conversation_shown(s);
-    let latest =
-        timeline::latest(thread, narrow || from_t3 || follow.is_some() || limited).filter(|_| seen);
-    // A roomy card has no such row, and gets none so that selecting never moves the conversation.
-    let (chip, chip_beside) = match folded {
-        true => (None, line_status(s, thread, width)),
-        false => {
-            let chip = selection::chip(s, thread, true);
-            if fit.roomy {
-                (None, chip)
-            } else {
-                (chip, None)
-            }
-        }
-    };
-    let title = fit.named.then(|| {
-        let title = thread.title_beside_draft();
-        row()
-            // Gives way to the selection beside it, down to its icon.
-            .min_w(16.)
-            .shrink()
-            .items_center()
-            .gap(6.)
-            .child(
-                icon(&icons::MESSAGE, 16.)
-                    .color(k.c.icon_muted)
-                    .shrink_by(0.),
-            )
-            .children((!narrow || chip.is_none()).then(|| {
-                text(&title)
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted)
-                    .min_w(0.)
-                    .shrink()
-                    .truncate()
-            }))
-            .help(tf("Goes to {0}", &[&title]))
-    });
-    let (access_row, access_control) = match fit.roomy {
-        true => (None, access_button),
-        false => (access_button, None),
-    };
-    let crowded = follow.is_some() || limit_link.is_some();
-    let has_scope = title.is_some()
-        || chip.is_some()
-        || scope.is_some()
-        || follow.is_some()
-        || limit_link.is_some()
-        || access_row.is_some()
-        || latest.is_some();
-    let scope = (has_scope && !folded).then(|| {
-        row()
-            .key("chat/scope")
-            .w_full()
-            .items_center()
-            .gap(6.)
-            .pl(8.)
-            .pr(4.)
-            .h(24.)
-            .children(latest)
-            .children(title)
-            // The conversation shortens first, unless there is more in this row.
-            .children(chip.map(|chip| if crowded { chip } else { chip.shrink_by(0.) }))
-            .children(scope.filter(|_| !fit.named))
-            .child(el().grow(1.))
-            .children(follow)
-            .children(limit_link)
-            .children(access_row)
-    });
-    let border = if s.chat.dropping {
-        k.c.border_focus
-    } else if thread.draft.focused {
-        k.c.border_strong
-    } else {
-        k.c.border_base
-    };
-    // The field keeps its place among the rows, so it keeps the keyboard when they change.
-    let words = row()
+    let files = images::strip(&thread.mentions.images, width - 24., false);
+    let queued = queued_message(thread);
+    let warning = thread.access == Access::Off && mentions::has_layer(&thread.draft);
+    let scope = (!folded && has_scope(s, thread)).then(|| scope(s, thread, fit.named, queue_later));
+    let show_text = meter.is_none() || thread.has_draft();
+    let mut words = row()
         .key("chat/field")
         .w_full()
-        .items_start()
-        .child(field.grow(1.).min_w(0.).shrink())
-        .children(chip_beside.map(|chip| chip.mt((FIELD - 22.) / 2.).mr(4.)))
-        .children((!folded).then(|| timeline::usage(thread, layer)).flatten());
-    let tail = recorder.unwrap_or_else(|| {
-        controls
-            .children(access_control)
-            .children(voice::button(s))
-            .child(action)
-    });
-    let frame = col()
-        .w_full()
-        .key("chat/composer")
-        .px(8.)
-        .preserve_focus_on_press(true);
-    let frame = if folded {
-        surface(frame)
-            .py(8.)
-            .border(1., border)
-            .scroll(ScrollSpec::default())
-    } else if fit.card {
-        frame
-            .radius(k.radius.sm)
-            .border(1., border)
-            .py(6.)
-            .min_h(if fit.roomy { 84. } else { 112. })
+        .items_center()
+        .min_h(if folded { 28. } else { FIELD })
+        .child(
+            field
+                .grow(1.)
+                .min_w(0.)
+                .shrink()
+                .opacity(if !show_text || s.chat.dropping {
+                    0.
+                } else {
+                    1.
+                }),
+        );
+    if s.chat.dropping {
+        words = words.child(
+            row()
+                .absolute(0., 0.)
+                .h(FIELD)
+                .items_center()
+                .gap(8.)
+                .child(icon(&icons::IMPORT, 16.))
+                .child(text(t("Drop files to attach them")).font(k.ty.body)),
+        );
+    }
+    if folded {
+        if queue_later {
+            words = words.child(queue_button());
+        }
+        words = words.child(unfold(s, width));
+    }
+    let voice_line = if show_text {
+        meter
     } else {
-        frame
-            .py(6.)
-            .min_h(message_box_height(s))
-            .border_sides([1., 0., 0., 0.], border)
-            .shrink_by(0.)
+        words = words.children(meter.map(|m| m.absolute(0., 0.)));
+        None
     };
-    frame
+    let top = if folded {
+        10.
+    } else if scope.is_some() {
+        11.
+    } else {
+        17.
+    };
+    let frame = col()
+        .key("chat/composer")
+        .w_full()
+        .shrink_by(0.)
         .fill(ink().context.ask)
-        .gap(4.)
-        .children(queued_message(thread))
-        .children(scope)
-        .children(images::strip(&thread.mentions.images, width - 16., false))
-        .child(words)
-        .children(
-            (access == Access::Off && mentions::has_layer(&thread.draft)).then(|| {
-                text(t("Choose Review only to share tagged layers."))
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .wrap()
-            }),
+        .preserve_focus_on_press(true)
+        .pt(top)
+        .pb(if folded { 10. } else { 9. })
+        .child(light::view(s, thread, width))
+        .child(
+            col()
+                .key("chat/draft")
+                .w_full()
+                .px(12.)
+                .children(scope.map(|el| el.mb(6.)))
+                .children(files.map(|el| el.mb(8.)))
+                .children(queued.map(|el| el.mb(8.)))
+                .children(voice_line.map(|el| el.mb(4.)))
+                .child(words)
+                .children(warning.then(|| {
+                    row()
+                        .h(32.)
+                        .items_center()
+                        .gap(6.)
+                        .child(icon(&icons::ALERT, 16.).color(k.c.icon_base))
+                        .child(
+                            text(t("Use Review only to share layers."))
+                                .font(k.ty.small)
+                                .color(k.c.text_muted)
+                                .min_w(0.)
+                                .shrink()
+                                .wrap(),
+                        )
+                })),
         )
-        .children(voice::notice(s))
-        .child(tail)
+        .child(tail.mt(if folded { 12. } else { 8. }));
+    if folded { frame } else { frame.min_h(height) }
 }
 
 pub(super) fn attachment(layer: &Layer) -> El {
@@ -1323,7 +1401,7 @@ pub(super) fn attachment(layer: &Layer) -> El {
         .help(format!("{} ({})", layer.name, layer.id))
 }
 
-fn toggle_history(s: &mut Ink, tx: &mut Tx) {
+pub(super) fn toggle_history(s: &mut Ink, tx: &mut Tx) {
     s.chat.dismiss_menus();
     s.chat.history = !s.chat.history;
     if s.chat.history {
@@ -1331,131 +1409,4 @@ fn toggle_history(s: &mut Ink, tx: &mut Tx) {
     } else {
         conversations::focus_active(s, tx);
     }
-}
-
-fn history(s: &Ink) -> El {
-    let k = &*kit();
-    let mut list = col()
-        .key("chat/threads")
-        .focus_group()
-        .on_key(|s: &mut Ink, e, tx| {
-            match e.key {
-                Key::Escape => toggle_history(s, tx),
-                Key::Backspace | Key::Delete => {}
-                _ => return false,
-            }
-            true
-        })
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .px(8.)
-        .py(8.)
-        .gap(4.)
-        .scroll(ScrollSpec::default());
-    for thread in &s.chat.threads {
-        let id = thread.id;
-        if let Some(parent) = thread.parent
-            && thread.turns.len() == 1
-            && !thread.has_draft()
-            && thread.dictation.is_none()
-            && s.chat.find(parent).is_some_and(|lead| {
-                lead.turns
-                    .iter()
-                    .filter_map(|turn| turn.plan.as_ref())
-                    .any(|plan| {
-                        plan.approved() && plan.tasks.iter().any(|task| task.child == Some(id))
-                    })
-            })
-        {
-            continue;
-        }
-        let title = thread.title();
-        let open = s.chat.open_tabs.ids().contains(&thread.lead());
-        let status = s.chat.tab_status(thread);
-        let meta = if let Some(item) = &thread.queued {
-            match item.delivery {
-                Delivery::Steering(_) => "Steering…",
-                Delivery::Queued => "Queued",
-                Delivery::Paused => "Draft",
-            }
-        } else if status == Some(rune_kit::shell::TabItemStatus::Busy) {
-            "Replying…"
-        } else if status == Some(rune_kit::shell::TabItemStatus::Failed) {
-            "Failed"
-        } else if status == Some(rune_kit::shell::TabItemStatus::Unread) {
-            "New reply"
-        } else if thread.has_draft() {
-            "Draft"
-        } else if thread.parent.is_some() {
-            "Agent"
-        } else if thread.planning {
-            "Plan"
-        } else {
-            "Chat"
-        };
-        list = list.child(
-            k.interactive(
-                col()
-                    .key(format!("chat/thread/{id}"))
-                    .w_full()
-                    .gap(4.)
-                    .px(8.)
-                    .py(8.)
-                    .radius(k.radius.md),
-            )
-            .role("button")
-            .label(&title)
-            .focusable(true)
-            .press_on_return()
-            .keyboard_focus_only()
-            .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                s.chat.switch(id);
-                conversations::focus_active(s, tx);
-            })
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(8.)
-                    .child(
-                        thread
-                            .turns
-                            .last()
-                            .map_or_else(|| thread.actor(s), |turn| turn.actor(s))
-                            .mark(),
-                    )
-                    .child(
-                        text(&title)
-                            .font(k.ty.ui_medium)
-                            .grow(1.)
-                            .min_w(0.)
-                            .shrink()
-                            .truncate()
-                            .help_when_truncated(&title),
-                    )
-                    .child(
-                        text(t(if open { "Open" } else { "Reopen" }))
-                            .font(k.ty.small_medium)
-                            .color(if open {
-                                k.c.text_muted
-                            } else {
-                                k.c.text_accent
-                            }),
-                    ),
-            )
-            .child(
-                text(format!(
-                    "{}, {}, {}",
-                    super::picker::label(&s.ext.settings.t3, &thread.provider),
-                    t(meta),
-                    t(thread.scope(&s.access).label())
-                ))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .truncate(),
-            ),
-        )
-    }
-    col().w_full().grow(1.).min_h(0.).child(k.scroll_bar(list))
 }
