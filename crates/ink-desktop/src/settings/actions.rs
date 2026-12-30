@@ -583,6 +583,10 @@ const ACTIONS: &[Action] = actions! {
     };
     "pixel-grid" "Show or hide the pixel grid" Canvas "Shift+'" mac "Ctrl+' Shift+'" "zoom" document
         => |s, _| tools::toggle_pixel_grid(s);
+    "rulers" "Show or hide rulers" Canvas "" "sheet measurements" document => |s, _| {
+        change(|p| p.rulers = !p.rulers);
+        s.say(t(if prefs().rulers { "Rulers are on" } else { "Rulers are off" }), "");
+    };
     "snap-pixels" "Turn pixel snapping on or off" Canvas "" mac "Ctrl+Shift+'" "align whole" document
         => |s, _| tools::toggle_pixel_snap(s);
     "snap-layers" "Turn layer snapping on or off" Canvas "" "align guides" document

@@ -508,6 +508,14 @@ fn canvas(s: &Ink) -> Vec<Row> {
                 |p, on| p.pixel_grid = on,
             )
         }),
+        found("Rulers on sheets", "canvas measurements", |title| {
+            switch(
+                title,
+                "Show rulers on the selected sheet.",
+                |p| p.rulers,
+                |p, on| p.rulers = on,
+            )
+        }),
         plain(heading("Nudge")),
         found("Arrow keys", "nudge distance move", |title| {
             nudge(
@@ -740,6 +748,7 @@ fn restore(section: Section, p: &mut Prefs, from: &Prefs) {
             p.snap_layers = from.snap_layers;
             p.snap_pixels = from.snap_pixels;
             p.pixel_grid = from.pixel_grid;
+            p.rulers = from.rulers;
             p.nudge_small = from.nudge_small;
             p.nudge_large = from.nudge_large;
         }

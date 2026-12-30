@@ -1,5 +1,10 @@
 //! What the pointer does on the canvas.
 
+pub mod measure;
+mod selection;
+
+use selection::{Grip, Handles};
+
 use ink_model::{Camera, Command, Direction, Kind, Node, Point, Rect, Sizing};
 use rune::{Cursor, Drag, Phase, PointerButton, PointerEvent, Tx};
 use serde_json::json;
@@ -21,8 +26,6 @@ use crate::{
 
 /// Pointer travel before a press becomes a drag.
 const SLOP: f32 = 3.;
-const HANDLE_REACH: f32 = 7.;
-const ROTATE_REACH: f32 = 20.;
 pub const LABEL_HEIGHT: f32 = 21.;
 /// The least width on screen at which a frame shows its name.
 pub const NAMED: f32 = 24.;
@@ -111,6 +114,7 @@ impl Origin {
 pub struct Hover {
     pub id: Option<String>,
     pub cursor: Cursor,
+    pub measuring: bool,
 }
 
 pub fn parts(shown: &Shown, ids: &[String]) -> Vec<Origin> {
@@ -156,74 +160,40 @@ pub fn outline(s: &Ink) -> Option<[Point; 4]> {
     }
 }
 
-/// Resize handles as directions from the centre, with where they are on screen.
-pub fn handles(s: &Ink) -> Vec<([f32; 2], [f32; 2])> {
-    if s.tool != Tool::Select || s.editing.is_some() || s.writing.is_some() || appearance::active(s)
+pub fn handles(s: &Ink) -> Option<Handles> {
+    if s.tool != Tool::Select
+        || s.editing.is_some()
+        || s.writing.is_some()
+        || appearance::active(s)
+        || s.selection.iter().all(|id| s.shown().is_locked(id))
     {
-        return vec![];
+        return None;
     }
-    if s.selection.iter().all(|id| s.shown().is_locked(id)) {
-        return vec![];
-    }
-    let Some(outline) = outline(s) else {
-        return vec![];
+    let (axes, area) = if let Some(id) = s.single() {
+        let local = s.shown().local(id)?;
+        (
+            s.shown().world(id),
+            Rect {
+                x: 0.,
+                y: 0.,
+                ..local
+            },
+        )
+    } else {
+        (Transform::IDENTITY, s.bounds(&s.selection)?)
     };
-    let [a, b, c, d] = outline.map(|p| s.view.to_screen(p));
-    let middle = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
-    vec![
-        ([-1., -1.], a),
-        ([1., -1.], b),
-        ([1., 1.], c),
-        ([-1., 1.], d),
-        ([0., -1.], middle(a, b)),
-        ([1., 0.], middle(b, c)),
-        ([0., 1.], middle(c, d)),
-        ([-1., 0.], middle(d, a)),
-    ]
-}
-
-enum Grip {
-    Resize([f32; 2]),
-    Rotate,
+    Some(Handles::new(s.view, axes, area))
 }
 
 fn grip(s: &Ink, at: [f32; 2]) -> Option<Grip> {
-    let handles = handles(s);
-    let away = |p: [f32; 2]| (p[0] - at[0]).hypot(p[1] - at[1]);
-    let near = handles.iter().find(|(_, p)| away(*p) <= HANDLE_REACH);
-    if let Some((direction, _)) = near {
-        return Some(Grip::Resize(*direction));
+    handles(s)?.hit(at)
+}
+
+fn gap(s: &Ink, at: [f32; 2], mods: rune::Mods) -> Option<(ink_scene::tidy::Handle, Transform)> {
+    if mods.shift || mods.cmd {
+        return None;
     }
-    // Edges resize along their whole length.
-    let [a, b, c, d] = outline(s)
-        .filter(|_| !handles.is_empty())?
-        .map(|p| s.view.to_screen(p));
-    for (direction, from, to) in [
-        ([0., -1.], a, b),
-        ([1., 0.], b, c),
-        ([0., 1.], c, d),
-        ([-1., 0.], d, a),
-    ] {
-        let along = [to[0] - from[0], to[1] - from[1]];
-        let length = along[0].hypot(along[1]);
-        if length < 24. {
-            continue;
-        }
-        let offset = [at[0] - from[0], at[1] - from[1]];
-        let t = (offset[0] * along[0] + offset[1] * along[1]) / length;
-        let off = (offset[0] * along[1] - offset[1] * along[0]).abs() / length;
-        if off <= 4. && t > 0. && t < length {
-            return Some(Grip::Resize(direction));
-        }
-    }
-    let inside = {
-        let cross = |p: [f32; 2], q: [f32; 2]| {
-            (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
-        };
-        let sides = [cross(a, b), cross(b, c), cross(c, d), cross(d, a)];
-        sides.iter().all(|v| *v >= 0.) || sides.iter().all(|v| *v <= 0.)
-    };
-    (!inside && [a, b, c, d].into_iter().any(|p| away(p) <= ROTATE_REACH)).then_some(Grip::Rotate)
+    tidy::hit(s, at)
 }
 
 /// The layer drawn at a point, whatever contains it.
@@ -429,7 +399,8 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
         crate::motion::autokey::hold(s);
     }
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.
-    let ours = !matches!(s.gesture, Gesture::Idle) || (pressed && moves_view(s, tx));
+    let ours = !matches!(s.gesture, Gesture::Idle)
+        || (pressed && (moves_view(s, tx) || matches!(grip(s, at), Some(Grip::Bracket(_)))));
     if !ours
         && !requests::commenting(s)
         && (crate::prototype::pointer(s, d, tx)
@@ -531,10 +502,10 @@ pub fn select_at(s: &mut Ink, at: [f32; 2]) {
 }
 
 fn press(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx, base: u64) -> Gesture {
+    let hit_grip = grip(s, at);
     if clicks == 1
-        && !tx.mods().shift
-        && !tx.mods().cmd
-        && let Some((handle, _)) = tidy::hit(s, at)
+        && !matches!(hit_grip, Some(Grip::Bracket(_)))
+        && let Some((handle, _)) = gap(s, at, tx.mods())
     {
         return Gesture::Gap {
             handle,
@@ -545,8 +516,8 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx, base: u64) -> Gest
             },
         };
     }
-    match grip(s, at).filter(|_| clicks < 2) {
-        Some(Grip::Resize(handle)) => {
+    match hit_grip.filter(|g| clicks < 2 || matches!(g, Grip::Bracket(_))) {
+        Some(Grip::Bracket(handle) | Grip::Resize(handle)) => {
             if let Some(area) = s.bounds(&s.selection) {
                 if s.ext.canvas_tools.scaling
                     && let Some([a, b, c, d]) = outline(s)
@@ -1351,6 +1322,16 @@ fn draw(s: &mut Ink, mut area: Rect, tx: &mut Tx) {
     }
 }
 
+pub fn modifiers(s: &mut Ink, mods: rune::Mods, tx: &mut Tx) {
+    crate::voice::modifiers(s, mods, tx);
+    if s.hover.measuring != mods.alt {
+        s.hover.measuring = mods.alt;
+        if s.hover.id.is_some() && !s.selection.is_empty() {
+            crate::chrome::refresh_canvas(s);
+        }
+    }
+}
+
 pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
     if e.pressing {
         return tx.live_only();
@@ -1360,7 +1341,11 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
     s.ext.canvas_tools.pointer = Some(world);
     let mut redraw = path::hover(s, at);
     redraw |= crate::prototype::hover(s, at);
-    let mut next = Hover::default();
+    let mut next = Hover {
+        measuring: tx.mods().alt,
+        ..Hover::default()
+    };
+    let hit_grip = grip(s, at);
     next.cursor = match s.tool {
         _ if s.panning => Cursor::Grab,
         _ if !matches!(s.ext.canvas_tools.lens, Lens::Off) => Cursor::Crosshair,
@@ -1370,10 +1355,11 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
         }
         Tool::Hand => Cursor::Grab,
         Tool::Text => Cursor::Text,
-        Tool::Select | Tool::Pen if let Some(cursor) = path::cursor(s, at) => cursor,
+        Tool::Select if let Some(Grip::Bracket(handle)) = hit_grip => resize_cursor(s, handle),
         Tool::Select if crate::prototype::is_over_handle(s) => Cursor::Grab,
+        Tool::Select | Tool::Pen if let Some(cursor) = path::cursor(s, at) => cursor,
         Tool::Select if s.editing.is_some() => Cursor::Default,
-        Tool::Select if let Some((handle, parent)) = tidy::hit(s, at) => {
+        Tool::Select if let Some((handle, parent)) = gap(s, at, tx.mods()) => {
             let axis = if handle.axis == 0 {
                 point(1., 0.)
             } else {
@@ -1381,8 +1367,8 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
             };
             pull_cursor(parent.turn(axis))
         }
-        Tool::Select => match grip(s, at) {
-            Some(Grip::Resize(handle)) => resize_cursor(s, handle),
+        Tool::Select => match hit_grip {
+            Some(Grip::Bracket(handle) | Grip::Resize(handle)) => resize_cursor(s, handle),
             Some(Grip::Rotate) => Cursor::Grab,
             None => {
                 next.id = under(s, at).map(|hit| if tx.mods().cmd { hit } else { target(s, &hit) });

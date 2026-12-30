@@ -94,10 +94,13 @@ pub enum Offer {
 }
 
 pub struct Retry {
+    pub id: uuid::Uuid,
     pub page: String,
     pub revision: u64,
     pub label: String,
     pub commands: Vec<Command>,
+    pub conflicts: Vec<ink_model::Conflict>,
+    pub show_both: bool,
 }
 
 /// A pending action that needs confirmation.
@@ -975,10 +978,13 @@ impl Ink {
         let retry = retry
             .filter(|_| !failure.conflicts.is_empty() && page == self.page_id)
             .map(|(label, commands)| Retry {
+                id: uuid::Uuid::new_v4(),
                 page,
                 revision: failure.revision,
                 label,
                 commands,
+                conflicts: failure.conflicts,
+                show_both: false,
             });
         self.notice = Some(Notice {
             title: failure.message,
@@ -1486,6 +1492,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
 
     if let Some(notice) = &mut s.notice
+        && notice.retry.is_none()
         && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
     {
         let lasts = notice.error

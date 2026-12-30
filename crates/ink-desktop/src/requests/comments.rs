@@ -3,7 +3,7 @@
 use super::*;
 use crate::state::Tool;
 
-pub(super) const SIZE: f32 = 26.;
+pub(super) const SIZE: f32 = 24.;
 const FIELD: &str = "comment/text";
 
 #[derive(Default)]
@@ -239,8 +239,9 @@ pub(super) fn pin(s: &Ink, c: &Comment, [x, y]: [f32; 2]) -> El {
     let k = &*kit();
     let open = s.pins.card.as_ref() == Some(&c.id);
     let draft = s.pins.editing(&c.id);
-    let fill = if draft || c.resolved {
-        k.c.bg_base
+    let reply = c.replies.last().filter(|r| r.session != HUMAN);
+    let fill = if draft || c.resolved || open || reply.is_some() {
+        k.c.layer_01
     } else {
         k.c.bg_accent
     };
@@ -248,10 +249,23 @@ pub(super) fn pin(s: &Ink, c: &Comment, [x, y]: [f32; 2]) -> El {
     let id = c.id.clone();
     let caption = if draft {
         t("Draft comment").to_owned()
+    } else if let Some(reply) = reply {
+        tf("{0} replied to {1}", &[&reply.author, &c.text])
     } else {
         tf("Comment: {0}", &[&c.text])
     };
     let edge = crate::theme::opposite(fill);
+    let mark = if c.resolved {
+        icon(&icons::CHECK, 12.).color(fg)
+    } else if draft {
+        icon(&icons::COMMENT, 16.).color(fg)
+    } else if let Some(pair) = reply.and_then(|r| s.colors.assigned(&r.session)) {
+        crate::theme::stripe(pair).size(9., 9.)
+    } else {
+        text((1 + c.replies.len()).to_string())
+            .font(k.ty.mono)
+            .color(fg)
+    };
     let button = k
         .interactive(row())
         .key(format!("comment/pin/{id}"))
@@ -259,7 +273,7 @@ pub(super) fn pin(s: &Ink, c: &Comment, [x, y]: [f32; 2]) -> El {
         .size(SIZE, SIZE)
         .center()
         .fill(fill)
-        .border(if open { 2.5 } else { 1.5 }, edge)
+        .outline(if open { 2. } else { 1. }, 0., edge)
         .cursor(rune::Cursor::Default)
         .role("button")
         .label(caption.clone())
@@ -273,7 +287,7 @@ pub(super) fn pin(s: &Ink, c: &Comment, [x, y]: [f32; 2]) -> El {
                 visit(s, &id, tx);
             }
         })
-        .child(icon(&icons::COMMENT, 16.).color(fg));
+        .child(mark);
     k.elevate(button, &k.elevation.floating)
 }
 
@@ -328,9 +342,11 @@ pub(super) fn card(s: &Ink, c: &Comment, at: [f32; 2]) -> El {
         return super::card(s, at, title, (body, actions));
     }
     let title = if c.resolved {
-        "Resolved comment"
+        t("Resolved comment").to_owned()
+    } else if c.created_at > 0 {
+        tf("You, {0}", &[&crate::tabs_home::ago(c.created_at)])
     } else {
-        "Comment"
+        t("You").to_owned()
     };
     body = body.child(
         text(c.text.clone())
@@ -384,5 +400,5 @@ pub(super) fn card(s: &Ink, c: &Comment, at: [f32; 2]) -> El {
                     .help(t("Review this comment in chat before sending")),
             );
     }
-    super::card(s, at, title, (body, actions))
+    super::card(s, at, &title, (body, actions))
 }
