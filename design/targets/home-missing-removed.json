@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Missing file removed from the list. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-missing-removed",
+      "panel": "home-missing-removed",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l3274": "chat/composer",
+        "l3275": "chat/message",
+        "l3277": "chat/send",
+        "l3322": "home-open",
+        "l3326": "home-import",
+        "l3330": "home-paste-html",
+        "l3334": "home-new",
+        "l3345": "home-filter",
+        "l3346": "home-recent",
+        "l3348": "home-drafts",
+        "l3350": "home-checkpoints",
+        "l3354": "home-search",
+        "l3357": "home-sort",
+        "l3383": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-missing-removed-light",
+      "panel": "home-missing-removed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l15016": "chat/composer",
+        "l15017": "chat/message",
+        "l15019": "chat/send",
+        "l15064": "home-open",
+        "l15068": "home-import",
+        "l15072": "home-paste-html",
+        "l15076": "home-new",
+        "l15087": "home-filter",
+        "l15088": "home-recent",
+        "l15090": "home-drafts",
+        "l15092": "home-checkpoints",
+        "l15096": "home-search",
+        "l15099": "home-sort",
+        "l15125": "design-list"
+      }
+    }
+  }
+}

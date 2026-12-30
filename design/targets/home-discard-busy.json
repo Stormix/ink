@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard from Original open elsewhere. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-busy",
+      "panel": "home-discard-busy",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-busy-7": "chat/composer",
+        "discard-busy-8": "chat/message",
+        "discard-busy-10": "chat/send",
+        "discard-busy-55": "home-open",
+        "discard-busy-59": "home-import",
+        "discard-busy-63": "home-paste-html",
+        "discard-busy-67": "home-new",
+        "discard-busy-77": "home",
+        "discard-busy-82": "home-filter",
+        "discard-busy-83": "home-recent",
+        "discard-busy-85": "home-drafts",
+        "discard-busy-87": "home-checkpoints",
+        "discard-busy-91": "home-search",
+        "discard-busy-94": "home-sort",
+        "discard-busy-101": "recovered",
+        "discard-busy-115": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-discard-busy-light",
+      "panel": "home-discard-busy-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-busy-light-7": "chat/composer",
+        "discard-busy-light-8": "chat/message",
+        "discard-busy-light-10": "chat/send",
+        "discard-busy-light-55": "home-open",
+        "discard-busy-light-59": "home-import",
+        "discard-busy-light-63": "home-paste-html",
+        "discard-busy-light-67": "home-new",
+        "discard-busy-light-77": "home",
+        "discard-busy-light-82": "home-filter",
+        "discard-busy-light-83": "home-recent",
+        "discard-busy-light-85": "home-drafts",
+        "discard-busy-light-87": "home-checkpoints",
+        "discard-busy-light-91": "home-search",
+        "discard-busy-light-94": "home-sort",
+        "discard-busy-light-101": "recovered",
+        "discard-busy-light-115": "design-list"
+      }
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Loading recent designs. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-loading",
+      "panel": "home-loading",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l5640": "chat/composer",
+        "l5641": "chat/message",
+        "l5643": "chat/send",
+        "l5688": "home-open",
+        "l5692": "home-import",
+        "l5696": "home-paste-html",
+        "l5700": "home-new",
+        "l5710": "home",
+        "l5715": "home-filter",
+        "l5716": "home-recent",
+        "l5718": "home-drafts",
+        "l5720": "home-checkpoints",
+        "l5724": "home-search",
+        "l5727": "home-sort"
+      }
+    },
+    "light": {
+      "frame": "home-loading-light",
+      "panel": "home-loading-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l17382": "chat/composer",
+        "l17383": "chat/message",
+        "l17385": "chat/send",
+        "l17430": "home-open",
+        "l17434": "home-import",
+        "l17438": "home-paste-html",
+        "l17442": "home-new",
+        "l17452": "home",
+        "l17457": "home-filter",
+        "l17458": "home-recent",
+        "l17460": "home-drafts",
+        "l17462": "home-checkpoints",
+        "l17466": "home-search",
+        "l17469": "home-sort"
+      }
+    }
+  }
+}

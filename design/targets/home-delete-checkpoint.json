@@ -1,0 +1,81 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Delete a checkpoint. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-delete-checkpoint",
+      "panel": "home-delete-checkpoint",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l4881": "chat/composer",
+        "l4882": "chat/message",
+        "l4884": "chat/send",
+        "l4929": "home-open",
+        "l4933": "home-import",
+        "l4937": "home-paste-html",
+        "l4941": "home-new",
+        "l4952": "home-filter",
+        "l4953": "home-recent",
+        "l4955": "home-drafts",
+        "l4957": "home-checkpoints",
+        "l4962": "checkpoint-usage",
+        "l4963": "checkpoint-list"
+      }
+    },
+    "light": {
+      "frame": "home-delete-checkpoint-light",
+      "panel": "home-delete-checkpoint-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l16623": "chat/composer",
+        "l16624": "chat/message",
+        "l16626": "chat/send",
+        "l16671": "home-open",
+        "l16675": "home-import",
+        "l16679": "home-paste-html",
+        "l16683": "home-new",
+        "l16694": "home-filter",
+        "l16695": "home-recent",
+        "l16697": "home-drafts",
+        "l16699": "home-checkpoints",
+        "l16704": "checkpoint-usage",
+        "l16705": "checkpoint-list"
+      }
+    }
+  }
+}

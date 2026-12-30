@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Missing file in list. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-missing-list",
+      "panel": "home-missing-list",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l3429": "chat/composer",
+        "l3430": "chat/message",
+        "l3432": "chat/send",
+        "l3477": "home-open",
+        "l3481": "home-import",
+        "l3485": "home-paste-html",
+        "l3489": "home-new",
+        "l3500": "home-filter",
+        "l3501": "home-recent",
+        "l3503": "home-drafts",
+        "l3505": "home-checkpoints",
+        "l3509": "home-search",
+        "l3512": "home-sort",
+        "l3538": "design-list",
+        "l3539": "home-by-name",
+        "l3542": "home-direction"
+      }
+    },
+    "light": {
+      "frame": "home-missing-list-light",
+      "panel": "home-missing-list-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l15171": "chat/composer",
+        "l15172": "chat/message",
+        "l15174": "chat/send",
+        "l15219": "home-open",
+        "l15223": "home-import",
+        "l15227": "home-paste-html",
+        "l15231": "home-new",
+        "l15242": "home-filter",
+        "l15243": "home-recent",
+        "l15245": "home-drafts",
+        "l15247": "home-checkpoints",
+        "l15251": "home-search",
+        "l15254": "home-sort",
+        "l15280": "design-list",
+        "l15281": "home-by-name",
+        "l15284": "home-direction"
+      }
+    }
+  }
+}

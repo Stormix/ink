@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Confirm permanent draft deletion. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-delete-draft",
+      "panel": "home-delete-draft",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l4337": "chat/composer",
+        "l4338": "chat/message",
+        "l4340": "chat/send",
+        "l4385": "home-open",
+        "l4389": "home-import",
+        "l4393": "home-paste-html",
+        "l4397": "home-new",
+        "l4408": "home-filter",
+        "l4409": "home-recent",
+        "l4411": "home-drafts",
+        "l4413": "home-checkpoints",
+        "l4417": "home-search",
+        "l4420": "home-sort",
+        "l4427": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-delete-draft-light",
+      "panel": "home-delete-draft-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l16079": "chat/composer",
+        "l16080": "chat/message",
+        "l16082": "chat/send",
+        "l16127": "home-open",
+        "l16131": "home-import",
+        "l16135": "home-paste-html",
+        "l16139": "home-new",
+        "l16150": "home-filter",
+        "l16151": "home-recent",
+        "l16153": "home-drafts",
+        "l16155": "home-checkpoints",
+        "l16159": "home-search",
+        "l16162": "home-sort",
+        "l16169": "design-list"
+      }
+    }
+  }
+}

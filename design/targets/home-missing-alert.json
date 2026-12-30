@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Disconnected drive. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-missing-alert",
+      "panel": "home-missing-alert",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l3629": "chat/composer",
+        "l3630": "chat/message",
+        "l3632": "chat/send",
+        "l3677": "home-open",
+        "l3681": "home-import",
+        "l3685": "home-paste-html",
+        "l3689": "home-new",
+        "l3700": "home-filter",
+        "l3701": "home-recent",
+        "l3703": "home-drafts",
+        "l3705": "home-checkpoints",
+        "l3709": "home-search",
+        "l3712": "home-sort",
+        "l3738": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-missing-alert-light",
+      "panel": "home-missing-alert-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l15371": "chat/composer",
+        "l15372": "chat/message",
+        "l15374": "chat/send",
+        "l15419": "home-open",
+        "l15423": "home-import",
+        "l15427": "home-paste-html",
+        "l15431": "home-new",
+        "l15442": "home-filter",
+        "l15443": "home-recent",
+        "l15445": "home-drafts",
+        "l15447": "home-checkpoints",
+        "l15451": "home-search",
+        "l15454": "home-sort",
+        "l15480": "design-list"
+      }
+    }
+  }
+}

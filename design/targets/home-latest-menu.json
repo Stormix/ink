@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Latest design actions. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-latest-menu",
+      "panel": "home-latest-menu",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l2487": "chat/composer",
+        "l2488": "chat/message",
+        "l2490": "chat/send",
+        "l2535": "home-open",
+        "l2539": "home-import",
+        "l2543": "home-paste-html",
+        "l2547": "home-new",
+        "l2558": "home-filter",
+        "l2559": "home-recent",
+        "l2561": "home-drafts",
+        "l2563": "home-checkpoints",
+        "l2567": "home-search",
+        "l2570": "home-sort",
+        "l2596": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-latest-menu-light",
+      "panel": "home-latest-menu-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l14229": "chat/composer",
+        "l14230": "chat/message",
+        "l14232": "chat/send",
+        "l14277": "home-open",
+        "l14281": "home-import",
+        "l14285": "home-paste-html",
+        "l14289": "home-new",
+        "l14300": "home-filter",
+        "l14301": "home-recent",
+        "l14303": "home-drafts",
+        "l14305": "home-checkpoints",
+        "l14309": "home-search",
+        "l14312": "home-sort",
+        "l14338": "design-list"
+      }
+    }
+  }
+}

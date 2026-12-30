@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard recovery for Steel label. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-3",
+      "panel": "home-discard-3",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l11290": "chat/composer",
+        "l11291": "chat/message",
+        "l11293": "chat/send",
+        "l11338": "home-open",
+        "l11342": "home-import",
+        "l11346": "home-paste-html",
+        "l11350": "home-new",
+        "l11360": "home",
+        "l11365": "home-filter",
+        "l11366": "home-recent",
+        "l11368": "home-drafts",
+        "l11370": "home-checkpoints",
+        "l11374": "home-search",
+        "l11377": "home-sort",
+        "l11384": "recovered",
+        "l11424": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-discard-3-light",
+      "panel": "home-discard-3-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l23032": "chat/composer",
+        "l23033": "chat/message",
+        "l23035": "chat/send",
+        "l23080": "home-open",
+        "l23084": "home-import",
+        "l23088": "home-paste-html",
+        "l23092": "home-new",
+        "l23102": "home",
+        "l23107": "home-filter",
+        "l23108": "home-recent",
+        "l23110": "home-drafts",
+        "l23112": "home-checkpoints",
+        "l23116": "home-search",
+        "l23119": "home-sort",
+        "l23126": "recovered",
+        "l23166": "design-list"
+      }
+    }
+  }
+}

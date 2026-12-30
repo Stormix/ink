@@ -32,8 +32,8 @@ use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
 use ink_scene::Scene;
 use library::Slot;
 pub use library::{
-    Entry, FrozenCheckpoint, Library, NamedCheckpoint, Place, Recovery, Reopen, Restored, Sort,
-    Status, sort,
+    Entry, FrozenCheckpoint, Library, NamedCheckpoint, Place, Recovery, RecoveryAuthor,
+    RecoveryDetails, RecoveryOriginal, Reopen, Restored, Sort, Status, sort,
 };
 use parking_lot::Mutex;
 use permissions::Authority;
