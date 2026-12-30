@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Format under the pointer. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-hover",
+      "panel": "property-hover",
+      "events": [],
+      "anchors": {
+        "property-hover-hide-inspector": "toggle-inspector",
+        "property-hover-compact": "compact",
+        "property-hover-10": "selection",
+        "property-hover-14": "inspect-edit",
+        "property-hover-scale": "export-scale",
+        "property-hover-format": "export-format",
+        "property-hover-background": "export-background",
+        "property-hover-export": "export-selection",
+        "property-hover-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-hover-light",
+      "panel": "property-hover-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-hover-light/property-hover-hide-inspector": "toggle-inspector",
+        "property-hover-light/property-hover-compact": "compact",
+        "property-hover-light/property-hover-10": "selection",
+        "property-hover-light/property-hover-14": "inspect-edit",
+        "property-hover-light/property-hover-115/property-hover-scale": "export-scale",
+        "property-hover-light/property-hover-115/property-hover-format": "export-format",
+        "property-hover-light/property-hover-115/property-hover-background": "export-background",
+        "property-hover-light/property-hover-115/property-hover-export": "export-selection",
+        "property-hover-light/property-hover-115/property-hover-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

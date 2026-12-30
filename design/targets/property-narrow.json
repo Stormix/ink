@@ -1,0 +1,62 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Compact inspector at 220 × 480. Manual selection and interaction.",
+  "viewport": [
+    760,
+    480
+  ],
+  "frameOrigin": [
+    540,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-narrow",
+      "panel": "property-narrow",
+      "events": [],
+      "anchors": {
+        "property-narrow-hide-inspector": "toggle-inspector",
+        "property-narrow-8": "selection",
+        "property-narrow-scale": "export-scale",
+        "property-narrow-format": "export-format",
+        "property-narrow-background": "export-background",
+        "property-narrow-export": "export-selection",
+        "property-narrow-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-narrow-light",
+      "panel": "property-narrow-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-narrow-light/property-narrow-hide-inspector": "toggle-inspector",
+        "property-narrow-light/property-narrow-8": "selection",
+        "property-narrow-light/property-narrow-66/property-narrow-scale": "export-scale",
+        "property-narrow-light/property-narrow-66/property-narrow-format": "export-format",
+        "property-narrow-light/property-narrow-66/property-narrow-background": "export-background",
+        "property-narrow-light/property-narrow-66/property-narrow-export": "export-selection",
+        "property-narrow-light/property-narrow-66/property-narrow-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

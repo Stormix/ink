@@ -1,0 +1,60 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Stop at 220 × 480. Manual selection and interaction.",
+  "viewport": [
+    760,
+    480
+  ],
+  "frameOrigin": [
+    540,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-narrow-stop",
+      "panel": "property-narrow-stop",
+      "events": [],
+      "anchors": {
+        "property-narrow-stop-hide-inspector": "toggle-inspector",
+        "property-narrow-stop-8": "selection",
+        "property-narrow-stop-scale": "export-scale",
+        "property-narrow-stop-format": "export-format",
+        "property-narrow-stop-background": "export-background",
+        "property-narrow-stop-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-narrow-stop-light",
+      "panel": "property-narrow-stop-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-narrow-stop-light/property-narrow-stop-hide-inspector": "toggle-inspector",
+        "property-narrow-stop-light/property-narrow-stop-8": "selection",
+        "property-narrow-stop-light/property-narrow-stop-66/property-narrow-stop-scale": "export-scale",
+        "property-narrow-stop-light/property-narrow-stop-66/property-narrow-stop-format": "export-format",
+        "property-narrow-stop-light/property-narrow-stop-66/property-narrow-stop-background": "export-background",
+        "property-narrow-stop-light/property-narrow-stop-66/property-narrow-stop-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}
