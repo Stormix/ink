@@ -6,7 +6,8 @@ use glam::{
 
 /// The width of the film a lens projects onto, in millimetres, as in Blender.
 const FILM: f32 = 36.;
-/// Looking straight down would leave no way to tell which side is up.
+/// Looking straight down would leave no way to tell which side is up. ink-model has the same
+/// limits, for what a document can say.
 const MOST_PITCH: f32 = 89.;
 /// Room around a model that was just framed, for its shadow.
 const MARGIN: f32 = 1.12;
@@ -106,19 +107,6 @@ pub struct Light {
     pub fill: f32,
     /// How dark the shadow under the model gets, from 0 to 1.
     pub shadow: f32,
-}
-
-impl Default for Light {
-    fn default() -> Self {
-        Self {
-            yaw: -38.,
-            pitch: 52.,
-            color: [1.; 3],
-            strength: 1.,
-            fill: 1.,
-            shadow: 0.75,
-        }
-    }
 }
 
 impl Light {

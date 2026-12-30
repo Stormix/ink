@@ -258,5 +258,6 @@ fn enter(s: &mut Ink, tx: &mut Tx) -> bool {
         canvas::edit_content(s, &id, tx);
         return true;
     }
-    canvas_tools::enter_children(s)
+    // A frame opens on Enter even when a model is its background.
+    canvas_tools::enter_children(s) || crate::appearance::turn_selected_model(s)
 }

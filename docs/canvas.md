@@ -9,7 +9,7 @@ Selecting, arranging and laying out layers in the desktop app. [desktop.md](desk
 | Pick layers by dragging a box | Drag from empty space. Groups and instances count as one |
 | Pick nested layers by dragging a box | Hold Ctrl and drag from anywhere outside the selection. The box reaches through groups and frames |
 | Add to the selection | Hold Shift as well |
-| Go to the front layer inside | Enter. On text, a path or a sticky note, Enter edits it |
+| Go to the front layer inside | Enter. On text, a path, a sticky note or a [3D model](appearance.md#3d-models), Enter edits it |
 | Go to what contains the selection | Shift Enter |
 | Step through the layers beside it | Tab and Shift Tab, in the order of the layer list |
 

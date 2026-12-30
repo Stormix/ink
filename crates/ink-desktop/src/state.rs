@@ -1103,6 +1103,12 @@ impl Ink {
             return false;
         };
         self.preview = self.preview_commands(commands);
+        if let Some(shown) = &mut self.preview
+            && !shown.scene.shows_models_like(&self.committed.scene)
+        {
+            // Drawing a 3D model well takes longer than a frame.
+            Arc::make_mut(&mut shown.scene).hurry();
+        }
         self.generation += 1;
         crate::inspector::refresh(self);
         true
@@ -1190,6 +1196,7 @@ impl Ink {
     }
 
     pub fn settle_nudge(&mut self) {
+        crate::appearance::settle_zoom(self);
         if let Some((by, _)) = self.nudge.take() {
             let commands = crate::edit::translate(self, &self.selection, by);
             self.apply("Move", commands);

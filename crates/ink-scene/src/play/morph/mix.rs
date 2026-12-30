@@ -179,7 +179,7 @@ fn is_opaque(paint: &Paint, images: &Images) -> bool {
             Source::Solid { color } => is_solid(color),
             Source::Gradient { stops, .. } => stops.iter().all(|stop| is_solid(&stop.color)),
             Source::Mesh { .. } => false,
-            Source::Shader { .. } => false,
+            Source::Shader { .. } | Source::Model { .. } => false,
             source @ Source::Image { .. } => {
                 crate::image::placement(images, source).is_some_and(|(_, image, fit, crop)| {
                     fit != ImageFit::Contain && crop.is_none() && image.is_opaque()

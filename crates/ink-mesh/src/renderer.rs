@@ -14,7 +14,7 @@ use rune_gpu::util::DeviceExt;
 use std::{
     collections::{HashMap, hash_map::Entry},
     num::NonZeroU64,
-    sync::{Arc, Mutex, PoisonError, mpsc},
+    sync::{Arc, Mutex, PoisonError, Weak, mpsc},
 };
 
 /// Directions the studio light arrives from. The shader has the same number.
@@ -87,7 +87,7 @@ struct Place {
     normal: [[f32; 3]; 3],
 }
 
-pub struct Renderer {
+pub(crate) struct Renderer {
     device: rune_gpu::Device,
     queue: rune_gpu::Queue,
     /// The first thing that went wrong on the device since the last picture.
@@ -121,6 +121,10 @@ impl<T> Cache<T> {
         Some(self.kept.remove(index).0)
     }
 
+    fn keep_only(&mut self, is_wanted: impl Fn(&T) -> bool) {
+        self.kept.retain(|(kept, _)| is_wanted(kept));
+    }
+
     /// Lets go of what was used longest ago to make room, also for one that is too large to stay.
     fn keep(&mut self, value: T, bytes: u64) {
         self.kept.push((value, bytes));
@@ -147,7 +151,7 @@ struct Pipelines {
 
 /// A model in video memory, with the light that reaches it from all around.
 struct Loaded {
-    digest: u64,
+    of: Weak<Model>,
     vertices: rune_gpu::Buffer,
     indices: rune_gpu::Buffer,
     places: rune_gpu::Buffer,
@@ -170,11 +174,21 @@ struct Target {
 impl Renderer {
     /// Blocking. Fails on a computer without a GPU that can do this.
     pub fn new() -> Result<Self, String> {
+        Self::on(false)
+    }
+
+    /// Blocking. Draws the same pictures without the GPU, many times slower.
+    pub fn software() -> Result<Self, String> {
+        Self::on(true)
+    }
+
+    fn on(force_fallback_adapter: bool) -> Result<Self, String> {
         rune_wgsl_gpu::install();
         let instance =
             rune_gpu::Instance::new(rune_gpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&rune_gpu::RequestAdapterOptions {
             power_preference: rune_gpu::PowerPreference::HighPerformance,
+            force_fallback_adapter,
             ..Default::default()
         }));
         let adapter = adapter.map_err(|error| format!("No GPU can draw 3D models: {error}"))?;
@@ -251,13 +265,15 @@ impl Renderer {
     /// Blocking. The model is always whole, so a picture of another size only has other pixels.
     pub fn draw(
         &mut self,
-        model: &Model,
+        model: &Arc<Model>,
         view: &View,
         size: [u32; 2],
         quality: Quality,
     ) -> Result<Picture, String> {
         check_size(size)?;
-        let known = self.models.take(|loaded| loaded.digest == model.digest);
+        self.models.keep_only(|loaded| loaded.of.strong_count() > 0);
+        let is_it = |loaded: &Loaded| std::ptr::eq(loaded.of.as_ptr(), Arc::as_ptr(model));
+        let known = self.models.take(is_it);
         let loaded = known.map_or_else(|| self.load(model), Ok)?;
         let known = self.targets.take(|target| target.size == size);
         let target = known.unwrap_or_else(|| self.target(size));
@@ -448,7 +464,7 @@ impl Renderer {
         self.queue.write_buffer(&self.scenes, 0, &data);
     }
 
-    fn load(&self, model: &Model) -> Result<Loaded, String> {
+    fn load(&self, model: &Arc<Model>) -> Result<Loaded, String> {
         let buffer = |label, contents, usage| {
             let about = rune_gpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -511,7 +527,7 @@ impl Renderer {
                 ]),
             });
         let loaded = Loaded {
-            digest: model.digest,
+            of: Arc::downgrade(model),
             vertices,
             indices,
             places,

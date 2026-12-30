@@ -26,6 +26,7 @@ mod light;
 mod mask;
 mod glass;
 mod mesh;
+mod model;
 mod pattern;
 mod soft_edge;
 mod softness;
@@ -38,6 +39,9 @@ pub use bevel::Bevel;
 pub use detail::ShaderDetail;
 pub use glow::Glow;
 pub use mask::MaskMode;
+pub use model::{
+    MODEL_LENGTH, MODEL_LENSES, MODEL_LIGHT_PITCH, MODEL_MIME, MODEL_PITCH, ModelCamera, ModelLight, ModelView,
+};
 pub use gradient::{
     GradientStyle, HuePath, Interpolation, MAX_GRADIENT_POINTS, PlainRamp, Ramp, Spread,
     color_channels, from_oklab, to_oklab,
@@ -279,6 +283,10 @@ pub enum Source {
     },
     Shader {
         shader: Shader,
+    },
+    /// A 3D model, drawn to fit the box. It has no background of its own.
+    Model {
+        model: ModelView,
     },
     Image {
         asset: String,
@@ -1057,6 +1065,7 @@ impl Source {
                 .points
                 .iter_mut()
                 .for_each(|point| normalize(&mut point.color)),
+            Self::Model { model } => model.normalize_colors(),
             Self::Image { .. } | Self::Shader { .. } => {}
         }
     }
@@ -1086,6 +1095,7 @@ impl Source {
             }
             Self::Mesh { mesh } => return mesh.validate(),
             Self::Shader { shader } => return shader.validate(),
+            Self::Model { model } => return model.validate(),
             Self::Image { crop, link, .. } => {
                 if let Some(link) = link {
                     link.validate()?;
@@ -1304,9 +1314,17 @@ impl Appearance {
     pub fn images(&self) -> impl Iterator<Item = &str> {
         let paints = self.all_paints().filter_map(|paint| match &paint.source {
             Source::Image { asset, .. } => Some(asset.as_str()),
+            Source::Model { model } => Some(model.asset.as_str()),
             _ => None,
         });
         paints.chain(self.stills())
+    }
+
+    pub fn models(&self) -> impl Iterator<Item = &ModelView> {
+        self.all_paints().filter_map(|paint| match &paint.source {
+            Source::Model { model } => Some(model),
+            _ => None,
+        })
     }
 
     /// Images that have to be pictures, because nothing plays a video in their place.

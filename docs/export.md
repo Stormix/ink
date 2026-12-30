@@ -48,7 +48,7 @@ These stay vector: solid, linear and radial fills, strokes, clipping, and all sh
 
 These become embedded images at 2×, or at the chosen scale when that is higher. Each one is listed as a warning. An embedded image can have 16 million pixels, so a very large layer gets a lower scale, and the warning names it when it is under 1×.
 
-- Angular and mesh gradients, inside a vector outline.
+- Angular and mesh gradients and 3D models, inside a vector outline.
 - What shows through a background blur or glass. The layer's own fills, text and children stay vector.
 
 An SVG placed in a web page, and pasted HTML, only blend with their own layers and not with the page.
@@ -96,6 +96,7 @@ Other things become images inside the file, and each one is listed as a warning.
 
 - Shadows, blurs, glows, adjustments, noise, masks, patterns, image fills, and angular, mesh and styled gradients become one image. It still moves by your keys.
 - Shaders, video fills and effects that change become a series of images, up to 30 a second.
+- 3D models become images.
 - Background blur, glass and shaders that read what is behind them turn the whole export into images.
 
 These files can get large, up to 256 MB. Prefer a video when most of a design is effects.

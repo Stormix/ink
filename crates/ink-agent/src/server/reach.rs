@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use ink_model::design::{DesignSystem, StyleKind, Term, Theme, VariableKind};
-use ink_model::{Document, Kind};
+use ink_model::{Document, Kind, MODEL_MIME};
 
 use super::chat::denied;
 use crate::wire::Fault;
@@ -22,6 +22,8 @@ pub enum AdditionKind {
     Component,
     Image,
     Font,
+    /// A 3D model for paints to show.
+    Model,
 }
 
 /// Something the whole design gets from an edit, which a picture of its layers does not show.
@@ -188,6 +190,8 @@ fn shared(before: &Document, after: &Document) -> Result<Vec<Addition>, Fault> {
     for (_, asset) in added("file", &before.assets, assets)? {
         if asset.mime.starts_with("image/") || asset.mime.starts_with("video/") {
             add("", AdditionKind::Image);
+        } else if asset.mime == MODEL_MIME {
+            add("3D model", AdditionKind::Model);
         }
     }
     if !fonts.starts_with(&before.fonts) {

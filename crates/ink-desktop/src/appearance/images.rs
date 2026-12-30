@@ -149,17 +149,17 @@ fn origin(url: &str) -> String {
     format!("{scheme}://{host}").to_ascii_lowercase()
 }
 
-/// Which paint a picture that is still loading goes to.
+/// Which paint a file that is still loading goes to.
 #[derive(Clone)]
-struct Target {
-    tab: u64,
+pub(super) struct Target {
+    pub tab: u64,
     base: u64,
     ids: Vec<String>,
     spot: Spot,
 }
 
 impl Target {
-    fn new(s: &mut Ink, spot: Spot) -> Self {
+    pub fn new(s: &mut Ink, spot: Spot) -> Self {
         s.finish_drafts();
         Self {
             tab: s.tab_id,
@@ -224,34 +224,46 @@ fn fill(s: &mut Ink, target: &Target, picture: Result<Media, String>, link: Opti
         Ok(picture) => picture,
         Err(error) => return s.fail("The image couldn’t be used", error),
     };
-    s.finish_drafts();
     let id = new_id("asset");
     let poster = poster.map(|poster| (new_id("asset"), poster));
+    let source = Source::Image {
+        asset: id.clone(),
+        fit: ImageFit::Cover,
+        crop: None,
+        link,
+        poster: poster.as_ref().map(|(id, _)| id.clone()),
+    };
+    let assets = std::iter::once((id, picture)).chain(poster).collect();
+    let failure = "The image couldn’t be used";
+    put_source(s, target, ["Fill with image", failure], assets, |old| {
+        let mut source = source.clone();
+        if let (Source::Image { fit, .. }, Source::Image { fit: old, .. }) = (&mut source, old) {
+            *fit = *old;
+        }
+        source
+    });
+}
+
+/// Puts files in the design, and what shows them in a paint, unless the paint is gone.
+pub(super) fn put_source(
+    s: &mut Ink,
+    target: &Target,
+    [label, failure]: [&'static str; 2],
+    assets: Vec<(String, Asset)>,
+    source: impl Fn(&Source) -> Source,
+) {
+    s.finish_drafts();
     let paints = edit_paint(s, &target.ids, target.spot, |paint, _| {
-        let fit = match &paint.source {
-            Source::Image { fit, .. } => *fit,
-            _ => ImageFit::Cover,
-        };
         paint.pattern = None;
-        paint.source = Source::Image {
-            asset: id.clone(),
-            fit,
-            crop: None,
-            link: link.clone(),
-            poster: poster.as_ref().map(|(id, _)| id.clone()),
-        };
+        paint.source = source(&paint.source);
         true
     });
     if paints.is_empty() {
-        return s.fail(
-            "The image couldn’t be used",
-            "Its layer or fill was removed meanwhile",
-        );
+        return s.fail(failure, "Its layer or fill was removed meanwhile");
     }
-    let mut commands = vec![Command::PutAsset { id, asset: picture }];
-    commands.extend(poster.map(|(id, asset)| Command::PutAsset { id, asset }));
-    commands.extend(paints);
-    s.apply_from(target.base, "Fill with image", commands);
+    let assets = assets.into_iter();
+    let assets = assets.map(|(id, asset)| Command::PutAsset { id, asset });
+    s.apply_from(target.base, label, assets.chain(paints).collect());
 }
 
 /// Asks for a file and fills with it, as a copy or as a link beside the design.

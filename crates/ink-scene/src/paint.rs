@@ -32,7 +32,7 @@ pub(crate) use softness::{has_motion, is_directional};
 use space::Medium;
 pub(crate) use stroke::stroke_outline;
 
-use crate::{Item, Scene, geometry, patterns::Patterns, style, style::Shape};
+use crate::{Item, Scene, geometry, patterns::Patterns, style, style::Shape, model::Need};
 use ink_model::{Blend, ColorSpace, Document, EffectKind, Node, Paint, Rect, Source};
 use std::sync::{Mutex, PoisonError, atomic::AtomicUsize};
 use tiny_skia::{BlendMode, FillRule, IntRect, Mask, Path, Pixmap, PixmapPaint, Transform};
@@ -294,7 +294,7 @@ fn compose(
         spare: edge,
         spent: vec![],
     });
-    let budget = AtomicUsize::new(work);
+    let budget = Budget::new(work, scene.hurried);
     let painter = Painter {
         single_shader: work == program::CAPTURE_WORK
             && roots.len() == 1
@@ -314,7 +314,12 @@ fn compose(
         .found
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner);
-    Ok((canvas, pad, found))
+    // The canvas can leave a hole. A file or a picture for an agent would pass it off as finished.
+    let trouble = budget.trouble.into_inner();
+    match trouble.unwrap_or_else(PoisonError::into_inner) {
+        Some(trouble) if budget.need == Need::Export => Err(trouble),
+        _ => Ok((canvas, pad, found)),
+    }
 }
 
 /// Grows a layer's own box or curves, in its own space, by what its stroke adds.
@@ -596,9 +601,32 @@ struct Found {
     y: f32,
 }
 
+/// What everything that is drawn for one picture shares.
+struct Budget {
+    /// Work left for shaders.
+    left: AtomicUsize,
+    need: Need,
+    /// Why a 3D model is missing.
+    trouble: Mutex<Option<String>>,
+}
+
+impl Budget {
+    fn new(work: usize, is_hurried: bool) -> Self {
+        Self {
+            left: AtomicUsize::new(work),
+            need: match is_hurried {
+                _ if work == program::CAPTURE_WORK => Need::Export,
+                true => Need::Draft,
+                false => Need::Final,
+            },
+            trouble: Mutex::default(),
+        }
+    }
+}
+
 struct Painter<'a> {
     scene: &'a Scene,
-    budget: &'a AtomicUsize,
+    budget: &'a Budget,
     single_shader: bool,
     /// Stop at this layer and keep its backdrop instead of drawing it.
     halt: Option<usize>,
@@ -612,7 +640,7 @@ struct Painter<'a> {
 }
 
 impl<'a> Painter<'a> {
-    fn new(scene: &'a Scene, budget: &'a AtomicUsize) -> Self {
+    fn new(scene: &'a Scene, budget: &'a Budget) -> Self {
         Self {
             scene,
             budget,

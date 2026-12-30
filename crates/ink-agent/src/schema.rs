@@ -1,5 +1,6 @@
 //! JSON Schemas for document commands and the values in them.
 
+use ink_model::{MODEL_LENSES, MODEL_LIGHT_PITCH, MODEL_PITCH};
 use serde_json::{Map, Value, json};
 
 mod gradient;
@@ -59,13 +60,13 @@ pub fn commands() -> Vec<Value> {
         ),
         command(
             "put_asset",
-            "Add or replace an image, video or font file. Use an image or video with an image paint, and give a video a poster. A font also needs an entry in the document's fonts; see set_document.",
+            "Add or replace an image, video, 3D model or font file. Use an image or video with an image paint, and give a video a poster. Use a self-contained GLB with a model paint. A font also needs an entry in the document's fonts; see set_document.",
             json!({
                 "id": id(),
                 "asset": {
                     "type": "object",
                     "properties": {
-                        "mime": { "enum": ["image/png", "image/jpeg", "image/webp", "video/mp4", "video/quicktime", "video/webm", "font/ttf", "font/otf", "font/collection"] },
+                        "mime": { "enum": ["image/png", "image/jpeg", "image/webp", "video/mp4", "video/quicktime", "video/webm", "model/gltf-binary", "font/ttf", "font/otf", "font/collection"] },
                         "data": { "type": "string", "description": "The file as base64." },
                     },
                     "required": ["mime", "data"],
@@ -625,6 +626,14 @@ fn paint() -> Value {
             variant("type", "shader", "GLSL, imported or written with check_shader, with an optional still preview.", json!({
                 "shader": { "type": "object", "properties": shader_fields(), "required": ["pen"], "additionalProperties": false }
             }), &["shader"]),
+            variant("type", "model", "A 3D model added with put_asset, drawn to fit the box without a background. Views of one asset share it, each with a camera and light of its own.", json!({
+                "model": {
+                    "type": "object",
+                    "properties": { "asset": { "type": "string" }, "camera": model_camera(), "light": model_light() },
+                    "required": ["asset"],
+                    "additionalProperties": false,
+                }
+            }), &["model"]),
             variant("type", "image", "An image added with put_asset.", json!({
                 "asset": { "type": "string" },
                 "fit": { "enum": ["cover", "contain", "stretch"] },
@@ -644,6 +653,42 @@ fn paint() -> Value {
         "type": "object",
         "properties": { "visible": { "type": "boolean" }, "opacity": share("Default 1."), "blend": blend(), "source": source, "pattern": pattern() },
         "description": "Needs a source, a pattern or both.",
+        "additionalProperties": false,
+    })
+}
+
+fn degrees(range: std::ops::RangeInclusive<f32>, description: &str) -> Value {
+    json!({ "type": "number", "minimum": range.start(), "maximum": range.end(), "description": description })
+}
+
+fn model_camera() -> Value {
+    json!({
+        "type": "object",
+        "description": "Circles target at distance. Leave both out to fit the whole model in. Lengths are in the units of the file, with y up. Default yaw 30, pitch 35, lens 70.",
+        "properties": {
+            "yaw": degrees(-360.0..=360., "Around the model, from its front to its right."),
+            "pitch": degrees(-MODEL_PITCH..=MODEL_PITCH, "Above the horizon."),
+            "lens": { "type": "number", "minimum": MODEL_LENSES.start(), "maximum": MODEL_LENSES.end(), "description": "Focal length in millimeters. A longer one flattens the perspective." },
+            "target": nullable(json!({ "type": "array", "minItems": 3, "maxItems": 3, "items": number() }), "The point it looks at, as x, y, z. Default the middle of the model."),
+            "distance": nullable(json!({ "type": "number", "exclusiveMinimum": 0 }), "How far it is from target. Default as close as fits everything."),
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn model_light() -> Value {
+    let brightness = |description: &str| json!({ "type": "number", "minimum": 0, "maximum": 10, "description": description });
+    json!({
+        "type": "object",
+        "description": "One key light in a studio that fills in the rest. Default yaw -38, pitch 52, strength 1, fill 1, shadow 0.75.",
+        "properties": {
+            "yaw": degrees(-360.0..=360., "Around the model, from its front to its right."),
+            "pitch": degrees(MODEL_LIGHT_PITCH, "Above the horizon."),
+            "color": color(),
+            "strength": brightness("How bright the key light is."),
+            "fill": brightness("How bright the studio is."),
+            "shadow": share("How dark the shadow on the ground gets. 0 leaves it out."),
+        },
         "additionalProperties": false,
     })
 }

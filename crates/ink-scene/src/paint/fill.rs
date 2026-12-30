@@ -1,12 +1,13 @@
 //! Paint sources as tiny-skia shaders.
 
 use super::{Canvas, Painter, clipped, gradient, mesh, mode};
-use crate::{Item, geometry, style};
-use ink_model::{GradientShape, Paint as Layer, Point, Rect, Source, Stop};
+use crate::{Item, geometry, model, style};
+use ink_model::{GradientShape, ImageFit, Paint as Layer, Point, Rect, Source, Stop};
 use tiny_skia::{
     Color, FillRule, FilterQuality, GradientStop, LinearGradient, Paint, Path, Pattern, Pixmap,
     RadialGradient, Shader, SpreadMode, Stroke, SweepGradient, Transform,
 };
+use std::sync::PoisonError;
 
 /// What a paint is applied to, in the layer's own space.
 #[derive(Clone, Copy)]
@@ -87,10 +88,23 @@ impl Painter<'_> {
             ..Paint::default()
         };
         match source {
-            source @ (Source::Image { .. } | Source::Shader { .. }) => {
-                let Some((_, image, fit, crop)) =
-                    crate::image::placement(&self.scene.images, source)
-                else {
+            source @ (Source::Image { .. } | Source::Shader { .. } | Source::Model { .. }) => {
+                let (sx, sy) = place.get_scale();
+                let need = self.budget.need;
+                let seen = match model::picture(self.scene, source, [width, height], sx.max(sy), need) {
+                    Some(Err(error)) => {
+                        let trouble = self.budget.trouble.lock();
+                        *trouble.unwrap_or_else(PoisonError::into_inner) = Some(error);
+                        return;
+                    }
+                    seen => seen.and_then(Result::ok),
+                };
+                let placed = match &seen {
+                    Some(image) => Some((&**image, ImageFit::Stretch, None)),
+                    None => crate::image::placement(&self.scene.images, source)
+                        .map(|(_, image, fit, crop)| (image, fit, crop)),
+                };
+                let Some((image, fit, crop)) = placed else {
                     return;
                 };
                 let (put, shown) = image.place(fit, crop, width, height);
@@ -258,7 +272,10 @@ fn shader(source: &Source, width: f32, height: f32) -> Option<Shader<'static>> {
             }
             .or_else(|| last(stops))
         }
-        Source::Mesh { .. } | Source::Image { .. } | Source::Shader { .. } => None,
+        Source::Mesh { .. }
+        | Source::Image { .. }
+        | Source::Shader { .. }
+        | Source::Model { .. } => None,
     }
 }
 

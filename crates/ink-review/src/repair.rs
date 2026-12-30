@@ -5,7 +5,7 @@ use std::{
     time::Instant,
 };
 
-use ink_model::{Command, Document, Fill, Flow, Kind, Node, Rect, Theme};
+use ink_model::{Command, Document, Fill, Flow, Kind, MODEL_MIME, Node, Rect, Theme};
 use ink_scene::{
     Item, Scene,
     film::{
@@ -163,7 +163,12 @@ impl Scan<'_> {
             .iter()
             .filter(|item| item.visible)
             .flat_map(|item| item.node.images())
-            .any(|id| !doc.assets.get(id).is_some_and(ink_scene::is_picture))
+            // `raster` fails by itself when a 3D model can't be drawn.
+            .any(|id| {
+                doc.assets
+                    .get(id)
+                    .is_none_or(|a| a.mime != MODEL_MIME && !ink_scene::is_picture(a))
+            })
         {
             return Err(
                 "An image couldn’t be rendered. Check the image before adding a backing.".into(),

@@ -157,6 +157,12 @@ impl Names<'_> {
         }
         match value {
             Value::Object(map) => {
+                if map.get("type").is_some_and(|kind| kind == "model")
+                    && let Some(Value::String(asset)) =
+                        map.get_mut("model").and_then(|model| model.get_mut("asset"))
+                {
+                    *asset = self.id(asset)?;
+                }
                 if map.get("type").is_some_and(|kind| kind == "image") {
                     for key in ["asset", "poster"] {
                         if let Some(Value::String(asset)) = map.get_mut(key) {

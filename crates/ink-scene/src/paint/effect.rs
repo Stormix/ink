@@ -49,7 +49,10 @@ pub(crate) fn shadow_shape(item: &Item) -> Option<(f32, f32)> {
         let alpha = match &fill.source {
             Source::Solid { color } => style::color(color).alpha(),
             Source::Gradient { .. } => 1.,
-            Source::Mesh { .. } | Source::Image { .. } | Source::Shader { .. } => return None,
+            Source::Mesh { .. }
+            | Source::Image { .. }
+            | Source::Shader { .. }
+            | Source::Model { .. } => return None,
         };
         clear *= 1. - alpha * fill.opacity;
     }

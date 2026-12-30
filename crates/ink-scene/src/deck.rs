@@ -138,6 +138,7 @@ impl Slide {
                 items,
                 index,
                 images: scene.images.clone(),
+                hurried: false,
                 videos: scene.videos.clone(),
                 shaders: scene.shaders.clone(),
                 patterns: scene.patterns.clone(),

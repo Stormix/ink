@@ -284,8 +284,8 @@ pub mod ready {
     pub fn content(s: &Ink) -> Ready {
         single(s)?;
         let node = s.single().and_then(|id| s.shown().node(id));
-        if !node.is_some_and(keys::has_content) {
-            return Err("Select a text layer, a path or a note first");
+        if !node.is_some_and(keys::has_content) && !crate::appearance::can_turn_model(s) {
+            return Err("Select a text layer, a path, a note or a 3D model first");
         }
         Ok(())
     }
@@ -462,7 +462,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| edit::duplicate(s, Point { x: 16., y: 16. });
     "delete" "Delete" Edit "~Del ~Backspace" "remove erase" selection => |s, _| edit::delete(s);
 
-    "edit-content" "Edit text or a path" Edit "~Enter" "write anchors points note" content
+    "edit-content" "Edit text, a path or a 3D model" Edit "~Enter" "write anchors points note turn rotate camera" content
         => |s, tx| {
             if let Some(id) = s.single().map(str::to_owned) {
                 canvas::edit_content(s, &id, tx);

@@ -277,7 +277,7 @@ fn shape_patch(node: &Node, shape: &ShapeStyle) -> Patch {
 }
 
 /// Degrees within half a turn of zero, which is how angles read best.
-fn turned(degrees: f32) -> f32 {
+pub(crate) fn turned(degrees: f32) -> f32 {
     let turned = (degrees + 180.).rem_euclid(360.) - 180.;
     if turned == -180. { 180. } else { turned }
 }

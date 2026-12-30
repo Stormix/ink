@@ -100,6 +100,7 @@ Write what a finished version would say, with names, prices, times and units tha
 - Use pictures from the document or the user. Never invent an image address. If a design depends on a photo you do not have, put a named frame such as "Photo: harbour at dawn" in its place, at the right size, and tell the user.
 - Draw diagrams, charts, maps, marks and controls as layers, with positions computed from the data.
 - Do not assemble people, animals or products from basic shapes. The result rarely looks intended.
+- A 3D model can carry a product shot. When the user supplies a GLB file, put it in `appearance.fills` as `{ source: { type: "model", model: { asset } } }` and set `camera` and `light` in `model` for the composition. Copy the layer for a second angle, since copies share the file. Capture each change of camera, because a small turn can hide what matters.
 - Use a shader where it stands for a material, light or movement that belongs to the subject: water behind the tide curve, paper on a ticket, grain on a photo. Set its colors from the palette. One or two in a design are usually enough, and text needs a calm area. `ShaderPresets()` lists them.
 - Motion either answers what a person did or marks one moment. The same fade on every section does neither.
 

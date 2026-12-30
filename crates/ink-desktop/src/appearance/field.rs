@@ -9,7 +9,7 @@ use rune::{Drag, El, Key, Phase, TextEdit, row, text, text_input};
 use super::{
     crop,
     edges::{self, Edge, EdgeDial},
-    light,
+    light, model,
     motion, send, shader_links,
     shaders::Target,
     stack::{Spot, Stack, edit_effects, edit_look, edit_paint, has_base, paint, size},
@@ -66,6 +66,7 @@ pub enum Field {
     Offset(Spot, usize),
     Angle(Spot),
     CropScale(Spot),
+    Model(Spot, model::Knob),
     StrokeWidth,
     /// Top, right, bottom, left.
     Side(usize),
@@ -95,6 +96,7 @@ impl Field {
                 | Self::Color(..)
                 | Self::Effect(_, Dial::Color)
                 | Self::Texture(Knob::Color(_))
+                | Self::Model(_, model::Knob::Color)
         )
     }
 
@@ -156,6 +158,7 @@ impl Field {
             | Self::Pattern(spot, _)
             | Self::Opacity(spot)
             | Self::Offset(spot, _)
+            | Self::Model(spot, _)
             | Self::Angle(spot) => super::action(spot.stack),
             Self::CropScale(_) => "Crop image",
             Self::StrokeWidth | Self::Side(_) | Self::Dashes | Self::DashOffset | Self::Miter => {
@@ -263,7 +266,7 @@ pub fn paint_paths(node: &Node, spot: Spot, source: &Source) -> Vec<String> {
         Source::Gradient { stops, .. } => (0..stops.len()).map(Part::Stop).collect(),
         Source::Mesh { mesh } => (0..mesh.points.len()).map(Part::Vertex).collect(),
         Source::Shader { .. } => return shader_links::paint_paths(node, spot, source),
-        Source::Image { .. } => vec![],
+        Source::Image { .. } | Source::Model { .. } => vec![],
     };
     let path = |part| part_path(node, spot, part).unwrap_or_default();
     parts.into_iter().map(path).collect()
@@ -416,6 +419,7 @@ fn read(shown: &Shown, id: &str, field: Field) -> Option<String> {
             number(paint(shown, id, spot)?.source.stops()?.get(index)?.offset * 100.)
         }
         Field::Angle(spot) => number(angle(&paint(shown, id, spot)?.source, size(shown, id))?),
+        Field::Model(spot, knob) => model::read(shown, id, spot, knob)?,
         Field::CropScale(spot) => {
             let source = paint(shown, id, spot)?.source;
             number(crop::scale(shown, &source, size(shown, id))? * 100.)
@@ -510,6 +514,7 @@ pub fn write_color(s: &Ink, ids: &[String], field: Field, color: &str) -> Vec<Co
         Field::Words => crate::typography::write_words_color(s, color),
         Field::Edge(edge, knob) => edges::write_color(s, ids, edge, knob, color),
         Field::Texture(knob) => texture::write_color(s, ids, knob, color),
+        Field::Model(spot, _) => model::write_color(s, ids, spot, color),
         Field::ShaderColor(target, index) => target.edit(s, ids, |shader| {
             let Some(control) = shader.controls().into_iter().nth(index) else {
                 return false;
@@ -559,6 +564,7 @@ fn write_number(s: &Ink, ids: &[String], field: Field, value: f32) -> Vec<Comman
             turn(&mut paint.source, size, value - now);
             true
         }),
+        Field::Model(spot, knob) => model::write(s, ids, spot, knob, value),
         Field::CropScale(spot) => {
             let shown = s.committed();
             edit_paint(s, ids, spot, |paint, size| {

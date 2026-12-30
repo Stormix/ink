@@ -135,6 +135,7 @@ pub fn build(s: &Ink) -> El {
         .children(labels(s))
         .children(crate::prototype::labels(s, &wires))
         .children(reservations::tags(s))
+        .children(crate::appearance::model_hint(s))
         .children(chosen_words(s))
         .children(writing(s))
         .children(pointers(s))
@@ -654,8 +655,10 @@ fn labels(s: &Ink) -> Vec<El> {
                 .absolute(x, y - AWAY[1] - above - 2.),
         );
     }
-    let measured =
-        s.writing.is_none() && s.editing.is_none() && !matches!(s.gesture, Gesture::Marquee { .. });
+    let measured = s.writing.is_none()
+        && s.editing.is_none()
+        && !crate::appearance::turns_model(s)
+        && !matches!(s.gesture, Gesture::Marquee { .. });
     let area = match &s.gesture {
         Gesture::Draw { area, .. } => Some(*area),
         _ => s.bounds(&s.selection).filter(|_| measured),

@@ -490,7 +490,7 @@ A batch commits completely or not at all, and it is one undo step. Later command
 | `create_page`, `duplicate_page`, `rename_page`, `reorder_page`, `delete_page` | Pages |
 | `set_document` | Name, slides, attached fonts, variables, themes, styles and variant families |
 | `document_scope` | Lets the batch name nodes on every page |
-| `put_asset` | Image or font file as base64 |
+| `put_asset` | Image, video, GLB model or font file as base64 |
 | `edit_path` | `add_contour`, `delete_contour`, `insert`, `delete`, `move`, `handle`, `smooth`, `close` |
 | `boolean` | `union`, `subtract`, `intersect`, `xor`. One path replaces the shapes |
 | `boolean_group`, `flatten` | The same operations as a group that keeps its shapes editable, and turning it into a path. See [Boolean groups](booleans.md) |

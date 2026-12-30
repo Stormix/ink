@@ -118,6 +118,9 @@ fn glides() -> bool {
 }
 
 pub fn wheel(s: &mut Ink, e: WheelEvent, tx: &mut Tx) -> bool {
+    if !e.mods.cmd && e.dy != 0. && crate::appearance::wheel(s, [e.x, e.y], e.dy, tx) {
+        return true;
+    }
     let prefs = prefs::prefs();
     let before = Before::of(s);
     // Rune sends Control+wheel as magnify, but Command+wheel arrives here.

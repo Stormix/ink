@@ -6,7 +6,7 @@ use rune::{Color, Drag, Mods, Phase, PointerButton, Shape, Tx};
 use super::{
     action, crop,
     field::turn,
-    gradients,
+    gradients, model,
     paints::{add_stop, move_stop},
     send,
     shaders::Target,
@@ -31,6 +31,8 @@ pub enum Mode {
     Gradient,
     Mesh,
     Crop,
+    /// Turning a 3D model.
+    Model,
     Uniform(usize),
 }
 
@@ -40,6 +42,7 @@ impl Mode {
             Source::Gradient { .. } => Some(Self::Gradient),
             Source::Mesh { .. } => Some(Self::Mesh),
             Source::Image { .. } => Some(Self::Crop),
+            Source::Model { .. } => Some(Self::Model),
             Source::Solid { .. } | Source::Shader { .. } => None,
         }
     }
@@ -81,6 +84,11 @@ enum Part {
     Uniform,
     Picture,
     Corner(usize),
+    /// The camera of a model, which Shift slides. The press decides, since letting go of Shift
+    /// a moment before the button would otherwise turn the model instead.
+    Camera {
+        slides: bool,
+    },
 }
 
 /// A handle being dragged.
@@ -474,6 +482,7 @@ fn hit(s: &Ink, tool: &Tool, source: &Source, at: [f32; 2]) -> Option<Part> {
                 .position(|vertex| near(spread(vertex.position, size)))
                 .map(Part::Vertex)
         }
+        Source::Model { .. } => is_over(s, at).then_some(Part::Camera { slides: false }),
         Source::Image { .. } => {
             let picture = crop::picture(s.shown(), source, size)?;
             if let Some(index) = corners(picture).into_iter().position(near) {
@@ -495,6 +504,15 @@ fn hit(s: &Ink, tool: &Tool, source: &Source, at: [f32; 2]) -> Option<Part> {
     }
 }
 
+/// Whether a point on the canvas is in the box of the layer that has handles.
+pub fn is_over(s: &Ink, at: [f32; 2]) -> bool {
+    current(s).is_some_and(|tool| {
+        let [width, height] = size(s.shown(), &tool.id);
+        let at = Place::new(s, &tool.id).local(at);
+        (0.0..=width).contains(&at.x) && (0.0..=height).contains(&at.y)
+    })
+}
+
 /// Takes presses on the handles. True while the drag is ours.
 pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
     let at = [d.x, d.y];
@@ -507,7 +525,7 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
             tx.blur();
             s.finish_drafts();
             s.cancel_preview();
-            press(s, at, d.clicks)
+            press(s, at, d.clicks, tx.mods())
         }
         phase => {
             let Some(held) = s.ext.appearance.drag.take() else {
@@ -531,7 +549,7 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
     }
 }
 
-fn press(s: &mut Ink, at: [f32; 2], clicks: u32) -> bool {
+fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> bool {
     let Some(mut tool) = current(s).cloned() else {
         return false;
     };
@@ -545,6 +563,7 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32) -> bool {
     };
     let mut changed = false;
     match part {
+        Part::Camera { ref mut slides } => *slides = mods.shift,
         Part::Line(offset) => {
             if let Some(stops) = source.stops_mut() {
                 part = Part::Stop(add_stop(stops, offset));
@@ -592,6 +611,9 @@ fn pull(s: &mut Ink, held: &Held, at: [f32; 2], mods: Mods, done: bool) {
     if let Some(picture) = crop::picture(s.committed(), &source, size) {
         let next = reframe(picture, held.part, size, now, by, mods.alt);
         crop::set(&mut source, next, size);
+    }
+    if let Part::Camera { slides } = held.part {
+        model::drag(s.committed(), &mut source, [by.x, by.y], size, slides);
     }
     // A press that added something and never travelled keeps it where it was put.
     if length(by) * s.view.camera.zoom >= SLOP || !held.changed {
@@ -736,7 +758,7 @@ fn change(source: &mut Source, held: &Held, size: [f32; 2], now: Point, by: Poin
                 }
             }
         }
-        Part::Uniform | Part::Picture | Part::Corner(_) | Part::Line(_) => {}
+        Part::Uniform | Part::Picture | Part::Corner(_) | Part::Line(_) | Part::Camera { .. } => {}
     }
 }
 
@@ -818,6 +840,15 @@ pub fn overlay(s: &Ink, shape: Shape) -> Shape {
             gradient_overlay(shape, &place, &line, stops)
         }
         Source::Mesh { mesh } => mesh_overlay(shape, &place, mesh, size, tool.vertex),
+        Source::Model { .. } => {
+            let frame = Rect {
+                width: size[0],
+                height: size[1],
+                ..Rect::default()
+            };
+            let [a, b, c, d] = corners(frame).map(|p| place.screen(p));
+            shape.stroke(vec![a, b, c, d, a, b], 2., ink().selection)
+        }
         Source::Image { .. } => match crop::picture(s.shown(), &source, size) {
             Some(picture) => crop_overlay(shape, &place, picture, size),
             None => shape,

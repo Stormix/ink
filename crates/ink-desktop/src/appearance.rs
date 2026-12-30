@@ -17,6 +17,7 @@ mod images;
 mod light;
 mod masks;
 mod mesh;
+mod model;
 mod motion;
 mod paints;
 mod patterns;
@@ -44,6 +45,10 @@ pub use images::{
 };
 pub use masks::{can_mask, open as open_masks, use_as_mask};
 pub use patterns::pick as pick_pattern_layer;
+pub use model::{
+    can_turn as can_turn_model, hint as model_hint, settle as settle_zoom,
+    turn_selected as turn_selected_model, wheel,
+};
 pub use picker::{join, plain_color, split};
 pub use strength::strength;
 pub use watch::bar as changed_images;
@@ -67,6 +72,7 @@ pub struct State {
     more: bool,
     edge: Option<edges::Edge>,
     tool: Option<handles::Tool>,
+    scrolled: Option<model::Scrolled>,
     drag: Option<handles::Held>,
     images: images::State,
     cutout: Option<cutout::Job>,
@@ -123,6 +129,11 @@ pub fn active(s: &Ink) -> bool {
     handles::current(s).is_some()
 }
 
+/// Whether drags on the canvas turn a 3D model, which has a hint where its size would be.
+pub fn turns_model(s: &Ink) -> bool {
+    model::turning(s).is_some()
+}
+
 /// Handles a press or drag on the canvas that belongs to a paint.
 pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
     patterns::pointer(s, d, tx) || handles::pointer(s, d, tx)
@@ -155,7 +166,8 @@ pub fn reset(s: &mut Ink) {
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     let picked = picker::poll(s, tx);
     let cancelled = cutout::poll(s);
-    watch::poll(s) || picked || cancelled
+    let zoomed = model::poll(s, tx.clock());
+    watch::poll(s) || picked || cancelled || zoomed
 }
 
 fn action(stack: Stack) -> &'static str {

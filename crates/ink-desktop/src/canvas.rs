@@ -293,6 +293,9 @@ pub fn edit_content(s: &mut Ink, id: &str, tx: &mut Tx) {
     match node.map(|n| n.kind) {
         Some(Kind::Text) => write(s, id, tx),
         Some(Kind::Path) => path::begin(s, id),
+        _ if s.single() == Some(id) => {
+            appearance::turn_selected_model(s);
+        }
         _ => {}
     }
 }

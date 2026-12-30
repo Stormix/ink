@@ -1,6 +1,6 @@
 //! Draws layers through a mask.
 
-use super::{Canvas, Painter, backdrop_margin, is_frosted, pixels, program, world_to_pixels};
+use super::{Budget, Canvas, Painter, backdrop_margin, is_frosted, pixels, program, world_to_pixels};
 use crate::{
     Item, Scene, geometry,
     masks::{Run, extent, runs},
@@ -8,7 +8,6 @@ use crate::{
     style::Shape,
 };
 use ink_model::{MaskMode, Point, Rect};
-use std::sync::atomic::AtomicUsize;
 use tiny_skia::{IntRect, Mask, Pixmap, PremultipliedColorU8, Transform};
 
 impl Painter<'_> {
@@ -73,7 +72,7 @@ pub(crate) fn within(items: &[Item], index: usize) -> impl Iterator<Item = &Item
 /// so a gain map or a wide canvas is cut the same way.
 fn coverage(
     scene: &Scene,
-    budget: &AtomicUsize,
+    budget: &Budget,
     (index, mode): (usize, MaskMode),
     map: Transform,
     [width, height]: [u32; 2],
@@ -102,7 +101,7 @@ fn coverage(
 
 fn raster_mask(
     scene: &Scene,
-    budget: &AtomicUsize,
+    budget: &Budget,
     (index, mode): (usize, MaskMode),
     map: Transform,
     [width, height]: [u32; 2],
@@ -131,7 +130,7 @@ fn brightness(pixel: PremultipliedColorU8) -> u8 {
 }
 
 /// Adds the outline of a layer, or of what is in a group.
-fn trace(scene: &Scene, budget: &AtomicUsize, index: usize, map: Transform, mask: &mut Mask) {
+fn trace(scene: &Scene, budget: &Budget, index: usize, map: Transform, mask: &mut Mask) {
     let item = &scene.items[index];
     if let Some(shape) = Shape::of(item) {
         if let Some((path, rule)) = style::outline(item, shape) {
@@ -174,7 +173,7 @@ fn times(a: u8, b: u8) -> u8 {
 /// Whether a mask lets anything through at a world point.
 pub(crate) fn mask_shows(scene: &Scene, mask: (usize, MaskMode), point: Point) -> bool {
     let map = Transform::from_translate(0.5 - point.x, 0.5 - point.y);
-    let budget = AtomicUsize::new(program::CAPTURE_WORK);
+    let budget = Budget::new(program::CAPTURE_WORK, false);
     crate::with_stack(scene.depth, || {
         coverage(scene, &budget, mask, map, [1, 1])
             .is_some_and(|mask| mask.data().iter().any(|cover| *cover > 0))
@@ -190,7 +189,7 @@ pub(crate) fn mask_picture(
 ) -> Option<Pixmap> {
     let (width, height) = pixels(area, scale, f64::ceil).ok()?;
     let map = world_to_pixels(area, scale);
-    let budget = AtomicUsize::new(program::CAPTURE_WORK);
+    let budget = Budget::new(program::CAPTURE_WORK, false);
     let cover = crate::with_stack(scene.depth, || {
         coverage(scene, &budget, mask, map, [width, height])
     })?;

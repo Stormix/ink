@@ -1,9 +1,11 @@
-use crate::{Images, Scene, color_space, geometry};
+use crate::{Images, Scene, color_space, geometry, model::Pictures};
 use image::{
     DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader,
     codecs::jpeg::JpegEncoder,
 };
-use ink_model::{Asset, ColorSpace, ImageCrop, ImageFit, Rect, Source, is_video_mime};
+use ink_model::{
+    Asset, ColorSpace, ImageCrop, ImageFit, MODEL_MIME, Rect, Source, is_video_mime,
+};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -58,6 +60,8 @@ pub struct Image {
     recoded: Vec<[OnceLock<Pixmap>; 2]>,
     /// The copy for a gain map that was drawn last, by its place in `levels` and its gray.
     flat: Mutex<Option<(usize, u8, Arc<Pixmap>)>>,
+    /// Set for a 3D model, whose own pixels are empty.
+    pub(crate) model: Option<Pictures>,
 }
 
 impl Image {
@@ -75,6 +79,7 @@ impl Image {
             space,
             recoded,
             flat: Mutex::default(),
+            model: None,
         }
     }
 
@@ -105,11 +110,33 @@ impl Image {
 
 static DECODED: LazyLock<Mutex<HashMap<u64, Weak<Image>>>> = LazyLock::new(Mutex::default);
 
+/// What was decoded from the bytes at an address. Successive scenes share them, and reading a large
+/// file again just to compare it takes longer than a frame.
+type ByAddress = HashMap<usize, (Weak<[u8]>, Weak<Image>)>;
+static AT: LazyLock<Mutex<ByAddress>> = LazyLock::new(Mutex::default);
+
 /// Decodes an asset, reusing the result while any scene still holds it.
 pub fn load(asset: &Asset) -> Option<Arc<Image>> {
     if is_video_mime(&asset.mime) {
         return None;
     }
+    let address = asset.data.as_ptr() as usize;
+    let at = || AT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((data, image)) = at().get(&address)
+        // Another file can be at the address of one that is gone.
+        && data.upgrade().is_some_and(|data| Arc::ptr_eq(&data, &asset.data))
+        && let Some(image) = image.upgrade()
+    {
+        return Some(image);
+    }
+    let image = decoded(asset)?;
+    let mut at = at();
+    at.retain(|_, (_, image)| image.strong_count() > 0);
+    at.insert(address, (Arc::downgrade(&asset.data), Arc::downgrade(&image)));
+    Some(image)
+}
+
+fn decoded(asset: &Asset) -> Option<Arc<Image>> {
     let key = {
         let mut hash = DefaultHasher::new();
         asset.mime.hash(&mut hash);
@@ -120,8 +147,16 @@ pub fn load(asset: &Asset) -> Option<Arc<Image>> {
     if let Some(image) = lookup().get(&key).and_then(Weak::upgrade) {
         return Some(image);
     }
-    let (levels, space) = decode(asset)?;
-    let image = Arc::new(Image::of(levels, space));
+    let image = if asset.mime == MODEL_MIME {
+        Image {
+            model: Some(Pictures::of(asset.data.clone())),
+            ..Image::of(vec![Pixmap::new(1, 1)?], None)
+        }
+    } else {
+        let (levels, space) = decode(asset)?;
+        Image::of(levels, space)
+    };
+    let image = Arc::new(image);
     let mut decoded = lookup();
     decoded.retain(|_, image| image.strong_count() > 0);
     decoded.insert(key, Arc::downgrade(&image));
@@ -130,7 +165,7 @@ pub fn load(asset: &Asset) -> Option<Arc<Image>> {
 
 /// Whether an asset can be decoded and drawn.
 pub fn is_picture(asset: &Asset) -> bool {
-    load(asset).is_some()
+    asset.mime != MODEL_MIME && load(asset).is_some()
 }
 
 /// Straight RGBA rows as a file to store, for the poster of a video. Transparency is dropped.

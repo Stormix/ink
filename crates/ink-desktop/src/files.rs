@@ -7,7 +7,9 @@ use std::{
     sync::Arc,
 };
 
-use ink_model::{Appearance, Asset, Document, Fill, ImageFit, Node, Paint, Point, Source};
+use ink_model::{
+    Appearance, Asset, Document, Fill, ImageFit, MODEL_MIME, ModelView, Node, Paint, Point, Source,
+};
 pub use ink_owner::links::{display, relative_link};
 use ink_owner::{ExternalChange, Library, Owner, Place, explain, token_sync::Conflicts};
 use rune::{FileDialogOptions, Tx};
@@ -608,9 +610,14 @@ pub fn save_pen_copy(s: &mut Ink, tx: &mut Tx, document: Arc<Document>) {
 
 /// Images are stored inside the design, which can be at most 256 MiB.
 const LARGEST_IMAGE: u64 = 100 * 1024 * 1024;
+const LARGEST_MODEL: u64 = 64 * 1024 * 1024;
 pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
-/// What a fill or the canvas takes: `IMAGES` and videos.
+/// What a fill takes: `IMAGES` and videos.
 pub const MEDIA: &[&str] = &["png", "jpg", "jpeg", "webp", "mp4", "m4v", "mov", "webm"];
+pub const MODELS: &[&str] = &["glb"];
+pub type OpenedModel = Arc<ink_scene::Model>;
+/// The box a model starts in.
+const MODEL_SIZE: [f32; 2] = [640., 480.];
 
 struct Picture {
     name: String,
@@ -618,9 +625,36 @@ struct Picture {
     /// The still image of a video.
     poster: Option<Asset>,
     size: [f32; 2],
+    opened: Option<OpenedModel>,
+}
+
+/// Drawing is quick while the second part is held, because the file isn't read again.
+pub fn read_model(path: &Path) -> Result<(Asset, OpenedModel), String> {
+    let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    if !meta.is_file() || meta.len() > LARGEST_MODEL {
+        return Err(t("Choose a model up to 64 MB").to_owned());
+    }
+    let data = std::fs::read(path).map_err(|error| error.to_string())?;
+    let asset = Asset {
+        mime: MODEL_MIME.into(),
+        data: data.into(),
+    };
+    let opened = ink_scene::open_model(&asset)?;
+    Ok((asset, opened))
 }
 
 fn read_media(path: &Path) -> Result<Picture, String> {
+    if is_model(path) {
+        let name = path.file_stem().unwrap_or_default();
+        let (asset, opened) = read_model(path)?;
+        return Ok(Picture {
+            name: name.to_string_lossy().into_owned(),
+            asset,
+            poster: None,
+            size: MODEL_SIZE,
+            opened: Some(opened),
+        });
+    }
     if !is_video(path) {
         return read_picture(path);
     }
@@ -631,6 +665,7 @@ fn read_media(path: &Path) -> Result<Picture, String> {
         asset: clip.asset,
         poster: Some(clip.poster),
         size: clip.size,
+        opened: None,
     })
 }
 
@@ -661,6 +696,7 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
         },
         poster: None,
         size: [width as f32, height as f32],
+        opened: None,
     })
 }
 
@@ -670,6 +706,10 @@ pub fn is_image(path: &Path) -> bool {
 
 pub fn is_media(path: &Path) -> bool {
     MEDIA.contains(&extension(path).as_str())
+}
+
+fn is_model(path: &Path) -> bool {
+    MODELS.contains(&extension(path).as_str())
 }
 
 pub fn is_video(path: &Path) -> bool {
@@ -731,8 +771,11 @@ fn measure(bytes: &[u8]) -> Option<(&'static str, [u32; 2])> {
 pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
     tx.open_files(
         dialog(
-            t("Place image or video"),
-            &[(t("Images and videos"), MEDIA)],
+            t("Place image, video or 3D model"),
+            &[(
+                t("Images, videos and 3D models"),
+                &[MEDIA, MODELS].concat(),
+            )],
             None,
         ),
         |s: &mut Ink, answer, _| {
@@ -744,10 +787,13 @@ pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
     );
 }
 
-/// Files dropped on the canvas: documents open in tabs, images and videos are placed.
+/// Files dropped on the canvas: documents open in tabs, images, videos and models are placed.
 pub fn drop(s: &mut Ink, paths: &[PathBuf], at: Point) {
     let (images, others): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths.iter().cloned().partition(|path| is_media(path));
+        paths
+            .iter()
+            .cloned()
+            .partition(|path| is_media(path) || is_model(path));
     if !images.is_empty() {
         place(s, images, at);
     }
@@ -794,6 +840,7 @@ pub fn place_capture(
         },
         poster: None,
         size,
+        opened: None,
     };
     let at = Point {
         x: x + size[0] / 2.,
@@ -814,6 +861,7 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
             asset,
             poster,
             size: [width, height],
+            opened: _opened,
         } = match picture {
             Ok(picture) => picture,
             Err(error) => {
@@ -824,7 +872,20 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
         let id = new_id("asset");
         let offset = index as f32 * 24.;
         let mut assets = vec![(id.clone(), asset)];
+        let is_model = assets[0].1.mime == MODEL_MIME;
         let (fill, appearance) = match poster {
+            None if is_model => (
+                None,
+                Appearance {
+                    fills: vec![Paint {
+                        source: Source::Model {
+                            model: ModelView::new(id),
+                        },
+                        ..Paint::default()
+                    }],
+                    ..Appearance::default()
+                },
+            ),
             None => (
                 Some(Fill::Image {
                     asset: id,

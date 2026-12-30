@@ -69,6 +69,13 @@ impl Node {
             if doc.assets.get(id).is_none_or(|a| is_font_mime(&a.mime)) {
                 return Err(format!("invalid image {id} on {}", self.id));
             }
+            let is_model = doc.assets.get(id).is_some_and(|a| a.mime == MODEL_MIME);
+            if is_model != self.appearance.models().any(|model| model.asset == *id) {
+                return Err(format!(
+                    "{id} on {} has to be a GLB model in a model paint, and nowhere else",
+                    self.id
+                ));
+            }
         }
         for id in self.appearance.stills() {
             if doc.assets.get(id).is_some_and(|a| is_video_mime(&a.mime)) {
@@ -209,6 +216,7 @@ impl Document {
                 "image/png" => raw.starts_with(b"\x89PNG\r\n\x1a\n"),
                 "image/jpeg" => raw.starts_with(&[255, 216, 255]),
                 "image/webp" => raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WEBP"),
+                MODEL_MIME => raw.starts_with(b"glTF\x02\0\0\0"),
                 mime if is_font_mime(mime) => font_mime(raw) == Some(mime),
                 mime if is_video_mime(mime) => video_mime(raw) == Some(mime),
                 _ => false,

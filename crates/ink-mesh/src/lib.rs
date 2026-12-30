@@ -2,16 +2,16 @@
 //!
 //! - [`Model`] reads a self-contained GLB and refuses what it can't hold safely.
 //! - [`View`] is one shot of a model: a camera and its light.
-//! - [`Studio`] draws views on its own thread and drops the ones that are out of date.
+//! - [`draw`] turns a view into pixels, on the processor when there is no GPU for it.
 //!
 //! Lengths are in the units of the file, and y points up.
 
 mod load;
 mod renderer;
-mod studio;
+mod shared;
 mod view;
 
 pub use load::{Bounds, Model};
-pub use renderer::{Picture, Quality, Renderer};
-pub use studio::{Order, Studio};
+pub use renderer::{Picture, Quality};
+pub use shared::draw;
 pub use view::{Camera, Light, View};

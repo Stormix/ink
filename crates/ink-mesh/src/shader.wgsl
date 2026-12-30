@@ -228,6 +228,7 @@ fn shade(in: Out) -> @location(0) vec4f {
 struct Floor {
     @builtin(position) clip: vec4f,
     @location(0) at: vec3f,
+    @location(1) seen: vec4f,
 }
 
 const REACH = 6.;
@@ -237,7 +238,8 @@ fn floor_plane(@builtin(vertex_index) index: u32) -> Floor {
     let corner = vec2f(f32(index & 1u), f32(index >> 1u)) * 2. - 1.;
     let by = corner * scene.towards.w * REACH;
     let at = scene.ground.xyz + vec3f(by.x, 0., by.y);
-    return Floor(scene.camera * vec4f(at, 1.), at);
+    let clip = scene.camera * vec4f(at, 1.);
+    return Floor(clip, at, clip);
 }
 
 // The light the model takes from the ground it stands on.
@@ -252,7 +254,10 @@ fn floor_shadow(in: Floor) -> @location(0) vec4f {
     let sun = max(scene.towards.y, 0.) * dot(scene.color.rgb, vec3f(0.2126, 0.7152, 0.0722)) / PI;
     let light = fill * openness(in.at, up) + sun * sunlit(in.at, up);
     let dark = (1. - light / max(fill + sun, 0.001)) * (1. - smoothstep(0.35, 0.95, away));
-    return vec4f(0., 0., 0., saturate(dark * scene.ground.w));
+    // It reaches past the picture, whose edge would show as a line without this.
+    let edge = max(abs(in.seen.x), abs(in.seen.y)) / in.seen.w;
+    let inside = 1. - smoothstep(0.8, 1., edge);
+    return vec4f(0., 0., 0., saturate(dark * scene.ground.w * inside));
 }
 
 @group(0) @binding(0) var drawn: texture_2d<f32>;

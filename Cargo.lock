@@ -1418,6 +1418,7 @@ dependencies = [
  "color_quant",
  "gif",
  "image",
+ "ink-mesh",
  "ink-model",
  "ink-paths",
  "krilla",

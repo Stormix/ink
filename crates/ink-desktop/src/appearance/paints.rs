@@ -9,6 +9,7 @@ use rune_kit::ControlSize;
 use serde_json::json;
 
 use super::{
+    model,
     act, action,
     field::{self, Field, Part, build, first_paint, first_stack, linked, part_color, turn},
     glyphs, gradients,
@@ -100,6 +101,7 @@ fn kind(source: &Source) -> &'static str {
         Source::Mesh { .. } => "mesh",
         Source::Image { .. } => "image",
         Source::Shader { .. } => "shader",
+        Source::Model { .. } => "model",
     }
 }
 
@@ -112,7 +114,7 @@ fn paint_kind(paint: &Paint) -> &'static str {
     }
 }
 
-const KINDS: [(&str, &str); 10] = [
+const KINDS: [(&str, &str); 11] = [
     ("solid", "Solid"),
     ("linear", "Linear"),
     ("radial", "Radial"),
@@ -123,6 +125,7 @@ const KINDS: [(&str, &str); 10] = [
     ("image", "Image"),
     ("pattern", "Pattern"),
     ("shader", "Shader"),
+    ("model", "3D model"),
 ];
 
 /// A color that stands for the whole paint.
@@ -131,7 +134,7 @@ fn main_color(source: &Source) -> String {
         Source::Solid { .. } => part_color(source, Part::Solid),
         Source::Gradient { .. } => part_color(source, Part::Stop(0)),
         Source::Mesh { .. } => part_color(source, Part::Vertex(0)),
-        Source::Image { .. } | Source::Shader { .. } => None,
+        Source::Image { .. } | Source::Shader { .. } | Source::Model { .. } => None,
     };
     own.cloned().unwrap_or("#D4D4D8".into())
 }
@@ -280,9 +283,11 @@ pub(super) fn unfold(s: &mut Ink, spot: Option<Spot>) {
         .and_then(|spot| first_paint(s, spot))
         .filter(|paint| paint.pattern.is_none())
         .and_then(|paint| Mode::of(&paint.source))
-        .filter(|mode| *mode != Mode::Crop);
+        .filter(|mode| !matches!(mode, Mode::Crop | Mode::Model));
     match (spot, mode) {
         (Some(spot), Some(mode)) => handles::start(s, spot, mode),
+        // Its settings can open while a model is being turned.
+        _ if spot.is_some() && spot == model::turning(s) => {}
         _ => s.ext.appearance.tool = None,
     }
 }
@@ -466,6 +471,7 @@ fn paint_label(s: &Ink, spot: Spot, paint: &Paint) -> String {
         Source::Image { .. } => "Image",
         Source::Shader { .. } => "Shader",
         Source::Mesh { .. } => "Mesh",
+        Source::Model { .. } => "3D model",
     };
     t(label).to_owned()
 }
@@ -637,6 +643,10 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
                 images::choose(s, spot, false, tx);
                 return;
             }
+            if kind == "model" {
+                model::choose(s, spot, tx);
+                return;
+            }
             change_source(s, spot, |source, _| {
                 convert(source, kind).is_some_and(|new| {
                     *source = new;
@@ -688,6 +698,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
             rows
         }
         Source::Mesh { mesh } => mesh::settings(s, layer, spot, mesh),
+        Source::Model { model } => model::settings(s, layer, spot, model),
         Source::Image {
             asset,
             fit,
@@ -726,10 +737,10 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
 pub fn handle_toggle(s: &Ink, spot: Spot, mode: Mode, label: &'static str) -> El {
     let on = handles::current(s)
         .is_some_and(|tool| tool.target == Target::Paint(spot) && tool.mode == mode);
-    let glyph = if mode == Mode::Crop {
-        &glyphs::CROP
-    } else {
-        &glyphs::HANDLES
+    let glyph = match mode {
+        Mode::Crop => &glyphs::CROP,
+        Mode::Model => &glyphs::ORBIT,
+        _ => &glyphs::HANDLES,
     };
     let toggle = mini(format!("handles/{mode:?}"), glyph, label, move |s, _| {
         if on {

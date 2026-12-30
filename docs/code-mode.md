@@ -156,7 +156,7 @@ return Find({ kind: "text" })
   .map(n => ({ id: n.id, text: n.text, size: n.font_size }));
 ```
 
-When editing a paint or effect in a stack, read the current list with `Get(id)` and keep the other entries in order. This preserves imported shader settings and still images. See [paint sources](appearance.md#paint-sources) for the fields. To write GLSL, use [`check_shader`](appearance.md#write-a-shader-with-an-agent) first. To hand a shader to a developer, use [`export_effect`](export.md#effects-from-a-program).
+When editing a paint or effect in a stack, read the current list with `Get(id)` and keep the other entries in order. This preserves imported shader settings and still images. See [paint sources](appearance.md#paint-sources) for the fields and [3D models](appearance.md#3d-models) to change a camera or light. To write GLSL, use [`check_shader`](appearance.md#write-a-shader-with-an-agent) first. To hand a shader to a developer, use [`export_effect`](export.md#effects-from-a-program).
 
 To keep a sidebar at 240 px while the content grows, give the grid two tracks. `Update` replaces the whole layout, so copy the existing padding and gaps and clear any equal-column count or minimum width.
 

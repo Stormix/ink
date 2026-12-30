@@ -24,6 +24,7 @@ mod image;
 mod layout;
 mod light;
 mod masks;
+mod model;
 mod motion;
 mod paint;
 mod patterns;
@@ -49,6 +50,8 @@ pub use effect_code::{
 };
 pub use export::*;
 pub use headroom::gain_tile;
+pub use ink_mesh::{Camera, Model};
+pub use model::{OpenModel, model_camera, open_model};
 pub use motion::Clock;
 pub use paint::{can_preview_shader, png, png_of, png_size, raster, thumbnail};
 pub use reuse::Update;
@@ -180,6 +183,8 @@ pub struct Scene {
     seconds: f32,
     pointer: Option<Point>,
     depth: usize,
+    /// Models are drawn quickly, because the next picture is on its way.
+    hurried: bool,
     /// The layers that patterns repeat.
     patterns: Arc<patterns::Patterns>,
     /// The layout pass each top-level layer comes from. Where two scenes agree, that layer and

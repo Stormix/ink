@@ -225,7 +225,7 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "Paint" => (
             "More paints for appearance.fills and stroke.paints.",
-            "pattern repeat tile brick hexagon gradient mesh image color blend oklch oklab repeating diamond freeform points dither",
+            "pattern repeat tile brick hexagon gradient mesh image 3d model glb gltf blender camera color blend oklch oklab repeating diamond freeform points dither",
         ),
         "Appearance" => (
             "Stacked paints, stroke style, effects, colour adjustments, fades, layer masks and blending.",

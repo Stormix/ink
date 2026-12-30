@@ -60,7 +60,7 @@ impl Appearance {
                     points.for_each(|point| set(&mut point.color));
                 }
                 // The painter flattens their pixels.
-                Source::Image { .. } | Source::Shader { .. } => {}
+                Source::Image { .. } | Source::Shader { .. } | Source::Model { .. } => {}
             }
         }
         for glow in self.outer_glow.iter_mut().chain(&mut self.inner_glow) {

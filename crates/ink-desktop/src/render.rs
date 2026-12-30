@@ -271,11 +271,19 @@ impl Renderer {
             return false;
         }
         let next = Source::new(scene.clone(), generation, source.step + 1);
-        self.pool
-            .compare(source.scene.clone(), scene.clone(), next.step);
+        // While a model is turned, waiting a frame for another thread shows more than comparing here.
+        let damage = if scene.is_hurried() {
+            scene
+                .damage(&source.scene)
+                .map_or(Damage::Everything, Damage::Areas)
+        } else {
+            self.pool
+                .compare(source.scene.clone(), scene.clone(), next.step);
+            Damage::Finding
+        };
         self.edit = Some(Edit {
             source: next,
-            damage: Damage::Finding,
+            damage,
             ready: HashMap::new(),
         });
         self.calm = now + CALM_DELAY;

@@ -579,6 +579,13 @@ impl Exporter<'_> {
                 self.gradient(layer, *shape, [*from, *to, *side], stops, paths)
             }
             Source::Mesh { mesh } => self.mesh(layer, mesh, paths),
+            Source::Model { .. } => {
+                self.report.missing(
+                    "Pen has no 3D models, so the copy leaves them out",
+                    &layer.node.name,
+                );
+                return Ok("#00000000".into());
+            }
             Source::Shader { shader } => {
                 let mut out = self.shader(shader);
                 let place = format!("{}.shader", paths.inside);

@@ -112,6 +112,9 @@ impl Scene {
         };
         let mut areas = Areas::default();
         let differs = |(item, before): &(&Item, Option<&Item>)| {
+            if self.hurried != old.hurried && item.node.appearance.models().next().is_some() {
+                return true;
+            }
             if (self.seconds != old.seconds || self.pointer != old.pointer)
                 && self.shaders.moves(item)
             {

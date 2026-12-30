@@ -6,7 +6,7 @@ mod pattern;
 pub(crate) use effects::{drop_shadow, inner_shadow, is_backdrop, layer_blur};
 pub(crate) use markup::{escape, n, path_data};
 
-use crate::{
+use crate::{model::{self, Need}, 
     Item, Scene,
     export::{NO_EMOJI, Portable, SvgOptions, label},
     geometry, paint,
@@ -67,6 +67,9 @@ pub(crate) fn write(
         }
         body
     };
+    if let Some(trouble) = writer.trouble.take() {
+        return Err(trouble);
+    }
     if let Some([r, g, b]) = options.background {
         let fill = format!(" fill=\"#{r:02X}{g:02X}{b:02X}\"");
         body.insert_str(0, &rect_element(area, 0., &fill));
@@ -101,6 +104,8 @@ pub(crate) struct Writer<'a> {
     /// How many patterns this is inside of.
     nested: usize,
     pub warnings: Vec<String>,
+    /// Why a 3D model is missing.
+    pub trouble: Option<String>,
 }
 
 /// Markup in paint order. A clip in SVG keeps its content from blending with what is behind it, so
@@ -219,6 +224,7 @@ impl<'a> Writer<'a> {
             copies: HashMap::new(),
             nested: 0,
             warnings: Vec::new(),
+            trouble: None,
         }
     }
 
@@ -691,9 +697,19 @@ impl<'a> Writer<'a> {
             }
             source => {
                 let scale = self.scale(item, item.frame());
-                let tile = paint::tile(item, source, scale)?;
+                let size = [item.local.width, item.local.height];
+                let tile = match model::picture(self.scene, source, size, scale, Need::Export) {
+                    Some(Ok(picture)) => picture.level(1.).0.clone(),
+                    Some(Err(error)) => {
+                        self.warn(item, &error);
+                        self.trouble = Some(error);
+                        return None;
+                    }
+                    None => paint::tile(item, source, scale)?,
+                };
                 let what = match source {
                     Source::Mesh { .. } => "mesh gradient became an image",
+                    Source::Model { .. } => "3D model became an image",
                     Source::Gradient {
                         shape: GradientShape::Angular,
                         ..

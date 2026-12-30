@@ -259,7 +259,7 @@ impl Painter<'_> {
         }
         let place = canvas.map.pre_concat(item.world);
         let inverse = place.invert()?;
-        let available = self.budget.load(Ordering::Relaxed);
+        let available = self.budget.left.load(Ordering::Relaxed);
         // A single captured shader need not reserve half the picture for other layers.
         let limit = if self.single_shader {
             available
@@ -278,6 +278,7 @@ impl Painter<'_> {
             grid.area()?
         };
         self.budget
+            .left
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
                 left.checked_sub(work)
             })

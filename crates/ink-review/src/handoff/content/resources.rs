@@ -207,6 +207,7 @@ impl Layer {
             }
             Source::Shader { shader } => self.shader(doc, &shader),
             Source::Mesh { .. } => self.unsupported("mesh"),
+            Source::Model { .. } => self.unsupported("3D model"),
             Source::Gradient { stops, .. } => {
                 let colors: Vec<_> = stops.into_iter().map(|stop| stop.color).collect();
                 self.colors

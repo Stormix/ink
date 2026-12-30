@@ -78,6 +78,7 @@ Points are fractions of the layer's box.
 - `mesh` has `columns`, `rows` and `(columns + 1) × (rows + 1)` points in rows from the top left. Each point has a `position`, a `color` and optional curve handles `left`, `right`, `up` and `down`. At most 24 columns and rows.
 - `image` has an `asset`, a `fit`, an optional `crop` and an optional `link`. A rectangular crop uses fractions of the picture. A rotated or mirrored crop uses a six-number transform `[a,b,c,d,tx,ty]` from image fractions to crop fractions before fitting. The asset is never cut.
 - An `image` whose `asset` is an MP4, MOV or WebM file is a video. Its optional `poster` names an image asset, which shows at rest and in captures, exports, slides and prototypes. Without a poster the paint is empty until it plays.
+- `model` has a `model` with the `asset` of a GLB file, a `camera` and a `light`. See [3D models](#3d-models).
 - A `shader` paint keeps the original Pen object under `source.shader.pen`. A shader effect keeps it under `kind.pen`. The adjacent `fallback` and `mask` fields accept image asset IDs for a still and an alpha mask. The optional `images` list accepts up to four asset IDs, with `null` for unused slots.
 
 Use `linear_burn` or `linear_dodge` in the `blend` field of a layer, paint, shadow or shader effect. These modes subtract white from the sum of the colours or add the colours, respectively, and clamp each channel to the available range.
@@ -284,6 +285,48 @@ Drop a video on the canvas, or choose one in an image fill, to add it with its f
 
 Up to four visible videos play at once, at 30 frames per second or less. Frames are at most 960 pixels on their longest side, or 480 when several videos play. Ink holds two runs of 30 frames for each and skips frames when decoding falls behind. Files can be up to 64 MB. The system decodes them, so a format that Windows or macOS can't read is refused. Linux shows posters only and can't add videos.
 
+## 3D models
+
+Drop a `.glb` file on the canvas, or choose **3D model** as the kind of a fill. In Blender, export with **glTF Binary (.glb)**. The model has no background, so the design behind it shows through, with a soft shadow where it stands.
+
+Double-click the layer, or select it and press Enter, to turn the model on the canvas. Drag to turn it, hold Shift and drag to move it, and scroll to zoom. Each drag is one undo step. Press Esc when you are done. The Fill section has the same camera as numbers, the light and a button that fits the whole model in again. Choose **3D model** once more to replace the file and keep the camera and light.
+
+Copies of a layer share the file, and each has a camera and light of its own.
+
+An agent puts a model in `appearance.fills`, never in `fill`.
+
+```js
+const asset = AddImage("model/gltf-binary", base64);
+Insert(ink.page, {
+  kind: "rectangle", name: "Keyboard", width: 640, height: 480,
+  appearance: { fills: [{ source: { type: "model", model: { asset } } }] },
+});
+```
+
+This turns a model that is there already and warms its light.
+
+```js
+const [layer] = Find({ name: "Keyboard" });
+const fills = Get(layer).appearance.fills;
+fills[0].source.model.camera = { yaw: -30, pitch: 14, lens: 100 };
+fills[0].source.model.light = { yaw: 50, pitch: 30, color: "#FFD8B0", strength: 1.3 };
+Update(layer, { appearance: { fills } });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `camera.yaw`, `camera.pitch` | Degrees around the model, from -360 to 360, and above the ground, from -89 to 89 |
+| `camera.lens` | Focal length in millimeters, from 8 to 400. A longer one flattens the perspective |
+| `camera.target`, `camera.distance` | The point it looks at and how far away it is, in the units of the file with y up. Leave both out to fit the whole model in |
+| `light.yaw`, `light.pitch` | Where the key light is, in the same degrees. `pitch` is from 5 to 89 |
+| `light.color`, `light.strength` | Its color and strength. A strength of 1 is normal and 10 the most |
+| `light.fill` | How bright the studio around the model is, up to 10 |
+| `light.shadow` | How dark the shadow on the ground is, from 0 to 1 |
+
+A file can be up to 64 MB with 2 million points, and has to contain its textures as PNG or JPEG. Ink draws base colors, metal, roughness and glow. The Fill section lists what a file has that Ink doesn't show, such as normal maps, glass and animation. Bake procedural materials in Blender before you export.
+
+The graphics card draws the canvas, captures and exports. Without one that can, the processor draws the same picture and takes a second or more. SVG, HTML and PDF get an image of the model. An export or capture fails with the reason when a model can't be drawn. Pen has no 3D models, so a Pen copy leaves them out. Older versions of Ink can't open a design that has one.
+
 ## Shader previews
 
 Paste a fragment into the template string in this Code Mode example. Press **Alt+P** to play or pause the page.
@@ -399,6 +442,7 @@ Previews are limited to 16 KiB of ASCII source, 2,048 tokens, 24 expression leve
 | Gradient | Drag the ends to move, turn and stretch. Drag just past the square end to turn only. Shift snaps to 15°. Press the line to add a stop, and drag a swatch to move one. |
 | Mesh | Drag points and their curve handles. Alt moves one handle without its opposite. Double-click a point to make it smooth or straight. |
 | Image | Drag to move the picture and drag a corner to scale it. Alt lets the picture leave the box uncovered. |
+| 3D model | Double-click the layer, then drag to turn, Shift-drag to move and scroll to zoom |
 
 Unfolding a gradient or mesh in the inspector shows its handles. Escape, or a press anywhere else, puts them away.
 
@@ -428,6 +472,6 @@ These links are not checked by themselves, but you can still update them:
 ## Limits
 
 - Background effects need a shape, so they do nothing on groups and instances themselves.
-- A shadow of an image, a mesh or an unfilled layer follows its pixels and ignores spread.
+- A shadow of an image, a mesh, a 3D model or an unfilled layer follows its pixels and ignores spread.
 - Glass uses the shape's distance field at pixel resolution. Its look can shift slightly between zoom levels.
 - Blurs reach at most 512 pixels past the edge of the view when they pick up what is behind a layer.

@@ -24,7 +24,7 @@ Agents discover windows in the same pipe group, `ink` by default. Give windows d
 | Rotate | Drag just outside a corner. Shift turns in steps of 15° |
 | Duplicate | Alt-drag, or Ctrl D |
 | Nudge | Arrow keys, 10 units with Shift |
-| Edit text or a path | Double-click, or Enter |
+| Edit text, a path or a 3D model | Double-click, or Enter |
 | Cancel a drag | Escape |
 
 Moving and resizing snap to the parent and the layers beside it. Hold Ctrl to turn snapping off. Dropping a layer on another frame moves it into that frame, and hold Ctrl to keep its parent. In a row or column, dragging reorders.
@@ -118,7 +118,7 @@ Switch pages at the bottom left and adjust zoom at the bottom right. Press F6 to
 
 You can also pin **Design system**, **Document fonts**, **Scripts** and **Import and interchange** from **More tools**.
 
-V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images.
+V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images, videos and [3D models](appearance.md#3d-models).
 
 **Pen.** Click for a corner, drag for a curve. Click the first anchor to close the path. Enter, Escape or a second click on the last anchor finishes it. Backspace removes the last anchor.
 

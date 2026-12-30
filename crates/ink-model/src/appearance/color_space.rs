@@ -161,7 +161,7 @@ impl Appearance {
                         .iter_mut()
                         .for_each(|point| set(&mut point.color));
                 }
-                Source::Image { .. } | Source::Shader { .. } => {}
+                Source::Image { .. } | Source::Shader { .. } | Source::Model { .. } => {}
             }
         }
         for glow in self.outer_glow.iter_mut().chain(&mut self.inner_glow) {

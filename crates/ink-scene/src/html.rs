@@ -88,6 +88,9 @@ pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable
             }
         });
     }
+    if let Some(trouble) = page.svg.trouble.take() {
+        return Err(trouble);
+    }
     markup.push_str("</div>");
     warnings.append(&mut page.svg.warnings);
     Ok(Portable {
@@ -639,7 +642,10 @@ impl Page<'_> {
                     at: format!("{}px {}px", n(place.tx), n(place.ty)),
                 })
             }
-            Source::Image { .. } | Source::Mesh { .. } | Source::Shader { .. } => None,
+            Source::Image { .. }
+            | Source::Mesh { .. }
+            | Source::Shader { .. }
+            | Source::Model { .. } => None,
         }
     }
 

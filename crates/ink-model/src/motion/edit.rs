@@ -150,7 +150,7 @@ impl List<'_> {
                 }
             }
             Source::Shader { shader } => self.settings(group, &format!("{path}.shader"), shader),
-            Source::Image { .. } => {}
+            Source::Image { .. } | Source::Model { .. } => {}
         }
     }
 
