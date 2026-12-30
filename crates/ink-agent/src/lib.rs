@@ -7,6 +7,7 @@
 #![recursion_limit = "256"]
 
 mod access;
+pub mod blender;
 mod checks;
 mod client;
 mod code_mode;

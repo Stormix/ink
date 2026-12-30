@@ -287,7 +287,7 @@ Up to four visible videos play at once, at 30 frames per second or less. Frames 
 
 ## 3D models
 
-Drop a `.glb` file on the canvas, or choose **3D model** as the kind of a fill. In Blender, export with **glTF Binary (.glb)**. The model has no background, so the design behind it shows through, with a soft shadow where it stands.
+Drop a `.glb` file on the canvas, or choose **3D model** as the kind of a fill. In Blender, export with **glTF Binary (.glb)**, or [send the selection straight to Ink](blender.md). The model has no background, so the design behind it shows through, with a soft shadow where it stands.
 
 Double-click the layer, or select it and press Enter, to turn the model on the canvas. Drag to turn it, hold Shift and drag to move it, and scroll to zoom. Each drag is one undo step. Press Esc when you are done. The Fill section has the same camera as numbers, the light and a button that fits the whole model in again. Choose **3D model** once more to replace the file and keep the camera and light.
 

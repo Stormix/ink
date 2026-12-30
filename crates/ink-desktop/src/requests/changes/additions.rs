@@ -56,7 +56,7 @@ pub(super) fn additions(adds: &[Addition]) -> El {
             AdditionKind::Theme => (None, "Theme"),
             AdditionKind::Component => (glyph(&icons::COMPONENT), "Component"),
             AdditionKind::Font => (glyph(&icons::FONTS), "Font"),
-            AdditionKind::Model => (None, "3D model"),
+            AdditionKind::Model => (None, "File"),
         };
         list = list.child(line(mark, &add.name, t(kind)));
     }

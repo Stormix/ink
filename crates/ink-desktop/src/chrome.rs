@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Place
 use serde_json::json;
 
 use crate::{
-    appearance, brand, canvas,
+    appearance, blender, brand, canvas,
     chat::place,
     design, extensions, files, icons,
     icons::icon,
@@ -945,8 +945,12 @@ pub fn toggle(s: &mut Ink, label: &str, key: &str, on: bool) {
 }
 
 fn dismiss(s: &mut Ink) {
-    if matches!(s.confirm.take(), Some(Confirm::Quit(_))) {
-        updates::hold_back(s);
+    match s.confirm.take() {
+        Some(Confirm::Quit(_)) => {
+            updates::hold_back(s);
+        }
+        Some(Confirm::Blender(pairing)) => blender::decline(pairing),
+        _ => {}
     }
 }
 
@@ -1055,9 +1059,21 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
             t("Replace"),
         ),
         Confirm::LoadImages(pending) => (pending.title(), String::new(), None, t("Load")),
+        Confirm::Blender(pairing) => (
+            tf(
+                "Let Blender add models to {0}?",
+                &[tabs::title(s, pairing.tab)],
+            ),
+            tf(
+                "“{0}” can place 3D models in this design and update them until you close Ink. It can’t see or change anything else.",
+                &[&pairing.file],
+            ),
+            None,
+            t("Allow"),
+        ),
     };
     let saves = discard.is_some();
-    let destroys = !saves && !matches!(action, Confirm::LoadImages(_));
+    let destroys = !saves && !matches!(action, Confirm::LoadImages(_) | Confirm::Blender(_));
     let mut footer = row().w_full().gap(space::LABEL);
     footer = footer
         .children(discard.map(|label| {
@@ -1131,6 +1147,7 @@ fn accept(s: &mut Ink, tx: &mut rune::Tx) {
         Some(Confirm::DiscardRecovery { id, .. }) => tabs_home::discard_recovery(s, id),
         Some(Confirm::Overwrite(change)) => files::overwrite(s, change),
         Some(Confirm::LoadImages(pending)) => appearance::load_pending(s, pending),
+        Some(Confirm::Blender(pairing)) => blender::accept(s, pairing),
         other => s.confirm = other,
     }
 }

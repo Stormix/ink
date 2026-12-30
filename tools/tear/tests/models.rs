@@ -210,6 +210,58 @@ fn views_of_one_model_change_apart(yaw: i16, pitch: i8, strength: u8, distance: 
     prop_assert_eq!(&engine.document().nodes, &before.nodes);
 }
 
+/// What a send from Blender does: the file changes under every view that still uses it.
+#[tear_pbt::test]
+fn a_new_file_reaches_every_linked_view(size: u8, yaw: i16) {
+    let mut start = board();
+    let copy = start.assets["model"].clone();
+    start.assets.insert("copy".into(), copy.clone());
+    let mut own = start.nodes["left"].clone();
+    own.id = "own".into();
+    own.x = 1000.;
+    let Source::Model { model } = &mut own.appearance.fills[0].source else {
+        unreachable!()
+    };
+    model.asset = "copy".into();
+    model.camera.yaw = f32::from(yaw) / 200.;
+    start.roots.push("own".into());
+    start.nodes.insert("own".into(), own);
+    let mut engine = Engine::new(start).unwrap();
+    let before = engine.document().clone();
+
+    let (mut json, bin) = parts();
+    json["nodes"][1]["scale"] = json!([1. + f32::from(size), 1, 1]);
+    let asset = pack(&json, &bin);
+    let send = Batch {
+        author: "human".into(),
+        request_id: "send".into(),
+        base_revision: before.revision,
+        label: "Update from Blender".into(),
+        commands: vec![Command::PutAsset {
+            id: "model".into(),
+            asset: asset.clone(),
+        }],
+    };
+    engine.apply(send).unwrap();
+    let after = engine.document().clone();
+    prop_assert_eq!(&after.nodes, &before.nodes);
+    prop_assert_eq!(&after.assets["model"], &asset);
+    prop_assert_eq!(&after.assets["copy"], &copy);
+
+    let areas = resolve(&after).damage(&resolve(&before)).unwrap();
+    let is_drawn = |x: f32| {
+        let covers = |area: &ink_model::Rect| area.x < x + 200. && area.x + area.width > x + 200.;
+        areas.iter().any(covers)
+    };
+    let changed = asset != before.assets["model"];
+    prop_assert_eq!(is_drawn(0.), changed);
+    prop_assert_eq!(is_drawn(500.), changed);
+    prop_assert!(!is_drawn(1000.));
+
+    engine.undo("human", "back", None, false).unwrap();
+    prop_assert_eq!(&engine.document().assets, &before.assets);
+}
+
 #[test]
 fn a_model_belongs_in_a_model_paint() {
     let mut doc = board();

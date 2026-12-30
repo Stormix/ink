@@ -8,7 +8,7 @@ use std::{
 };
 
 use ink_model::{
-    Appearance, Asset, Document, Fill, ImageFit, MODEL_MIME, ModelView, Node, Paint, Point, Source,
+    Appearance, Asset, Document, Fill, ImageFit, MODEL_BYTES, MODEL_MIME, ModelView, Node, Paint, Point, Source,
 };
 pub use ink_owner::links::{display, relative_link};
 use ink_owner::{ExternalChange, Library, Owner, Place, explain, token_sync::Conflicts};
@@ -610,7 +610,6 @@ pub fn save_pen_copy(s: &mut Ink, tx: &mut Tx, document: Arc<Document>) {
 
 /// Images are stored inside the design, which can be at most 256 MiB.
 const LARGEST_IMAGE: u64 = 100 * 1024 * 1024;
-const LARGEST_MODEL: u64 = 64 * 1024 * 1024;
 pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
 /// What a fill takes: `IMAGES` and videos.
 pub const MEDIA: &[&str] = &["png", "jpg", "jpeg", "webp", "mp4", "m4v", "mov", "webm"];
@@ -628,13 +627,16 @@ struct Picture {
     opened: Option<OpenedModel>,
 }
 
-/// Drawing is quick while the second part is held, because the file isn't read again.
 pub fn read_model(path: &Path) -> Result<(Asset, OpenedModel), String> {
     let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    if !meta.is_file() || meta.len() > LARGEST_MODEL {
+    if !meta.is_file() || meta.len() > MODEL_BYTES {
         return Err(t("Choose a model up to 64 MB").to_owned());
     }
-    let data = std::fs::read(path).map_err(|error| error.to_string())?;
+    open_model(std::fs::read(path).map_err(|error| error.to_string())?)
+}
+
+/// Drawing is quick while the second part is held, because the file isn't read again.
+pub fn open_model(data: Vec<u8>) -> Result<(Asset, OpenedModel), String> {
     let asset = Asset {
         mime: MODEL_MIME.into(),
         data: data.into(),
@@ -854,6 +856,36 @@ pub fn place_capture(
     }
 }
 
+/// Places a model under an asset ID that was chosen for it.
+pub fn place_model(
+    s: &mut Ink,
+    name: String,
+    id: String,
+    asset: Asset,
+    at: Point,
+) -> bool {
+    let [width, height] = MODEL_SIZE;
+    let node = Node {
+        id: new_id("image"),
+        name,
+        x: (at.x - width / 2.).round(),
+        y: (at.y - height / 2.).round(),
+        width,
+        height,
+        appearance: Appearance {
+            fills: vec![Paint {
+                source: Source::Model {
+                    model: ModelView::new(id.clone()),
+                },
+                ..Paint::default()
+            }],
+            ..Appearance::default()
+        },
+        ..Node::default()
+    };
+    edit::create(s, node, vec![(id, asset)]).is_some()
+}
+
 fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
     for (index, picture) in pictures.into_iter().enumerate() {
         let Picture {
@@ -861,7 +893,7 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
             asset,
             poster,
             size: [width, height],
-            opened: _opened,
+            opened,
         } = match picture {
             Ok(picture) => picture,
             Err(error) => {
@@ -871,21 +903,16 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
         };
         let id = new_id("asset");
         let offset = index as f32 * 24.;
+        if let Some(_opened) = opened {
+            let at = Point {
+                x: at.x + offset,
+                y: at.y + offset,
+            };
+            place_model(s, name, id, asset, at);
+            continue;
+        }
         let mut assets = vec![(id.clone(), asset)];
-        let is_model = assets[0].1.mime == MODEL_MIME;
         let (fill, appearance) = match poster {
-            None if is_model => (
-                None,
-                Appearance {
-                    fills: vec![Paint {
-                        source: Source::Model {
-                            model: ModelView::new(id),
-                        },
-                        ..Paint::default()
-                    }],
-                    ..Appearance::default()
-                },
-            ),
             None => (
                 Some(Fill::Image {
                     asset: id,

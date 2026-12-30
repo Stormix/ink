@@ -126,6 +126,8 @@ pub enum Confirm {
     Overwrite(ink_owner::ExternalChange),
     /// Following image links to the web or outside the design’s folder.
     LoadImages(crate::appearance::Pending),
+    /// Letting a Blender window add models to a design.
+    Blender(crate::blender::Pairing),
 }
 
 // Edits that take time remember where they started, so a change someone else makes meanwhile

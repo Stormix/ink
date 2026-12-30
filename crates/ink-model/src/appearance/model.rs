@@ -3,6 +3,8 @@
 use super::{is_color, normalize, unit};
 use serde::{Deserialize, Serialize};
 
+/// The largest file of a model, in bytes.
+pub const MODEL_BYTES: u64 = 64 * 1024 * 1024;
 /// The asset type of a model.
 pub const MODEL_MIME: &str = "model/gltf-binary";
 /// Focal lengths in millimeters, for the longer side of the picture.

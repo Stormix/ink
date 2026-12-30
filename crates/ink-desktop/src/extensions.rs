@@ -36,6 +36,7 @@ pub struct Extensions {
     pub scripts: scripts::State,
     pub shapes: shapes::State,
     pub appearance: crate::appearance::State,
+    pub blender: crate::blender::State,
     pub design: crate::design::State,
     pub interchange: crate::interchange::State,
     pub onboarding: crate::onboarding::State,
@@ -330,6 +331,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::brand::poll(s, now, tx);
     changed |= crate::onboarding::poll(s, tx);
     changed |= crate::updates::poll(s, now, tx);
+    changed |= crate::blender::poll(s);
     changed |= crate::voice::poll(s, now, tx);
     if crate::overlay::activity::poll(s, now) {
         changed |= !crate::chrome::refresh_canvas(s);

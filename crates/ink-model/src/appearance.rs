@@ -40,7 +40,7 @@ pub use detail::ShaderDetail;
 pub use glow::Glow;
 pub use mask::MaskMode;
 pub use model::{
-    MODEL_LENGTH, MODEL_LENSES, MODEL_LIGHT_PITCH, MODEL_MIME, MODEL_PITCH, ModelCamera, ModelLight, ModelView,
+    MODEL_BYTES, MODEL_LENGTH, MODEL_LENSES, MODEL_LIGHT_PITCH, MODEL_MIME, MODEL_PITCH, ModelCamera, ModelLight, ModelView,
 };
 pub use gradient::{
     GradientStyle, HuePath, Interpolation, MAX_GRADIENT_POINTS, PlainRamp, Ramp, Spread,

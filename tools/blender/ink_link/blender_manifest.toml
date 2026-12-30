@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+id = "ink_link"
+version = "0.1.0"
+name = "Send to Ink"
+tagline = "Place models in an Ink design and keep them up to date"
+maintainer = "Ink"
+type = "add-on"
+tags = ["Import-Export"]
+blender_version_min = "4.2.0"
+license = ["SPDX:AGPL-3.0-only"]
+platforms = ["windows-x64", "macos-arm64", "macos-x64"]
+
+[permissions]
+files = "Hand models to Ink through its folder on this computer"

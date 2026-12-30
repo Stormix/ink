@@ -1,4 +1,5 @@
 pub mod appearance;
+mod blender;
 pub mod brand;
 pub mod browser;
 pub mod canvas;
@@ -177,6 +178,7 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
         if checks {
             updates::start(&mut ink);
         }
+        blender::start(&mut ink);
         if options.dev_session {
             ink.tabs.dev_title = dev_title;
             tabs::dev::start(&mut ink);

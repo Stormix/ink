@@ -5,4 +5,5 @@
 /.agents/plans/
 *.ink.lock
 .DS_Store
+__pycache__/
 Thumbs.db

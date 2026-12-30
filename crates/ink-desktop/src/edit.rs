@@ -662,7 +662,7 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
     true
 }
 
-fn uses_asset(node: &Node, asset: &str) -> bool {
+pub fn uses_asset(node: &Node, asset: &str) -> bool {
     // An override or a state can name an image anywhere in its fields.
     fn names(value: &serde_json::Value, asset: &str) -> bool {
         match value {

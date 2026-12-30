@@ -1,6 +1,8 @@
 //! 3D model fills: choosing a file, the camera and light in the inspector, and turning the model
 //! on the canvas. The reference is `design/3D model.ink`.
 
+use std::collections::HashMap;
+
 use ink_model::{
     Asset, Command, MODEL_LENGTH, MODEL_LENSES, MODEL_LIGHT_PITCH, MODEL_PITCH, ModelCamera,
     ModelView, Paint, Source,
@@ -19,6 +21,7 @@ use super::{
     stack::{edit_paint, paint, paints, size},
 };
 use crate::{
+    blender,
     files::{self, OpenedModel},
     overlay::number,
     settings::{t, tf},
@@ -352,6 +355,20 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
             )
         },
     ];
+    if blender::is_linked(&view.asset) {
+        out.push(
+            row()
+                .gap(4.)
+                .items_center()
+                .child(heading("Linked to Blender").grow(1.))
+                .child(mini(
+                    "model-unlink".into(),
+                    &glyphs::UNLINK,
+                    "Unlink from Blender",
+                    move |s, _| unlink(s, spot),
+                )),
+        );
+    }
     match s.shown().scene.opened_model(&view.asset) {
         Some(Ok(model)) if !model.missing().is_empty() => {
             let missing: Vec<_> = model.missing().iter().map(|name| t(name)).collect();
@@ -406,6 +423,37 @@ fn put(s: &mut Ink, target: &images::Target, read: Result<(Asset, OpenedModel), 
         };
         model.asset.clone_from(&id);
         Source::Model { model }
+    });
+}
+
+/// Gives the selected layers copies of their models that Blender no longer updates.
+fn unlink(s: &mut Ink, spot: Spot) {
+    let target = images::Target::new(s, spot);
+    let mut copies = HashMap::new();
+    for id in &s.selection {
+        let mut paint = paint(s.committed(), id, spot);
+        let Some(view) = paint.as_mut().and_then(view) else {
+            continue;
+        };
+        if blender::is_linked(&view.asset) {
+            let copy = || new_id("asset");
+            copies.entry(view.asset.clone()).or_insert_with(copy);
+        }
+    }
+    let assets = &s.full().assets;
+    let assets = copies
+        .iter()
+        .filter_map(|(old, new)| Some((new.clone(), assets.get(old)?.clone())))
+        .collect();
+    let label = ["Unlink from Blender", "The model couldn’t be unlinked"];
+    images::put_source(s, &target, label, assets, |source| {
+        let mut source = source.clone();
+        if let Source::Model { model } = &mut source
+            && let Some(copy) = copies.get(&model.asset)
+        {
+            model.asset.clone_from(copy);
+        }
+        source
     });
 }
 
