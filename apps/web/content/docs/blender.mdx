@@ -1,0 +1,36 @@
+---
+title: Blender models
+icon: cube
+description: Send a 3D model from Blender to your design, then send it again when the model changes.
+---
+
+## Install the add-on
+
+You need Blender 4.2 or later.
+
+1. Download [the add-on](https://github.com/Stormix/ink/releases/latest/download/Ink-Blender-Add-on.zip) and leave it zipped.
+2. In Blender, open **Edit > Preferences > Get Extensions**.
+3. Open the menu at the top right, choose **Install from Disk** and pick the ZIP.
+
+Install the add-on again when you update Ink, so the two fit together.
+
+## Send a model
+
+1. Open your design in Ink. Keep only one Ink window open.
+2. In Blender’s 3D view, press **N**, open the **Ink** tab and choose **Connect to Ink**.
+3. Ink shows the names of the Blender file and the design. Choose **Allow**.
+4. Select your objects in Object Mode and choose **Send to Ink**.
+
+The model lands in the middle of the view. You can turn it, light it and duplicate it like any other [layer](/docs/layers).
+
+## Update it
+
+Change the model in Blender, select the same objects and send again. Every copy in the design updates in one undo step and keeps its own camera, light and artwork.
+
+Save the Blender file so the add-on recognizes your objects next time. To keep one copy as it is, select it in Ink and choose **Unlink from Blender** under its 3D model fill.
+
+## What Blender can access
+
+Blender can add and update models in the design you allowed. It can’t read the design. The connection stays on your computer and ends when you close the design, Ink or Blender.
+
+See the [full Blender guide](https://github.com/Stormix/ink/blob/main/docs/blender.md) for clips, parts and limits.

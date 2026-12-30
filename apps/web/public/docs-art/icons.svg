@@ -24,6 +24,7 @@
   <symbol id="pen" viewBox="0 0 24 24"><path d="M12 3L17 13L14 19L10 19L7 13ZM12 3L12 12M10 21.5L14 21.5"/></symbol>
   <symbol id="moon" viewBox="0 0 24 24"><path d="M10 3C5.7693973 4.117475 2.9555626 8.115836 3.331762 12.475334C3.7079613 16.834833 7.165168 20.292038 11.524666 20.668238C15.884164 21.044437 19.882524 18.230602 21 14C17.962435 17.037565 13.037566 17.037565 10 14Z"/></symbol>
   <symbol id="back" viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></symbol>
+  <symbol id="cube" viewBox="0 0 24 24"><path d="M12 3L20 7.5L20 16.5L12 21L4 16.5L4 7.5ZM4 7.5L12 12L20 7.5M12 12L12 21"/></symbol>
   <symbol id="x" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></symbol>
   <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
 </svg>
