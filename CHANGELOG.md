@@ -1,3 +1,25 @@
+## 0.3.2 (2026-12-31)
+
+### Features
+
+- Include a URL in Chat so the agent can open it in Ink’s browser, inspect the page and take screenshots for that reply.
+- Record a design decision and its rationale in Review. Link it to feedback or a variation, add it to Chat, or approve it as guidance for future agents.
+- Send selected layers or a whole page from Figma to a new Ink design. [Install the Figma plugin](https://ink.stormix.dev/docs/figma/) and choose **Send to Ink**.
+- Select a frame and open History → Frame history to preview earlier edits and checkpoints. Add an editable copy beside the frame or restore it in one undoable edit.
+- Find matching groups in Design checks and agent drafts. Select the matches together and turn them into a component with editable text overrides.
+
+### Fixes
+
+- Remove the outline around agent names beside canvas cursors.
+- Let agents inspect a selected layer with its containing frame, component and design guidance. Queued messages flag targets that moved or disappeared.
+- Include confirmed edits and unfinished checks in the editable chat summary after an interruption or provider change.
+- Keep agent reads at one revision and preserve the original result when an edit is retried. T3 Code can now pass a design direction and the revision it inspected.
+- Queue a separate review for each proposed design and let teams plan component and accessibility checks together.
+- Show which frames an agent checked, which checks remain and when the design has changed since review.
+- Canvas rulers are now off by default. Ink keeps your saved setting. Press Alt+R (Option+R on Mac) with the Ink shortcut preset to show or hide them.
+- Change Canvas access without leaving the current chat or losing your draft.
+- In Changes, click a layer name to see what the agent changed on the canvas. Check the changes you want to undo.
+
 ## 0.3.1 (2026-12-30)
 
 ### Features
