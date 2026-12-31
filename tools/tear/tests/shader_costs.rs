@@ -10,6 +10,9 @@ use ink_scene::{Scene, raster, resolve, tile};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "support/budget.rs"]
+mod budget;
+
 const RAMP: &str = "void main() {
     vec2 at = gl_FragCoord.xy / uResolution;
     gl_FragColor = vec4(0.25 + 0.5 * at, 0.4, 1.0);
@@ -265,7 +268,11 @@ void main() {{
 
 /// Reading costs leaves the document alone, and only a real draw gives a time.
 #[tear_pbt::test]
-fn an_agent_reads_costs_and_picks_a_version(case: Case) {
+fn an_agent_reads_costs_and_picks_a_version() {
+    budget::check(Case::arbitrary(), check_costs);
+}
+
+fn check_costs(case: Case) {
     let folder = tempfile::tempdir().unwrap();
     let name = folder.path().file_name().unwrap().to_string_lossy();
     let group = format!(
