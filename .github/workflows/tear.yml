@@ -56,7 +56,7 @@ jobs:
         with:
           workspaces: tools/tear -> ../../.ink-local/tear-target
           shared-key: tear-${{ matrix.cache }}
-          save-if: ${{ matrix.save || matrix.part == 'models' }} # TEMPORARY: measures a cached run on this pull request
+          save-if: ${{ github.ref == 'refs/heads/main' && (matrix.save || matrix.part == 'models') }}
 
       - uses: ./.github/actions/inkdev
 
