@@ -60,6 +60,19 @@ jobs:
 
       - uses: ./.github/actions/inkdev
 
+      # The first start on a new machine can take longer than Ink waits for a page.
+      - name: Start the browser once
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          foreach ($try in 1, 2) {
+            $time = Measure-Command {
+              & $chrome --headless=new --no-first-run "--user-data-dir=$env:RUNNER_TEMP\browser" --dump-dom about:blank | Out-Null
+            }
+            "Started and closed in $([int]$time.TotalMilliseconds) ms"
+          }
+
       - name: Run Ink behavior checks
         shell: pwsh
         run: |
