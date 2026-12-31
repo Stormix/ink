@@ -451,7 +451,10 @@ fn write(
             let saved = tabs::with(s, tab, |s| {
                 s.saving = false;
                 match &result {
-                    Ok(()) => s.say(t("Saved"), s.file_name()),
+                    Ok(()) => {
+                        s.say(t("Saved"), s.file_name());
+                        crate::figma_sync::design::saved(s);
+                    }
                     Err(error) => save_failed(s, error),
                 }
             });

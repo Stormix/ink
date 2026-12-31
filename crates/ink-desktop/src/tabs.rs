@@ -293,6 +293,13 @@ pub fn title(s: &Ink, id: u64) -> &str {
     tab.map_or("", |tab| tab.title.as_str())
 }
 
+/// The open tab of a design, by its document ID.
+pub fn with_design(s: &Ink, design: &str) -> Option<u64> {
+    let mut tabs = s.tabs.list.iter();
+    let is_it = |tab: &&Tab| owner(s, tab).snapshot().document.id == design;
+    tabs.find(is_it).map(|tab| tab.id)
+}
+
 pub fn home_tabs(s: &Ink) -> impl Iterator<Item = (u64, &str, Option<&Pixels>)> {
     s.tabs
         .list

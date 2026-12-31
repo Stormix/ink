@@ -15,12 +15,20 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Goes up when the plugin and Ink no longer understand each other.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Deserialize)]
 struct Payload {
     file: String,
+    /// The plugin leaves a name of its own in the file, because Figma keeps the real one to itself.
+    #[serde(rename = "fileId")]
+    file_id: String,
     page: String,
+    #[serde(rename = "pageId")]
+    page_id: String,
+    /// Every layer directly on the page, from back to front, when `layers` has only some of them.
+    #[serde(default)]
+    order: Option<Vec<String>>,
     layers: Vec<Layer>,
     /// Base64 by Figma's image hash.
     #[serde(default)]
@@ -230,8 +238,20 @@ struct Parent {
     depth: usize,
 }
 
+/// A page as the plugin sent it.
+#[derive(Debug)]
+pub struct Sent {
+    /// Has just this page.
+    pub document: Document,
+    pub notes: Vec<String>,
+    /// The same for every sync from one Figma file.
+    pub file: String,
+    /// Every layer directly on the page, from back to front, when the document has only some of them.
+    pub order: Option<Vec<String>>,
+}
+
 /// Turns one sync into a document with the layers on a single page.
-pub fn import(json: &[u8]) -> Result<(Document, Vec<String>), String> {
+pub fn import(json: &[u8]) -> Result<Sent, String> {
     #[derive(Deserialize)]
     struct Head {
         version: u32,
@@ -242,6 +262,11 @@ pub fn import(json: &[u8]) -> Result<(Document, Vec<String>), String> {
         return Err("The Figma plugin and Ink are from different versions. Update both".into());
     }
     let mut payload: Payload = serde_json::from_slice(json).map_err(unreadable)?;
+    // Ink names a file after it.
+    let file = std::mem::take(&mut payload.file_id);
+    if !(1..=128).contains(&file.len()) || !file.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("The Figma plugin didn’t say which file this is".into());
+    }
     if payload.layers.is_empty() {
         return Err("Select something in Figma first".into());
     }
@@ -266,7 +291,7 @@ pub fn import(json: &[u8]) -> Result<(Document, Vec<String>), String> {
         ..Document::default()
     };
     let page = Page {
-        id: "page-1".into(),
+        id: node_id(&payload.page_id),
         name: title(&payload.page, "Page 1"),
     };
     for id in &roots {
@@ -282,7 +307,14 @@ pub fn import(json: &[u8]) -> Result<(Document, Vec<String>), String> {
     document.validate().map_err(refused)?;
     let expanded = document.expanded().map_err(refused)?;
     crate::fonts::report_missing(&document, &expanded, &mut live.report);
-    Ok((document, live.report.lines()))
+    Ok(Sent {
+        document,
+        notes: live.report.lines(),
+        file,
+        order: payload
+            .order
+            .map(|order| order.iter().map(|id| node_id(id)).collect()),
+    })
 }
 
 fn title(name: &str, usual: &str) -> String {

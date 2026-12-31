@@ -248,7 +248,8 @@ fn words_of(path: &str) -> String {
     t(&(first.unwrap_or_default() + letters.as_str())).to_owned()
 }
 
-fn swatch(code: &str) -> Option<El> {
+/// A small sample of a color code, and nothing for other values.
+pub fn swatch(code: &str) -> Option<El> {
     let k = &*kit();
     let color = rune::color::hex(code).filter(|_| code.starts_with('#'))?;
     Some(

@@ -7,7 +7,7 @@ pub mod manager;
 pub mod motion_styles;
 mod properties;
 mod recipes;
-mod review;
+pub mod review;
 pub mod selection_colors;
 mod styles;
 pub mod tokens;

@@ -7,6 +7,8 @@ mod container;
 mod exports;
 mod layers;
 pub mod live;
+pub mod merge;
+mod tree;
 mod vector;
 
 use crate::report::Report;
