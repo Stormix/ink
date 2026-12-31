@@ -1,6 +1,6 @@
 //! Finds new versions on GitHub Releases, and hands them to the installer.
 //!
-//! A release lists its installer in `latest.json`, signed with Ink's own key, so a file that
+//! The latest release lists the newest installer in a file signed with Ink's own key, so one that
 //! someone else puts there is refused. See `docs/releasing.md`.
 
 use std::{
@@ -52,6 +52,11 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const INSTALLER: &str = "Ink-Setup-Windows-x64.exe";
 #[cfg(target_os = "macos")]
 const INSTALLER: &str = "Ink-macOS-arm64.zip";
+/// Windows has its own list, because its installer can be out before the Mac app.
+#[cfg(windows)]
+const LIST: &str = "latest-windows.json";
+#[cfg(target_os = "macos")]
+const LIST: &str = "latest.json";
 /// Setup puts this beside the programs it installs.
 #[cfg(windows)]
 const RECEIPT: &str = "ink-install.json";
@@ -89,7 +94,7 @@ pub fn ready() -> Result<(), &'static str> {
 
 // Releases
 
-/// `latest.json`. The signature covers the exact text of `signed`.
+/// The file named `LIST`. The signature covers the exact text of `signed`.
 #[derive(Deserialize)]
 struct Listing {
     signed: String,
@@ -134,7 +139,7 @@ const UNTRUSTED: &str = "The update isn’t signed by Ink, so it was refused.";
 /// Blocking. `None` when this is the newest version.
 fn look(source: &Source) -> Result<Option<Release>, String> {
     let mut bytes = vec![];
-    let page = format!("{}/latest/download/latest.json", source.page);
+    let page = format!("{}/latest/download/{LIST}", source.page);
     fetch::file(&page, 0, LIST_TIME, |part| {
         bytes.extend_from_slice(part);
         if bytes.len() > LIST_LIMIT {

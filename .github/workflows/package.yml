@@ -1,0 +1,190 @@
+name: Package Ink
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+    secrets:
+      DEPOT_CACHE_TOKEN:
+        required: false
+  # A manual run only builds, checks and uploads the packages. It never publishes them.
+  workflow_dispatch:
+    inputs:
+      platform:
+        required: true
+        type: choice
+        options: [windows, macos]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build
+    # SignPath only signs open source builds made on GitHub's own runners. See docs/releasing.md.
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || 'windows-2025' }}
+    timeout-minutes: 90
+    env:
+      RUST_TARGET: ${{ inputs.platform == 'macos' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+      # Replaces the value in .cargo/config.toml. The C++ runtime has to match crt-static.
+      TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CARGO_TERM_COLOR: always
+      USE_DEPOT: ${{ github.ref == 'refs/heads/main' && secrets.DEPOT_CACHE_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable -Vv
+          rustc +stable -Vv | grep -Fx "host: $RUST_TARGET"
+
+      # Keeps compiled dependencies, but not Ink's own crates.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.RUST_TARGET }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/inkdev
+        if: runner.os == 'macOS'
+
+      - name: Check third-party notices for both release targets
+        if: runner.os == 'macOS'
+        run: |
+          inkdev notices
+          git diff --exit-code --stat -- THIRD-PARTY-NOTICES.md
+
+      - name: Read the version
+        run: |
+          id="$(cargo +stable pkgid --locked -p ink-desktop)"
+          echo "INK_VERSION=${id##*[#@]}" >> "$GITHUB_ENV"
+
+      - uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+        if: env.USE_DEPOT == 'true'
+        with:
+          version: "2.103.55"
+
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        if: env.USE_DEPOT == 'true'
+        with:
+          version: v0.23.0
+          # Depot stops its private sccache server before the action collects stats.
+          disable_annotations: true
+
+      - name: Build the editor and helpers
+        env:
+          DEPOT_CACHE_TOKEN: ${{ env.USE_DEPOT == 'true' && secrets.DEPOT_CACHE_TOKEN || '' }}
+        run: |
+          build=(cargo +stable build --release --workspace --locked --target "$RUST_TARGET")
+          if [[ -n "$DEPOT_CACHE_TOKEN" ]]; then
+            depot "${build[@]}"
+          else
+            "${build[@]}"
+          fi
+
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = 'target/package/Ink'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          foreach ($tool in 'ink', 'ink-script-worker', 'ink-image-worker', 'ink-voice-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
+            Copy-Item "target/$env:RUST_TARGET/release/$tool.exe" $app
+          }
+          Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md -Destination $app
+          $editor = Start-Process "$app/ink.exe" -ArgumentList '--help' -WindowStyle Hidden -Wait -PassThru
+          if ($editor.ExitCode -ne 0) { throw "ink.exe --help exited with $($editor.ExitCode)" }
+          & "$app/ink-mcp.exe" --help
+          Compress-Archive $app target/Ink-Windows-x64.zip -Force
+
+      - name: Make the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Run($program, $arguments) {
+            $run = Start-Process $program -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru -RedirectStandardError target/setup.log
+            if ($run.ExitCode -ne 0) { throw "$program $arguments exited with $($run.ExitCode): $(Get-Content target/setup.log -Raw)" }
+          }
+          $setup = 'target/Ink-Setup-Windows-x64.exe'
+          Run "target/$env:RUST_TARGET/release/ink-setup.exe" '--pack', 'target/package/Ink', $setup
+
+          # Install and remove it once on this disposable machine.
+          $installed = "$env:LOCALAPPDATA/Programs/Ink"
+          Run $setup '--quiet'
+          if (!(Test-Path "$installed/ink-image-worker.exe" -PathType Leaf)) { throw "Setup omitted ink-image-worker.exe" }
+          Run "$installed/ink.exe" '--help'
+          Run "$installed/ink-uninstall.exe" '--uninstall', '--quiet'
+          # The uninstaller goes on from a copy, because it is in the folder it removes.
+          for ($i = 0; (Test-Path $installed) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          if (Test-Path $installed) { throw "The uninstaller left $(Get-ChildItem $installed -Name)" }
+
+      - name: Package Ink.app
+        if: runner.os == 'macOS'
+        run: |
+          xcrun --show-sdk-version
+          app=target/Ink.app
+          bin="$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          mkdir -p "$bin" "$app/Contents/Resources"
+          cp packaging/macos/Info.plist "$plist"
+          cp packaging/macos/Ink.icns "$app/Contents/Resources/"
+          plutil -replace CFBundleShortVersionString -string "$INK_VERSION" "$plist"
+          plutil -replace CFBundleVersion -string "$INK_VERSION" "$plist"
+          plutil -lint "$plist"
+          cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
+          for tool in ink ink-script-worker ink-image-worker ink-voice-worker ink-mcp ink-host ink-cli ink-pen; do
+            install -m 755 "target/$RUST_TARGET/release/$tool" "$bin/$tool"
+            lipo "$bin/$tool" -verify_arch arm64
+            codesign --force --sign - "$bin/$tool"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$bin/ink" --help
+          "$bin/ink-mcp" --help
+          ditto -c -k --keepParent "$app" target/Ink-macOS-arm64.zip
+
+      - name: Check Mac update and rollback
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/check-update.sh target/Ink-macOS-arm64.zip
+
+      - name: Make the disk image
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --require-hashes --only-binary :all: -r packaging/macos/dmg/requirements.txt
+          dmg=target/Ink-macOS-arm64.dmg
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s packaging/macos/dmg/settings.py -Dapp=target/Ink.app Ink "$dmg"
+          hdiutil verify "$dmg"
+          volume="$(mktemp -d)"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$volume"
+          codesign --verify --deep --strict --verbose=2 "$volume/Ink.app"
+          test -x "$volume/Ink.app/Contents/MacOS/ink-image-worker"
+          test "$(readlink "$volume/Applications")" = /Applications
+          hdiutil detach "$volume"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/Ink-${{ inputs.platform == 'macos' && 'macOS-arm64' || 'Windows-x64' }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/${{ inputs.platform == 'macos' && 'Ink-macOS-arm64.dmg' || 'Ink-Setup-Windows-x64.exe' }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
