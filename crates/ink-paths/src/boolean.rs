@@ -122,8 +122,8 @@ fn combine(
         .ok_or_else(|| failure.unwrap_or_default())
 }
 
-/// How many points just beside the edges are not in `result` as `op` says. Every area has an edge,
-/// so a lost one shows up here.
+/// How many points just beside the edges are not in `result` as `op` says. A lost area leaves out
+/// one of its edges, and a wrong turn adds an edge where there was none.
 fn mistakes(
     a: &BezPath,
     b: &BezPath,
@@ -136,7 +136,10 @@ fn mistakes(
         FillRule::EvenOdd => path.winding(point) % 2 != 0,
         _ => path.winding(point) != 0,
     };
-    let edges: Vec<PathSeg> = a.segments().chain(b.segments()).collect();
+    let edges: Vec<PathSeg> = [a, b, result]
+        .iter()
+        .flat_map(|path| path.segments())
+        .collect();
     // Large artwork is checked beside some of its edges, which keeps this cheaper than clipping.
     let step = edges.len().div_ceil(CHECKED).max(1);
     let beside = size * BESIDE;

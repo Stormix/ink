@@ -215,8 +215,22 @@ fn closely_fitting_shapes_keep_their_areas(_once: u8) {
         flip: false,
     };
     let crashed = [shape(0, 8, 8, 0), shape(1, 8, 22, 21), shape(0, 8, 14, 6)];
-    let (engine, ids) = grouped(&crashed, BooleanOp::Union);
-    prop_assert!(wrong(engine.document(), &ids, BooleanOp::Union) <= 4);
+    let bar = Shape {
+        y: 32,
+        flip: true,
+        ..shape(0, 36, 8, 12)
+    };
+    let cut_short = [
+        bar,
+        Shape {
+            y: 14,
+            ..shape(1, 16, 49, 19)
+        },
+    ];
+    for shapes in [&crashed[..], &cut_short] {
+        let (engine, ids) = grouped(shapes, BooleanOp::Union);
+        prop_assert!(wrong(engine.document(), &ids, BooleanOp::Union) <= 4);
+    }
 
     let lost = [shape(0, 12, 36, 0), shape(1, 8, 46, 9), shape(0, 8, 8, 0)];
     let (mut engine, ids) = grouped(&lost, BooleanOp::Xor);
