@@ -55,7 +55,7 @@ impl Pins {
 }
 
 pub fn local(c: &Comment) -> bool {
-    c.session == HUMAN && c.request_to.is_none() && c.variation.is_none()
+    c.session == HUMAN && c.request_to.is_none() && c.variation.is_none() && c.decision.is_none()
 }
 
 pub fn commenting(s: &Ink) -> bool {

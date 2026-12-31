@@ -1,5 +1,6 @@
 //! Design checks on a private snapshot. Measurements never participate in a finding's identity.
 
+pub mod components;
 pub mod prototype;
 pub mod tokens;
 
@@ -53,6 +54,8 @@ pub struct Finding {
     pub magnitude: f32,
     pub status: Status,
     pub fix: Option<Fix>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<components::Suggestion>,
 }
 
 impl Finding {
@@ -276,6 +279,7 @@ fn finish(
             ..Finding::default()
         });
     }
+    components::check(doc, &themes, &mut report);
     tokens::check(doc, roots, &mut report);
     prototype::check(doc, starts, &mut report);
     report.findings.retain_mut(|f| {

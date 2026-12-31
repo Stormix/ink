@@ -3,6 +3,8 @@
 use super::*;
 use activity::{Action, Event, Log};
 use ink_engine::{Historical, HistoryStep};
+mod frames;
+pub use frames::{FramePreview, FrameVersion};
 
 pub struct HistoryPreview {
     past: Historical,
@@ -61,28 +63,10 @@ impl Owner {
             (engine.history_reader(), self.live.lock().activity.clone())
         };
         let events = log.since(selected)?;
-        let steps: Vec<_> = events
-            .iter()
-            .map(|event| {
-                let step = match &event.action {
-                    Action::Edit => HistoryStep::Edit,
-                    Action::Undo(ids) => HistoryStep::Undo(ids),
-                    Action::Redo(ids) => HistoryStep::Redo(ids),
-                };
-                (event.revision, step)
-            })
-            .collect();
+        let steps: Vec<_> = events.iter().map(|event| step(event)).collect();
         let past = reader.rebuild(&steps)?;
         let document = past.document().clone();
-        let scene = Arc::new(ink_scene::resolve_for_editor(&document));
-        let snapshot = Snapshot {
-            pages: Pages::new(&document, &scene),
-            document,
-            scene,
-            presence: Vec::new(),
-            history: Arc::default(),
-            changes: Vec::new(),
-        };
+        let snapshot = snapshot(document);
         Some(HistoryPreview {
             past,
             events,
@@ -119,6 +103,29 @@ impl Owner {
             }
             engine.restore_revision(&preview.past, "human", request_id)
         })
+    }
+}
+
+fn step(event: &Event) -> (u64, HistoryStep<'_>) {
+    (
+        event.revision,
+        match &event.action {
+            Action::Edit => HistoryStep::Edit,
+            Action::Undo(ids) => HistoryStep::Undo(ids),
+            Action::Redo(ids) => HistoryStep::Redo(ids),
+        },
+    )
+}
+
+fn snapshot(document: Arc<Document>) -> Snapshot {
+    let scene = Arc::new(ink_scene::resolve_for_editor(&document));
+    Snapshot {
+        pages: Pages::new(&document, &scene),
+        document,
+        scene,
+        presence: Vec::new(),
+        history: Arc::default(),
+        changes: Vec::new(),
     }
 }
 

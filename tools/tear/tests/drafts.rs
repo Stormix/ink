@@ -594,6 +594,44 @@ fn pages_without_layers_are_kept(extra: u8, renamed: bool, name: u8) {
 }
 
 #[tear_pbt::test]
+fn decisions_reopen_without_becoming_directions() {
+    use ink_model::{Comment, Decision, Node};
+    let mut doc = Document::default();
+    doc.roots.push("card".into());
+    doc.nodes.insert(
+        "card".into(),
+        Node {
+            id: "card".into(),
+            ..Default::default()
+        },
+    );
+    for guidance in [true, false] {
+        let mut note = Comment {
+            id: format!("note-{guidance}"),
+            session: "human".into(),
+            author: "Designer".into(),
+            text: "Direction: annual price first".into(),
+            node_id: Some("card".into()),
+            resolved: true,
+            decision: Some(Decision {
+                rationale: "Teams budget by year".into(),
+                guidance,
+                source: Some("feedback".into()),
+            }),
+            ..Default::default()
+        };
+        assert!(!note.is_direction());
+        assert!(note.validate().is_ok());
+        doc.comments.push(note.clone());
+        note.session = "agent".into();
+        assert!(note.validate().is_err());
+    }
+    let saved = reopened(doc.clone()).unwrap();
+    assert_eq!(saved.comments, doc.comments);
+    assert_eq!(saved.directions().count(), 0);
+}
+
+#[tear_pbt::test]
 fn canvas_comments_keep_their_anchor_and_history() {
     budget::check(
         (

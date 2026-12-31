@@ -586,6 +586,97 @@ fn browser_hits_stay_in_css_pixels(at: [u16; 2], scale: u8, offset: [i16; 2]) {
 }
 
 #[tear_pbt::test]
+fn repeated_cards_keep_copy_and_skip_nested_matches() {
+    use ink_model::Batch;
+    use ink_review::lint::{check, components::convert};
+    let mut board = Board::new();
+    for (i, name) in ["Starter", "Team", "Studio"].iter().enumerate() {
+        let id = format!("card{i}");
+        board.add(
+            None,
+            Node {
+                id: id.clone(),
+                name: name.to_string(),
+                kind: Kind::Frame,
+                x: i as f32 * 120.,
+                ..Default::default()
+            },
+        );
+        for j in 0..3 {
+            let group = format!("row{i}{j}");
+            board.add(
+                Some(&id),
+                Node {
+                    id: group.clone(),
+                    kind: Kind::Group,
+                    y: j as f32 * 30.,
+                    ..Default::default()
+                },
+            );
+            for col in 0..2 {
+                board.add(
+                    Some(&group),
+                    Node {
+                        id: format!("t{i}{j}{col}"),
+                        kind: Kind::Text,
+                        name: "Label".into(),
+                        text: format!("{name} {j} {col}"),
+                        x: col as f32 * 40.,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+    }
+    let doc = board.0;
+    let suggestions = |doc: &Document, scope: &[String]| {
+        check(doc, scope, &[])
+            .findings
+            .into_iter()
+            .filter_map(|f| f.component)
+            .collect::<Vec<_>>()
+    };
+    let found = suggestions(&doc, &[]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].occurrences, ["card0", "card1", "card2"]);
+    assert_eq!(found[0].varying_text.len(), 6);
+    assert!(
+        !suggestions(&doc, &doc.roots[..2])
+            .iter()
+            .any(|g| g.occurrences.contains(&"card0".into()))
+    );
+    let mut changed = doc.clone();
+    changed.nodes.get_mut("card1").unwrap().radius = 10.;
+    assert!(convert(&changed, &found[0]).is_err());
+    let owner = ink_owner::Owner::new(doc.clone()).unwrap();
+    owner
+        .apply(Batch {
+            author: "human".into(),
+            request_id: "convert".into(),
+            base_revision: 0,
+            label: "Create component".into(),
+            commands: convert(&doc, &found[0]).unwrap(),
+        })
+        .unwrap();
+    let after = owner.snapshot().document;
+    let expanded = after.expanded().unwrap();
+    assert!(suggestions(&after, &[]).is_empty());
+    assert_eq!(after.roots, doc.roots);
+    for i in 1..3 {
+        for j in 0..3 {
+            for col in 0..2 {
+                assert_eq!(
+                    expanded.nodes[&format!("card{i}/row0{j}/t0{j}{col}")].text,
+                    doc.nodes[&format!("t{i}{j}{col}")].text
+                );
+            }
+        }
+    }
+    owner.undo("human", "undo", None, true).unwrap();
+    assert_eq!(owner.snapshot().document.nodes, doc.nodes);
+}
+
+#[tear_pbt::test]
 fn lint_compares_distances_and_keeps_scope(clipped: bool, extra: u8) {
     use ink_review::lint::{self, Status};
 

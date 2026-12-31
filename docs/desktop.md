@@ -163,6 +163,8 @@ Right-click a layer on the canvas or in the list for what can be done with it. T
 
 ## Components
 
+Open **Review** and check **Page** or **Selection**. Ink looks for three or more sibling frames or groups with matching layers, layout and styling. Select a suggestion to highlight all the matches and see which text differs. **Create component** uses the first match as the master and keeps each instance’s text. Undo returns the original layers.
+
 Ctrl Alt K makes the selection a component. Changing a layer inside an instance records an override, so later edits to the component still reach everything else. Reset drops overrides, and Ctrl Alt B detaches the instance. Deleting a layer inside an instance hides it.
 
 ## The Windows tray icon
@@ -172,6 +174,10 @@ Ink's icon in the notification area sums up every open tab. A solid mark means I
 Press it to bring Ink to the front. Right-click it for a new design, the agent setup and **Quit Ink**, which asks about unsaved edits as closing the window does. Closing the window still closes Ink.
 
 ## History
+
+Select one frame and choose **History → Frame history**. Choose an earlier edit or named checkpoint to preview it. Other people and agents keep working on the live design. Escape returns to it without making a change.
+
+**Add copy beside frame** puts an editable copy on the page and fits both versions in view. **Restore frame** replaces only that frame and its contents. You can undo either action. If someone edits the design during preview, reopen frame history. If a linked component or resource changed, open the full version as a draft to inspect its original resources.
 
 To keep a revision you can open alongside the current design, choose **Checkpoints** in History. [Save a named checkpoint](recovery.md#named-checkpoints) and restore it as a new draft. Choose **Edits** to return to the undo list.
 
@@ -198,6 +204,12 @@ Each session gets a pair of colours. Match the stripe in Chat or Layers to the p
 Choose **Comment** on the toolbar or press C. Click a layer or empty canvas, write a note and choose **Comment**. The pin stays in the design file and follows its layer. Click the pin to edit or resolve it. **Canvas comments** in the chat header lists notes across pages, including resolved notes you can reopen.
 
 Choose **Add to chat** on a pin or **Add all open** in the comments list to append notes and their locations to the current draft. Review the message and press Send when ready. Saving a comment alone sends no message. Connected clients with document access can read saved comments.
+
+### Design memory
+
+Select one layer, or clear the selection for a page decision. In **Review → Design memory**, choose **Record decision**. Write down what you chose and why. Use **From feedback or directions** to start with a resolved comment, a design direction or a variation.
+
+Anyone with access to the document can read the saved decision. **Add to chat** puts it into an unsent message. **Use as agent guidance** tells future agents to follow the decision for that layer or page. Editing the decision or choosing **Stop using as guidance** withdraws that approval.
 
 ### Design directions
 

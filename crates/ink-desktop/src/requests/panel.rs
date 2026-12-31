@@ -28,6 +28,7 @@ static CHECK: Icon = Icon {
 
 #[derive(Default)]
 pub struct ReviewPanel {
+    pub(super) memory: super::memory::Memory,
     pub(super) changes: Option<super::changes::Review>,
     scroll_y: f32,
     pub(super) checks: Option<super::lint::Run>,
@@ -102,6 +103,7 @@ pub fn review_panel(s: &Ink) -> El {
             .role("list")
             .label(t("Review"))
             .child(super::lint::panel(s))
+            .child(super::memory::panel(s))
             .child(contents(s)),
     );
     right_panel(
@@ -351,6 +353,7 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
     section
         .children(edit_actions(s, c, edit))
         .child(resolution(c))
+        .child(super::memory::from_comment(c))
 }
 
 fn comparison(edit: &Entry) -> El {

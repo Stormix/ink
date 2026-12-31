@@ -39,6 +39,119 @@ fn at(doc: &Document, revision: u64) -> Document {
 }
 
 #[tear_pbt::test]
+fn frame_restore_refuses_changed_component_dependencies() {
+    let owner = Owner::new(Document::default()).unwrap();
+    owner
+        .apply(batch(
+            &owner,
+            vec![
+                create("master", None, None),
+                create("label", Some("master"), None),
+                Command::MakeComponent {
+                    id: "master".into(),
+                },
+                create("card", None, None),
+                Command::Instantiate {
+                    master: "master".into(),
+                    id: "price".into(),
+                    parent: Some("card".into()),
+                    x: 0.,
+                    y: 0.,
+                },
+            ],
+        ))
+        .unwrap();
+    owner
+        .apply(batch(&owner, vec![update("card", 20), update("label", 8)]))
+        .unwrap();
+    let versions = owner.frame_versions("card", None).unwrap();
+    let preview = owner.preview_frame("card", &versions[0], None).unwrap();
+    let current = owner.snapshot().document;
+    for copy in [true, false] {
+        let error = owner
+            .apply_frame_preview(&preview, copy, "changed")
+            .unwrap_err();
+        assert!(error.to_string().contains("linked component"), "{error}");
+        assert_eq!(current, owner.snapshot().document);
+    }
+}
+
+#[tear_pbt::test]
+fn selected_frame_versions_preserve_agent_work_and_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::at(dir.path()).unwrap();
+    let owner = library.create(Document::default()).unwrap();
+    owner
+        .apply(batch(
+            &owner,
+            vec![
+                create("pricing", None, None),
+                create("child", Some("pricing"), None),
+                create("other", None, None),
+            ],
+        ))
+        .unwrap();
+    owner
+        .freeze_checkpoint()
+        .unwrap()
+        .save("Before review", "")
+        .unwrap();
+    owner
+        .apply(batch(&owner, vec![update("child", 25)]))
+        .unwrap();
+    owner
+        .apply(batch(&owner, vec![update("other", 80)]))
+        .unwrap();
+    let versions = owner.frame_versions("pricing", Some(&library)).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert!(versions.iter().all(|v| v.revision() == 1));
+    let snapshot = owner.snapshot().document;
+    let preview = owner
+        .preview_frame("pricing", &versions[0], Some(&library))
+        .unwrap();
+    assert_eq!(preview.snapshot().document.nodes["child"].x, 0.);
+    assert_eq!(snapshot, owner.snapshot().document);
+    owner
+        .apply(batch(&owner, vec![update("other", 90)]))
+        .unwrap();
+    assert!(owner.apply_frame_preview(&preview, false, "stale").is_err());
+    let live = owner.snapshot().document;
+    let preview = owner
+        .preview_frame("pricing", &versions[0], Some(&library))
+        .unwrap();
+    let copy = owner.apply_frame_preview(&preview, true, "copy").unwrap();
+    let with_copy = owner.snapshot().document;
+    assert!(with_copy.nodes[&copy].x >= 100.);
+    assert_eq!(with_copy.nodes[&with_copy.nodes[&copy].children[0]].x, 0.);
+    assert_eq!(with_copy.nodes["child"].x, 25.);
+    owner.undo("human", "undo-copy", None, true).unwrap();
+    assert_eq!(owner.snapshot().document.nodes, live.nodes);
+    let preview = owner
+        .preview_frame("pricing", &versions[1], Some(&library))
+        .unwrap();
+    owner
+        .apply_frame_preview(&preview, false, "restore-frame")
+        .unwrap();
+    assert_eq!(owner.snapshot().document.nodes["other"].x, 90.);
+    assert_eq!(owner.snapshot().document.nodes["child"].x, 0.);
+    owner.undo("human", "undo-frame", None, true).unwrap();
+    assert_eq!(owner.snapshot().document.nodes, live.nodes);
+    owner.redo("human", "redo-frame", None, true).unwrap();
+    let path = dir.path().join("frames.ink");
+    owner.save_as(&path).unwrap();
+    drop(owner);
+    let reopened = library.open(&Place::File(path)).unwrap();
+    assert_eq!(reopened.snapshot().document.nodes["child"].x, 0.);
+    assert_eq!(reopened.snapshot().document.nodes["other"].x, 90.);
+    assert!(
+        !reopened
+            .frame_versions("pricing", Some(&library))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tear_pbt::test]
 fn every_mark_matches_the_actual_document(steps: [u8; 12]) {
     let owner = Owner::new(Document::default()).unwrap();
     let mut states = vec![];

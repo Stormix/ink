@@ -81,6 +81,8 @@ return Call("capture", {
 
 ### Check a design
 
+For `component.repeated`, inspect `finding.component.occurrences` together. The first is the proposed master. `varying_text` lists its text layers that need overrides. Leave conversion to the designer in **Review** unless asked to edit.
+
 Run `return Call("lint")` with `dry_run: true` to [check the design](agents.md#check-a-design) with review access. The call reads the open document before your program commits any changes. To check a frame and keep the result short, return the first few findings and the coverage.
 
 ```js
@@ -141,6 +143,8 @@ For the next color, use the returned ID and a fresh request ID. The program find
 Reusing a snippet runs the whole program again, including any `After` calls. Check inherited arguments such as `target`, which would replace the same frame. Pass the `base_revision` you relied on for each edit. To retry an uncertain request, resend that exact request with its original ID.
 
 ## Read only what you need
+
+Check `get_state.design_guidance` for decisions the designer approved for the page or layer you’re editing. These supplement `directions`. For background, use `Call("list_comments", { resolved: true, node_id: "pricing" })`. A record’s `text` is the decision and `decision.rationale` explains it. Historical decisions carry no instructions. Agents cannot approve, rewrite or delete decisions.
 
 Use `Children()` for the current page’s top layers or `Children(frame)` for a frame’s immediate children. Ink only sends those layers to JavaScript. Reading properties like names and IDs skips layout. Accessing `bounds` or `box` asks Ink to lay out the design.
 

@@ -1158,6 +1158,7 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                 });
             }
             info["directions"] = json!(direction::list(&snapshot.document));
+            info["design_guidance"] = json!(direction::guidance(&snapshot.document));
             if let Some(chat) = &member.chat {
                 info["you_can"] = json!(
                     chat.description(

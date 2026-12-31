@@ -1,11 +1,12 @@
 //! A preview owns its own camera and renderer. The tab, its presence and its undo log stay live.
 mod canvas;
+pub(super) mod frames;
 mod panel;
 
 use std::sync::Arc;
 
 use ink_owner::{
-    HistoryPreview, Snapshot,
+    FrameVersion, HistoryPreview, Snapshot,
     activity::{Action, Event},
 };
 use rune::{Cx, El, Key, KeyEvent, Tx, el};
@@ -36,7 +37,8 @@ enum Step {
 
 pub(crate) struct Preview {
     request: uuid::Uuid,
-    event: Arc<Event>,
+    version: FrameVersion,
+    frame: Option<frames::Browse>,
     frozen: Option<Arc<HistoryPreview>>,
     page: Option<Snapshot>,
     page_id: String,
@@ -53,15 +55,22 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
+    fn event(&self) -> &Arc<Event> {
+        let FrameVersion::Edit(event) = &self.version else {
+            unreachable!("document history is always an edit")
+        };
+        event
+    }
+
     fn stale(&self) -> bool {
         self.frozen
             .as_ref()
-            .is_some_and(|p| self.observed != Some((p.head(), self.event.lineage)))
+            .is_some_and(|p| self.observed != Some((p.head(), self.event().lineage)))
     }
 
     fn label(&self) -> String {
         let name = &self.frozen.as_ref().unwrap().snapshot().document.name;
-        tf("{0} at {1}", &[name, &time::clock(self.event.time_ms)])
+        tf("{0} at {1}", &[name, &time::clock(self.version.time())])
     }
 
     fn busy(&self) -> bool {
@@ -82,7 +91,7 @@ pub(crate) fn ready(s: &Ink) -> bool {
         !p.busy()
             && !p.reading_events
             && p.step != Step::Reading
-            && (p.failed_image || p.renderer.ready(p.view, p.event.revision))
+            && (p.failed_image || p.renderer.ready(p.view, p.version.revision()))
     })
 }
 
@@ -125,23 +134,7 @@ pub(crate) fn open(s: &mut Ink, tx: &mut Tx, event: Arc<Event>) {
         .iter()
         .find(|e| e.revision == event.revision)
         .and_then(|e| e.target.clone());
-    s.ext.preview = Some(Box::new(Preview {
-        request,
-        event: event.clone(),
-        frozen: None,
-        page: None,
-        page_id: page_id.clone(),
-        view: s.view,
-        renderer: Renderer::new(s.link.clone()),
-        drag: s.view.camera,
-        step: Step::Reading,
-        observed: None,
-        reading_events: false,
-        displayed: None,
-        events: Vec::new(),
-        strip: Default::default(),
-        failed_image: false,
-    }));
+    begin(s, request, FrameVersion::Edit(event.clone()), None);
     s.link.run(
         move || {
             guard(|| {
@@ -165,7 +158,7 @@ pub(crate) fn open(s: &mut Ink, tx: &mut Tx, event: Arc<Event>) {
                 return;
             };
             let Ok((frozen, id, page)) = result else {
-                let mark = p.event.clone();
+                let mark = p.event().clone();
                 back(s, tx);
                 if super::unavailable(s, tx, &mark) {
                     return;
@@ -186,6 +179,27 @@ pub(crate) fn open(s: &mut Ink, tx: &mut Tx, event: Arc<Event>) {
     );
 }
 
+fn begin(s: &mut Ink, request: uuid::Uuid, version: FrameVersion, frame: Option<frames::Browse>) {
+    s.ext.preview = Some(Box::new(Preview {
+        request,
+        version,
+        frame,
+        frozen: None,
+        page: None,
+        page_id: s.page_id.clone(),
+        view: s.view,
+        renderer: Renderer::new(s.link.clone()),
+        drag: s.view.camera,
+        step: Step::Reading,
+        observed: None,
+        reading_events: false,
+        displayed: None,
+        events: Vec::new(),
+        strip: Default::default(),
+        failed_image: false,
+    }));
+}
+
 pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let Some(p) = s.ext.preview.as_mut() else {
         return false;
@@ -193,9 +207,9 @@ pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let stamp = s.owner.activity_stamp();
     let mut changed = p.observed != stamp;
     p.observed = stamp;
-    if p.displayed != stamp && !p.reading_events {
+    if p.frame.is_none() && p.displayed != stamp && !p.reading_events {
         p.reading_events = true;
-        let selected = p.event.clone();
+        let selected = p.event().clone();
         let owner = s.owner.clone();
         s.link.run(
             move || {
@@ -228,10 +242,13 @@ pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
                     let first = p.displayed.is_none();
                     p.displayed = stamp;
                     p.events = events;
-                    p.strip = super::strip::frozen(&p.events, &p.event);
+                    p.strip = super::strip::frozen(&p.events, p.event());
                     if first
-                        && let Some(i) =
-                            p.events.iter().rev().position(|e| Arc::ptr_eq(e, &p.event))
+                        && let Some(i) = p
+                            .events
+                            .iter()
+                            .rev()
+                            .position(|e| Arc::ptr_eq(e, p.event()))
                     {
                         let before = if p.view.size[1] < 640. { 1 } else { 4 };
                         tx.scroll_to_instant(
@@ -254,7 +271,7 @@ pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     {
         match p
             .renderer
-            .update(&mut p.view, &page.scene, p.event.revision, now, tx)
+            .update(&mut p.view, &page.scene, p.version.revision(), now, tx)
         {
             Ok(draw) => changed |= draw,
             Err(_) => {
@@ -357,7 +374,7 @@ fn restore(s: &mut Ink, tx: &mut Tx) {
         return;
     };
     let owner = s.owner.clone();
-    if owner.activity_stamp() != Some((frozen.head(), p.event.lineage)) {
+    if owner.activity_stamp() != Some((frozen.head(), p.event().lineage)) {
         p.step = Step::FailedRestore;
         return;
     }
@@ -471,7 +488,10 @@ pub(crate) fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
             }
         })
         .child(canvas::view(s, p))
-        .child(panel::view(s, p))
+        .child(match &p.frame {
+            Some(frame) => frames::panel(s, p, frame),
+            None => panel::view(s, p),
+        })
         .child(
             el().key("window-drag")
                 .hit()

@@ -27,7 +27,7 @@ pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
 pub use tasks::{TaskAction, TaskMembership, TaskPreview};
-pub use timeline::{Historical, HistoryReader, HistoryStep};
+pub use timeline::{FrameEdit, Historical, HistoryReader, HistoryStep};
 pub use work::within_frame;
 
 use lists::{List, members};

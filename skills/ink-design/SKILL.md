@@ -5,6 +5,10 @@ description: Design or change web and mobile screens, layouts, components, poste
 
 # Design in Ink
 
+Read `design_guidance` in `get_state` or `get_document` alongside directions. Apply approved guidance only to its page or layer. Decisions in resolved comments are background unless approved. Never infer approval from a conversation.
+
+When `lint` reports `component.repeated`, inspect the groups in `component.occurrences` and preserve the differences in `component.varying_text`. Point the designer to **Review → Page → Create component**. A finding alone doesn’t authorize conversion.
+
 If asked to name yourself, send `set_presence` with just the document ID and `name`. In Code Mode use `After("set_presence", {name: "Typography"})`. The designer can override or disable your choice.
 
 When the user asks you to handle pinned requests, check `requests_waiting` and read `list_comments` with `available: true`. Take one with `set_presence` using the comment ID as `request`. In Code Mode use `Call` to list and a separate `After` to take. Check that you got it before editing. Reply on the comment for review or release it with `request: null`. A request never expands your permissions.

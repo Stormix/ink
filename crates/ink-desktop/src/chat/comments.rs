@@ -72,17 +72,25 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
         return;
     }
     let open = s.full().comments.iter().filter(|c| {
-        !c.resolved
-            && match id {
-                Some(id) => id == c.id && (requests::local(c) || c.is_direction()),
-                None => requests::local(c),
-            }
+        (c.decision.is_some() && id == Some(&c.id))
+            || !c.resolved
+                && match id {
+                    Some(id) => id == c.id && (requests::local(c) || c.is_direction()),
+                    None => requests::local(c),
+                }
     });
     let count = open.clone().count();
     if count == 0 {
         return;
     }
-    let mut block = if id.is_some() && open.clone().all(Comment::is_direction) {
+    let mut block = if let Some(d) = open.clone().next().and_then(|c| c.decision.as_ref()) {
+        t(if d.guidance {
+            "Agent guidance"
+        } else {
+            "Past decision for context only"
+        })
+        .to_owned()
+    } else if id.is_some() && open.clone().all(Comment::is_direction) {
         t("The direction of this design").to_owned()
     } else if id.is_some() {
         t("1 canvas comment").to_owned()
@@ -94,6 +102,9 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
     };
     for c in open {
         writeln!(block, "\n{}\n{}", location(s, c, true), c.text).unwrap();
+        if let Some(d) = &c.decision {
+            writeln!(block, "{}", d.rationale).unwrap();
+        }
     }
     requests::dismiss_pin(s);
     if let Some(thread) = s.chat.threads.first_mut() {

@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::{record::Moved, stamps::OrderChange};
+mod frame;
+pub use frame::FrameEdit;
 
 pub enum HistoryStep<'a> {
     Edit,
@@ -39,6 +41,14 @@ impl HistoryReader {
     /// Oldest first, from the selected event through the captured head, inclusive.
     /// Keep a single working document even for long sequences of task replays.
     pub fn rebuild(self, events: &[(u64, HistoryStep<'_>)]) -> Option<Historical> {
+        self.visit(events, |_| {})
+    }
+
+    fn visit(
+        self,
+        events: &[(u64, HistoryStep<'_>)],
+        mut before: impl FnMut(&Document),
+    ) -> Option<Historical> {
         let target = events.first()?.0;
         if target == 0
             || target >= self.head.revision
@@ -119,6 +129,7 @@ impl HistoryReader {
                     _ => {}
                 }
                 doc.revision -= 1;
+                before(&doc);
             }
         }
         doc.version = doc.file_version();
@@ -170,6 +181,23 @@ impl Engine {
             return Err(self.failure("The design changed. Review the current version first."));
         }
         let next = &past.document;
+        self.record_version(
+            next,
+            author,
+            request_id,
+            &next.pages[0].id,
+            format!("Restore revision {}", next.revision),
+        )
+    }
+
+    fn record_version(
+        &mut self,
+        next: &Document,
+        author: &str,
+        request_id: &str,
+        page: &str,
+        label: String,
+    ) -> Result<Change, Failure> {
         let revision = self.doc.revision + 1;
         let mut record =
             Record::between(&self.doc, next, &Moved::default(), &self.stamps, revision);
@@ -179,14 +207,14 @@ impl Engine {
         if revision == u64::MAX || !record.reversible(&self.doc, next, &self.stamps) {
             return Err(self.failure("Ink can’t restore this version in one undoable edit."));
         }
-        let key = fingerprint(&("restore", self.doc.revision, next.revision));
+        let key = fingerprint(&("restore", self.doc.revision, &label));
         self.once(author, request_id, None, key, |engine, _| {
-            record.page.clone_from(&next.pages[0].id);
+            record.page = page.to_owned();
             record.author = author.into();
-            record.label = format!("Restore revision {}", next.revision);
+            record.label = label;
             let label = record.label.clone();
             let change = engine.advance(
-                (**next).clone(),
+                next.clone(),
                 &mut record,
                 Direction::Redo,
                 author,

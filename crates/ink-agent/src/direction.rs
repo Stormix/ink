@@ -150,6 +150,32 @@ fn new_design<'a>(document: &Document, command: &'a Command) -> Option<&'a str> 
     }
 }
 
+pub fn guidance(document: &Document) -> Vec<Value> {
+    let mut notes: Vec<_> = document
+        .comments
+        .iter()
+        .filter_map(|c| {
+            let d = c.decision.as_ref()?;
+            (d.guidance
+                && c.node_id
+                    .as_ref()
+                    .is_none_or(|id| document.nodes.contains_key(id)))
+            .then_some((c, d))
+        })
+        .collect();
+    notes.sort_by_key(|(c, _)| std::cmp::Reverse(c.updated_at));
+    notes
+        .into_iter()
+        .take(MOST_LISTED)
+        .map(|(c, d)| {
+            json!({
+                "id": c.id, "node_id": c.node_id, "page_id": c.page(document),
+                "decision": c.text, "rationale": d.rationale
+            })
+        })
+        .collect()
+}
+
 /// The recorded directions as an agent reads them, newest first.
 pub fn list(document: &Document) -> Vec<Value> {
     let mut found: Vec<_> = document.directions().collect();

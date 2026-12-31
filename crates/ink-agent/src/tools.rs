@@ -46,6 +46,7 @@ If you_can in get_document is review, the user lets you read, capture and commen
 edit. An edit then fails with not_allowed. Say what you would change in a comment instead of \
 trying other tools.
 
+Use design_guidance for its stated page or frame. Other decisions are historical context only. \
 When requests_waiting is positive, list_comments with available=true lists pinned requests. \
 Take one with set_presence request=comment_id before working on it. Reply with comment or release \
 with set_presence request=null. Claiming an assigned variation activates its temporary grant. Use the request_id_prefix returned \

@@ -14,6 +14,16 @@ pub fn check(document: &Document, session: &str, commands: &[Command]) -> Result
     for command in commands {
         ink_model::check_command(document, command).map_err(Fault::invalid)?;
         if let Command::DeletePage { id } = command {
+            if document
+                .comments
+                .iter()
+                .any(|c| c.decision.is_some() && (c.page_id == *id || c.page(document) == id))
+            {
+                return Err(Fault::new(
+                    "not_yours",
+                    "Only the designer can remove a page with saved decisions.",
+                ));
+            }
             let open = |comment: &&Comment| {
                 !comment.resolved && comment.session != session && comment.page(document) == id
             };

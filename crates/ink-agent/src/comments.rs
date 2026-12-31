@@ -183,6 +183,9 @@ fn describe(
         "references": comment.references,
         "replies": replies,
     });
+    if let Some(decision) = &comment.decision {
+        result["decision"] = json!(decision);
+    }
     if let Some(v) = &comment.variation {
         result["variation"] = json!(v);
     }
@@ -258,10 +261,17 @@ fn perform(
     let now = now();
     let document = &snapshot.document;
     let at = |comments: &[Comment], id: &str| {
-        comments
+        let index = comments
             .iter()
             .position(|comment| comment.id == id)
-            .ok_or_else(|| missing(snapshot, id))
+            .ok_or_else(|| missing(snapshot, id))?;
+        if comments[index].decision.is_some() {
+            return Err(Fault::new(
+                "not_yours",
+                "Only the designer can change design memory.",
+            ));
+        }
+        Ok(index)
     };
     let own = |session: &str| {
         if session == who.session {

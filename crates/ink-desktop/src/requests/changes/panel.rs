@@ -589,6 +589,7 @@ fn findings(review: &Review, ready: &super::Ready) -> El {
                 "layout.overflow" => "Layout overflow",
                 "layout.text_overflow" => "Text overflow",
                 "reference.invalid" => "Missing references",
+                "component.repeated" => "Component suggestions",
                 "prototype.no_exit" => "Overlays without exits",
                 "prototype.test_failed" => "Failed prototype tests",
                 "prototype.unreachable" => "Unreachable screens",
@@ -624,6 +625,14 @@ fn findings(review: &Review, ready: &super::Ready) -> El {
                         .wrap_anywhere()
                         .help(format!("{}, {}", finding.id, finding.property)),
                 );
+                if finding.component.is_some() {
+                    list = list.child(
+                        caption(t(
+                            "After accepting, run Design checks on the page to create a component.",
+                        ))
+                        .wrap_anywhere(),
+                    );
+                }
             }
         }
     }

@@ -257,6 +257,12 @@ impl Library {
     }
 
     pub fn restore_checkpoint(&self, id: &str) -> Result<Owner> {
+        let (entry, mut document) = self.read_checkpoint(id)?;
+        document.name = entry.name;
+        self.independent_draft(document)
+    }
+
+    pub(crate) fn read_checkpoint(&self, id: &str) -> Result<(NamedCheckpoint, Document)> {
         let entry = self
             .checkpoint_index()?
             .entries
@@ -270,13 +276,12 @@ impl Library {
             Trouble::Damaged
         );
         drop(bytes);
-        let mut document = crate::read_saved(&path).map_err(anyhow::Error::msg)?;
+        let document = crate::read_saved(&path).map_err(anyhow::Error::msg)?;
         ensure!(
             document.id == entry.document && document.revision == entry.revision,
             Trouble::Damaged
         );
-        document.name = entry.name;
-        self.independent_draft(document)
+        Ok((entry, document))
     }
 
     pub(crate) fn independent_draft(&self, mut document: Document) -> Result<Owner> {

@@ -17,7 +17,11 @@ use crate::{
 
 impl Preview {
     fn left(&self) -> f32 {
-        if self.view.size[0] >= 1100. { 264. } else { 0. }
+        if self.frame.is_none() && self.view.size[0] >= 1100. {
+            264.
+        } else {
+            0.
+        }
     }
 
     fn center(&self) -> [f32; 2] {
@@ -28,7 +32,10 @@ impl Preview {
     }
 
     pub(super) fn fit(&mut self) {
-        if let Some(bounds) = self.page.as_ref().and_then(|page| page.scene.extent()) {
+        if let Some(bounds) = self.page.as_ref().and_then(|page| match &self.frame {
+            Some(f) => page.scene.get(&f.id).map(|item| item.bounds),
+            None => page.scene.extent(),
+        }) {
             let (top, bottom) = if self.left() > 0. {
                 (132., 72.)
             } else {
@@ -216,9 +223,13 @@ fn banner(p: &Preview) -> El {
     let narrow = p.left() == 0.;
     let width = if narrow { 340. } else { 432. };
     let label = if narrow {
-        time::clock(p.event.time_ms)
+        time::clock(p.version.time())
     } else {
-        format!("{}   r{}", time::precise(p.event.time_ms), p.event.revision)
+        format!(
+            "{}   r{}",
+            time::precise(p.version.time()),
+            p.version.revision()
+        )
     };
     let banner = bar("preview-banner")
         .w(width)

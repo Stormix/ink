@@ -20,6 +20,14 @@ pub struct Variation {
     pub stopped: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Decision {
+    pub rationale: String,
+    pub source: Option<String>,
+    pub guidance: bool,
+}
+
 /// A note pinned to a page or a layer. Changes go through `SetDocument`, so they share the
 /// document's history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +49,8 @@ pub struct Comment {
     pub request_to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<Variation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Decision>,
     /// On a design direction, the other frames that keep to it. They may since be deleted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub followed_by: Vec<String>,
@@ -65,6 +75,7 @@ impl Default for Comment {
             text: String::new(),
             request_to: None,
             variation: None,
+            decision: None,
             followed_by: Vec::new(),
             resolved: false,
             created_at: 0,
@@ -93,6 +104,7 @@ impl Comment {
     /// Whether this gives its layer a design direction, resolved or not. People can write one too.
     pub fn is_direction(&self) -> bool {
         self.text.starts_with(Self::DIRECTION)
+            && self.decision.is_none()
             && self.node_id.is_some()
             && self.request_to.is_none()
             && self.variation.is_none()
@@ -142,6 +154,19 @@ impl Comment {
         }
         if !written(&self.author, &self.session, &self.text) {
             return fail("needs an author and 1 to 16384 bytes of text");
+        }
+        if let Some(d) = &self.decision
+            && (self.session != "human"
+                || !self.resolved
+                || self.request_to.is_some()
+                || self.variation.is_some()
+                || !self.references.is_empty()
+                || !self.replies.is_empty()
+                || d.source.as_deref().is_some_and(|id| !identifier(id))
+                || d.rationale.trim().is_empty()
+                || d.rationale.len() > MAX_TEXT)
+        {
+            return fail("needs a designer’s decision and reason (up to 16384 bytes each)");
         }
         if let Some(to) = &self.request_to
             && (self.node_id.is_none() || (!to.is_empty() && !identifier(to)))

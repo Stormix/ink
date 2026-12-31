@@ -59,7 +59,7 @@ pub(super) fn view(s: &Ink, p: &Preview) -> El {
                 .binary_search_by_key(&mark.revision, |e| e.revision)
                 .ok()
                 .map(|j| &s.history[j]);
-            let selected = Arc::ptr_eq(mark, &p.event);
+            let selected = Arc::ptr_eq(mark, p.event());
             let line = event_row(mark, entry, selected).role("listitem");
             if selected || p.busy() {
                 return line;
@@ -80,7 +80,7 @@ pub(super) fn view(s: &Ink, p: &Preview) -> El {
     );
     dock = dock.child(
         k.scroll_bar(
-            list.child(day_heading(&time::day(p.event.time_ms)))
+            list.child(day_heading(&time::day(p.version.time())))
                 .child(rows),
         ),
     );
@@ -98,7 +98,7 @@ fn options(p: &Preview, height: f32, compact: bool) -> El {
     let (title, detail): (String, String) = match p.step {
         Step::Reading => (t("Opening preview…").to_owned(), t("Your design stays open.").into()),
         Step::Draft => (t("Opening a draft…").into(), t("The original design stays open in its own tab.").into()),
-        Step::Restore => (tf("Bringing back r{0}…", &[&p.event.revision.to_string()]), t("Keep this design open until Ink finishes.").into()),
+        Step::Restore => (tf("Bringing back r{0}…", &[&p.version.revision().to_string()]), t("Keep this design open until Ink finishes.").into()),
         Step::FailedDraft => (t("Couldn’t open a draft").into(), t("Check that you have space and permission to save a draft, then try again.").into()),
         _ if p.stale() => {
             let reason = p.events.last().filter(|e| Some((e.revision, e.lineage)) == p.observed)
@@ -107,7 +107,7 @@ fn options(p: &Preview, height: f32, compact: bool) -> El {
                 });
             (t(if p.step == Step::FailedRestore { "Restore stopped" } else { "The live design changed" }).into(), reason)
         }
-        Step::FailedRestore => (tf("Couldn’t bring back r{0}", &[&p.event.revision.to_string()]), t("Ink couldn’t restore this version in one undoable step. You can still open a draft.").into()),
+        Step::FailedRestore => (tf("Couldn’t bring back r{0}", &[&p.version.revision().to_string()]), t("Ink couldn’t restore this version in one undoable step. You can still open a draft.").into()),
         _ if p.failed_image => (t("Couldn’t draw the preview").into(), t("Open a new draft to inspect this version.").into()),
         _ => (p.label(), tf("A new draft leaves {0} as it is. Bringing this version back changes the live design in one undoable step.", &[&p.frozen.as_ref().unwrap().snapshot().document.name])),
     };
@@ -201,7 +201,7 @@ pub(super) fn confirmation(p: &Preview, layers: &mut Vec<El>) {
         .as_ref()
         .unwrap()
         .head()
-        .saturating_sub(p.event.revision);
+        .saturating_sub(p.version.revision());
     let footer = row()
         .gap(8.)
         .child(

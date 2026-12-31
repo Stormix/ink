@@ -207,6 +207,20 @@ pub(super) fn panel(s: &Ink) -> El {
         .pl(space::ROW)
         .pr(12.)
         .child(checkpoints::toggle(checkpoints))
+        .children(preview::frames::selected(s).map(|id| {
+            Button::new(t("Frame history"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(preview::frames::open)
+                .build(k)
+                .key("frame-history")
+                .help(tf(
+                    "See earlier versions of {0}",
+                    &[&s.full().nodes[id].name],
+                ))
+                .press_on_return()
+                .h(space::REGULAR)
+                .shrink()
+        }))
         .child(el().grow(1.))
         .child(
             mini(

@@ -420,6 +420,10 @@ A document has one or more pages, and all of them share one revision. When there
 
 ### Check a design
 
+When three or more sibling frames or groups share a layout and styling, **Design checks** can suggest a component. Select the finding to see the matches together. **Create component** turns the first group into the master and the rest into instances, keeping their text as overrides. Undo reverses the whole conversion. For a Chat draft, accept the design first, then check the page to decide on reuse.
+
+The `component.repeated` finding includes `component.occurrences` in layer order and `component.varying_text` with the master’s text layer IDs. Inspect the matching layers before proposing reuse. A suggestion gives no permission to edit.
+
 Open **Review** in the inspector and choose **Selection** or **Page**. Select a finding to show the affected layers on the canvas. **Preview fixes** shows how each variable would change the selected properties across themes. When several variables match, choose one. Ink leaves near matches and locked layers alone. Apply the checked bindings together and undo them in one step.
 
 For spacing, Ink uses length variables named for space, spacing, padding or gaps, and variables bound to those properties. Set a positive length variable named `size/target/min` to check the smaller side of interactive targets. Contrast uses the rendered design at the start of playback. Use [motion checks](motion.md#check-contrast-flashing-and-reduced-motion) to sample other moments.
@@ -584,6 +588,10 @@ An agent can reserve a frame while it works there. The user sees **Reserved by**
 Reservations are advice. They are never saved, add no revision and never stop an edit. The user can always edit, without a warning. When an agent changes something in a frame that another agent reserved, the edit still commits under the usual permission and conflict checks, and the result has `reservation_warnings` with the frame, `reserved_by` and the changed `layers`. A layer placed over a reserved frame but not in it gives no warning.
 
 ### Comments and notes
+
+In **Review → Design memory**, select a layer or clear the selection for a page decision. Choose **Record decision**, write what you chose and why, then save. **From feedback or directions** links a decision to a resolved comment, a variation or a design direction. The record stays in the design even if the feedback changes. **Add to chat** copies the decision and reason into an editable draft. Ink never reads a private conversation to create a decision.
+
+Anyone with document access can read decisions through `list_comments` with `resolved: true`. Look for `decision.rationale` and the optional source comment ID in `decision.source`. Only the designer can change these records. **Use as agent guidance** includes the decision in `get_document.design_guidance` alongside the existing directions. The summary shows up to 12 recent approvals for pages and existing layers. Editing a decision withdraws approval. Treat historical decisions as context only.
 
 The [Comment tool](desktop.md#canvas-comments) saves a note on a layer or page. Clients with document access can read these notes through `list_comments`. Ink adds a note to a chat draft only when you ask it to. You can review or edit the draft before sending it.
 

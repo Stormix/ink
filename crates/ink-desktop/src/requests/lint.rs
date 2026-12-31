@@ -63,6 +63,7 @@ struct Results {
 }
 
 struct Group {
+    component: Option<lint::components::Suggestion>,
     worst_ms: Option<f64>,
     title: String,
     detail: String,
@@ -101,6 +102,7 @@ fn results(doc: &Document, report: Report, moments: &BTreeMap<String, f64>) -> R
             causes.insert(key, groups.len());
         }
         groups.push(Group {
+            component: f.component.clone(),
             worst_ms: if f.rule == "contrast.low" {
                 moments.get(&f.id).copied()
             } else {
@@ -110,12 +112,17 @@ fn results(doc: &Document, report: Report, moments: &BTreeMap<String, f64>) -> R
                 .fix
                 .as_ref()
                 .map_or_else(|| title.to_owned(), |fix| tf("Use {0}", &[&fix.token])),
-            detail: if token {
+            detail: if let Some(c) = &f.component {
+                c.detail(doc)
+            } else if token {
                 String::new()
             } else {
                 f.message.clone()
             },
-            ids: vec![f.id.clone()],
+            ids: f
+                .component
+                .as_ref()
+                .map_or_else(|| vec![f.id.clone()], |c| c.occurrences.clone()),
         });
     }
     for group in &mut groups {
@@ -228,6 +235,7 @@ fn recheck(
                     data.groups.insert(
                         0,
                         Group {
+                            component: None,
                             title: t("Check the backing").into(),
                             detail: reason,
                             ids: vec![verification.target().to_owned()],
@@ -276,6 +284,37 @@ fn locate(s: &mut Ink, index: usize) {
         let selection = s.selection.clone();
         if let Some(r) = edit(s) {
             r.selection = selection;
+        }
+    }
+}
+
+fn convert(s: &mut Ink, index: usize) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let Some(r) = run(s).filter(|r| r.current(s)) else {
+        return;
+    };
+    let Some(c) = r
+        .results
+        .as_ref()
+        .and_then(|d| d.groups.get(index))
+        .and_then(|g| g.component.as_ref())
+    else {
+        return;
+    };
+    let (page, roots, ids) = (r.page_check, r.roots.clone(), c.occurrences.clone());
+    match lint::components::convert(s.full(), c) {
+        Err(reason) => s.fail(t("Couldn’t create component"), &reason),
+        Ok(commands) => {
+            if s.commit_exact(
+                s.full().revision,
+                "Create component and instances",
+                commands,
+            ) {
+                s.select(ids);
+                check(s, page, roots);
+            }
         }
     }
 }
@@ -426,7 +465,11 @@ pub(super) fn panel(s: &Ink) -> El {
             .w_full()
             .key(format!("lint/group/{index}"))
             .gap(space::TIGHT)
-            .child(label(&group.title))
+            .child(label(if group.component.is_some() {
+                tf("{0} matching groups", &[&group.ids.len().to_string()])
+            } else {
+                group.title.clone()
+            }))
             .child(detail(&group.detail));
         list = list.child(
             k.interactive(
@@ -440,6 +483,22 @@ pub(super) fn panel(s: &Ink) -> El {
         );
         if group.worst_ms.is_some() {
             list = list.child(backing::button(index));
+        }
+        if group.component.is_some() {
+            let first = &s.full().nodes[&group.ids[0]].name;
+            list = list.child(
+                Button::new(t("Create component"))
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Large)
+                    .on_press(move |s: &mut Ink| convert(s, index))
+                    .build(k)
+                    .key(format!("lint/component/{index}"))
+                    .w_full()
+                    .help(tf(
+                        "Make {0} the component and keep each instance’s text. You can undo this.",
+                        &[first],
+                    )),
+            );
         }
     }
     if !data.fixes.is_empty() {

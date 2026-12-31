@@ -4,6 +4,7 @@ pub(crate) mod changes;
 mod comments;
 pub mod directions;
 mod lint;
+mod memory;
 mod panel;
 pub mod variations;
 
