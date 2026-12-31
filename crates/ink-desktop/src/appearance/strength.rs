@@ -1,4 +1,4 @@
-use rune::{Color, El, GridTrack, Spring, el, row, text};
+use rune::{Color, El, GridTrack, Spring, col, el, row, text};
 use rune_kit::headless::Slider;
 use serde_json::json;
 
@@ -21,6 +21,37 @@ pub(super) enum Target {
 pub fn strength(s: &Ink, layer: &mut Vec<El>) -> El {
     let subject = Subject::Property("opacity");
     let bound = tokens::is_bound(s, subject);
+    if theme::ink().wet.is_some() && !crate::settings::prefs().compact {
+        let k = kit();
+        let mut bind = None;
+        let control = tokens::control(s, layer, subject, "", |_, link| {
+            bind = Some(link);
+            let value = s.fields["opacity"].text.parse().ok();
+            let input = widgets::field(s, "opacity", "", "Strength in percent");
+            scale(s, Target::Layer, value, input, None)
+        });
+        return col()
+            .key("strength")
+            .hover_group()
+            .px(space::EDGE)
+            .pt(10.)
+            .pb(10.)
+            .gap(5.)
+            .child(
+                row()
+                    .w_full()
+                    .h(space::SMALL)
+                    .items_center()
+                    .child(
+                        text(t("Look"))
+                            .font(theme::ink().panel_title)
+                            .color(k.c.text_base),
+                    )
+                    .child(el().grow(1.))
+                    .children(bind.map(|link| link.group_opacity(0., 1.))),
+            )
+            .child(control);
+    }
     let control = tokens::control(s, layer, subject, "", |_, link| {
         let value = s.fields["opacity"].text.parse().ok();
         let input = widgets::field(s, "opacity", "", "Strength in percent");
@@ -73,6 +104,21 @@ fn scale(s: &Ink, target: Target, value: Option<f32>, input: El, link: Option<El
             s.cancel_preview();
         });
     let wet = s.ext.appearance.adjusting == Some(target) && s.grab.is_some();
+    if theme::ink().wet.is_some() && target == Target::Layer && link.is_none() {
+        return row()
+            .key(format!("{key}/row"))
+            .w_full()
+            .items_center()
+            .gap(space::FIELD)
+            .child(widgets::slider(slider).grow(1.).min_w(0.))
+            .child(
+                input
+                    .fill(Color::TRANSPARENT)
+                    .w(if value.is_some() { 34. } else { 54. })
+                    .h(space::SMALL)
+                    .children(value.map(|_| text("%").font(k.ty.mono).color(k.c.text_base))),
+            );
+    }
     let input = input
         .fill(Color::TRANSPARENT)
         .h(space::REGULAR)

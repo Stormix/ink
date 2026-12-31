@@ -3,6 +3,7 @@
 #[cfg(not(ink_hot_view))]
 pub mod activity;
 pub mod conflict;
+mod feedback;
 mod marks;
 mod measurements;
 mod reservations;
@@ -62,6 +63,29 @@ fn accent(s: &Ink, id: &str) -> Color {
     }
 }
 
+fn canvas_label(s: &Ink) -> String {
+    let shown = s.shown();
+    let count = shown
+        .document
+        .roots
+        .iter()
+        .filter(|id| shown.node(id).is_some_and(crate::edit::is_open_frame))
+        .count();
+    let sheets = settings::tn(count, "{0} sheet", "{0} sheets");
+    let selection = match s.selection.as_slice() {
+        [] => settings::t("Nothing selected").to_owned(),
+        [id] => shown.node(id).map_or_else(
+            || settings::t("1 layer selected").to_owned(),
+            |node| settings::tf("{0} selected", &[&node.name]),
+        ),
+        ids => settings::tn(ids.len(), "{0} layer selected", "{0} layers selected"),
+    };
+    settings::tf(
+        "Canvas, {0}, {1}, {2}",
+        &[&shown.document.name, &sheets, &selection],
+    )
+}
+
 pub fn build(s: &Ink) -> El {
     let ink = ink();
     let cursor = match &s.gesture {
@@ -77,7 +101,7 @@ pub fn build(s: &Ink) -> El {
         .instant_changes()
         .cursor(cursor)
         .role("application")
-        .label(crate::settings::t("Canvas"))
+        .label(canvas_label(s))
         .pointer_buttons([PointerButton::Middle])
         .on_layout(|s: &mut Ink, [_, _, w, h]| s.resized([w, h]))
         .on_drag(canvas::drag)
@@ -124,6 +148,7 @@ pub fn build(s: &Ink) -> El {
                 .live_shape(&s.ext.activity.marks),
         )
         .children(titles(s))
+        .children(feedback::draw(s))
         .child(
             el().key("overlay")
                 .absolute(0., 0.)
@@ -169,7 +194,7 @@ fn grid(s: &Ink) -> El {
     let ink = ink();
     let [w, h] = s.view.size;
     let zoom = s.view.camera.zoom;
-    if zoom >= PIXEL_GRID_ZOOM && settings::prefs().pixel_grid {
+    if ink.wet.is_some() || (zoom >= PIXEL_GRID_ZOOM && settings::prefs().pixel_grid) {
         return el().key("grid");
     }
     let pitch = canvas::measure::interval(zoom) * zoom;
@@ -393,14 +418,15 @@ fn masks(s: &Ink, mut shape: Shape) -> Shape {
     shape
 }
 
-fn brackets(mut shape: Shape, arms: [[[f32; 2]; 3]; 4], color: Color) -> Shape {
+fn brackets(mut shape: Shape, arms: [[[f32; 2]; 3]; 4], width: f32, color: Color) -> Shape {
     let style = StrokeStyle::new()
         .with_cap(LineCap::Butt)
         .with_join(LineJoin::Miter);
     for points in arms {
-        shape = shape
-            .stroke_styled(points, false, 4., style.clone(), opposite(color))
-            .stroke_styled(points, false, 2., style.clone(), color);
+        if ink().wet.is_none() {
+            shape = shape.stroke_styled(points, false, width + 2., style.clone(), opposite(color));
+        }
+        shape = shape.stroke_styled(points, false, width, style.clone(), color);
     }
     shape
 }
@@ -410,26 +436,89 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
     let mut shape = masks(s, operands(s, Shape::new()));
 
     let moving = !matches!(s.gesture, Gesture::Idle | Gesture::Press { .. });
-    if let Some(id) = s
-        .hover
-        .id
-        .as_ref()
-        .filter(|id| !moving && !s.selection.contains(id))
-        && let Some(points) = layer_corners(s, id)
+    if let Some(id) = s.hover.id.as_ref().filter(|id| {
+        !moving
+            && !s.selection.contains(id)
+            && (ink.wet.is_none()
+                || (s.editing.is_none() && s.writing.is_none() && s.tool == Tool::Select))
+    }) && let Some(points) = layer_corners(s, id)
     {
-        shape = outline(shape, points, HAIR, ink.context.hint);
+        shape = match ink.wet {
+            Some(wet) => shape.stroke_styled(points, true, 1.5, StrokeStyle::new(), wet.line),
+            None => outline(shape, points, HAIR, ink.context.hint),
+        };
     }
 
     if s.editing.is_none() {
-        for id in &s.selection {
-            if let Some(points) = layer_corners(s, id) {
-                shape = outline(shape, points, HAIR, ink.context.hint);
+        let sweep = matches!(s.gesture, Gesture::Marquee { .. });
+        let handles = if ink.wet.is_some() && !appearance::active(s) {
+            canvas::bounds_handles(s)
+        } else {
+            canvas::handles(s)
+        };
+        if let Some(wet) = ink.wet
+            && !moving
+            && let Some(parent) = s.single().and_then(|id| s.shown().parent(id))
+            && s.shown()
+                .node(parent)
+                .is_some_and(|node| node.kind == ink_model::Kind::Group)
+            && let Some(points) = layer_corners(s, parent)
+        {
+            let mut expanded = points;
+            for i in 0..4 {
+                for adjacent in [(i + 1) % 4, (i + 3) % 4] {
+                    let [dx, dy] = [
+                        points[i][0] - points[adjacent][0],
+                        points[i][1] - points[adjacent][1],
+                    ];
+                    let length = dx.hypot(dy);
+                    if length > 0. {
+                        expanded[i][0] += 6. * dx / length;
+                        expanded[i][1] += 6. * dy / length;
+                    }
+                }
+            }
+            shape = shape.stroke_styled(
+                expanded,
+                true,
+                1.5,
+                StrokeStyle::new().with_dash_array([5., 4.]),
+                wet.edge,
+            );
+        }
+        if ink.wet.is_none() || sweep || s.selection.len() > 1 || handles.is_none() {
+            for id in &s.selection {
+                if let Some(points) = layer_corners(s, id) {
+                    let (width, color) = match ink.wet {
+                        Some(_) if sweep => (1.5, Color::WHITE),
+                        Some(wet) => (HAIR, wet.line),
+                        None => (HAIR, ink.context.hint),
+                    };
+                    shape = if ink.wet.is_some() {
+                        shape.stroke_styled(points, true, width, StrokeStyle::new(), color)
+                    } else {
+                        outline(shape, points, width, color)
+                    };
+                }
             }
         }
-        if !matches!(s.gesture, Gesture::Move { .. } | Gesture::Marquee { .. }) {
-            if let Some(handles) = canvas::handles(s) {
-                shape = brackets(shape, handles.brackets(), ink.selection);
-            }
+        let moving_layer = matches!(s.gesture, Gesture::Move { .. });
+        if !sweep
+            && (!moving_layer || ink.wet.is_some())
+            && let Some(handles) = handles
+        {
+            shape = brackets(
+                shape,
+                handles.brackets(),
+                2.,
+                if ink.wet.is_some() {
+                    Color::WHITE
+                } else {
+                    ink.selection
+                },
+            );
+        }
+        if !moving_layer && !sweep {
             shape = crate::inspector::spacing::bands(s, shape);
             for (handle, [x, y], parent) in crate::inspector::tidy::handles(s) {
                 let half = if handle.axis == 0 {
@@ -449,7 +538,7 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
         }
     }
 
-    for (a, b) in &s.guides {
+    for (a, b) in s.guides.iter().filter(|_| ink.wet.is_none()) {
         let [from, to] = [*a, *b].map(|p| s.view.to_screen(p));
         let vertical = a.x == b.x;
         let [dx, dy] = if vertical { [0., 4.] } else { [4., 0.] };
@@ -465,6 +554,8 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
     }
 
     match &s.gesture {
+        Gesture::Marquee { .. } | Gesture::Draw { .. }
+            if ink.wet.is_some() && s.canvas_ink.wash.is_some() => {}
         Gesture::Marquee { from, to, .. } | Gesture::Zoom { from, to } => {
             let area = crate::geometry::from_corners(*from, *to);
             shape = shape.rect(s.view.rect(area), ink.selection_fill);
@@ -478,7 +569,24 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
         Gesture::Draw { area, .. } => {
             let area = *area;
             let points = corners(area).map(|p| s.view.to_screen(p));
-            if s.tool == Tool::Ellipse {
+            if s.tool == Tool::Polygon {
+                let [x, y, w, h] = s.view.rect(area);
+                let hull: Vec<_> = crate::shapes::polygon_outline(s, w, h)
+                    .into_iter()
+                    .map(|p| [x + p.x, y + p.y])
+                    .collect();
+                if canvas::drawing_line(s) {
+                    shape = stroke(shape, hull, 1.5, ink.selection);
+                } else {
+                    shape = shape.fill(hull.clone(), ink.selection_fill).stroke_styled(
+                        hull,
+                        true,
+                        1.5,
+                        StrokeStyle::new(),
+                        ink.selection,
+                    );
+                }
+            } else if s.tool == Tool::Ellipse {
                 let [x, y, w, h] = s.view.rect(area);
                 let ring = (0..=64)
                     .map(|i| {
@@ -512,25 +620,38 @@ fn titles(s: &Ink) -> Vec<El> {
             let node = shown
                 .node(id)
                 .filter(|n| crate::edit::is_open_frame(n) && n.visible)?;
-            let [x, y, w, _] = s.view.rect(shown.item(id)?.bounds);
+            let bounds = shown.item(id)?.bounds;
+            let [x, y, w, _] = s.view.rect(bounds);
             let [width, height] = s.view.size;
+            if requests::changes::covers_name(s, bounds) {
+                return None;
+            }
             if w < NAMED || x > width || x + w < 0. || y < 0. || y > height + LABEL_HEIGHT {
                 return None;
             }
-            let color = if s.selection.contains(id) {
+            let wet = ink().wet.is_some();
+            let selected = s.selection.contains(id);
+            let color = if wet && selected {
+                kit().c.text_base
+            } else if selected {
                 accent(s, id)
             } else {
                 ink().frame_label
             };
             let edge = opposite(color);
-            let mut name = text(node.name.as_str())
-                .font(kit().ty.ui)
-                .color(color)
-                .text_shadow(-1., 0., 0., edge)
-                .text_shadow(1., 0., 0., edge)
-                .text_shadow(0., -1., 0., edge)
-                .text_shadow(0., 1., 0., edge)
-                .truncate();
+            let face = if wet && selected {
+                ink().layer_active
+            } else {
+                kit().ty.ui
+            };
+            let mut name = text(node.name.as_str()).font(face).color(color).truncate();
+            if !wet {
+                name = name
+                    .text_shadow(-1., 0., 0., edge)
+                    .text_shadow(1., 0., 0., edge)
+                    .text_shadow(0., -1., 0., edge)
+                    .text_shadow(0., 1., 0., edge);
+            }
             let pin = pins.get(id).copied();
             let room = w - pin.unwrap_or_default();
             let author = s.ext.activity.authors.get(id);
@@ -538,7 +659,7 @@ fn titles(s: &Ink) -> Vec<El> {
                 name = name.help(settings::tf("Created by {0}", &[who]));
             }
             if let Some((session, who, slot)) = author.filter(|_| room >= 100.) {
-                let pair = ink().presence[*slot];
+                let pair = ink().participant(who, *slot);
                 let active = room >= 150. && s.ext.activity.working_on(s, session, id);
                 name = row()
                     .items_center()
@@ -578,9 +699,9 @@ fn titles(s: &Ink) -> Vec<El> {
             Some(
                 row()
                     .key(format!("title/{id}"))
-                    .absolute(x, y - LABEL_HEIGHT)
+                    .absolute(x, y - if wet { 22. } else { LABEL_HEIGHT })
                     .w(room)
-                    .h(LABEL_HEIGHT - 4.)
+                    .h(if wet { 16. } else { LABEL_HEIGHT - 4. })
                     .items_center()
                     .child(name),
             )
@@ -660,8 +781,10 @@ fn labels(s: &Ink) -> Vec<El> {
     let measured = s.writing.is_none()
         && s.editing.is_none()
         && !crate::appearance::turns_model(s)
-        && !matches!(s.gesture, Gesture::Marquee { .. });
+        && !matches!(s.gesture, Gesture::Marquee { .. })
+        && !(ink.wet.is_some() && matches!(s.gesture, Gesture::Rotate { .. }));
     let area = match &s.gesture {
+        Gesture::Draw { .. } if canvas::drawing_line(s) => None,
         Gesture::Draw { area, .. } => Some(*area),
         _ => s.bounds(&s.selection).filter(|_| measured),
     };
@@ -672,36 +795,55 @@ fn labels(s: &Ink) -> Vec<El> {
             }
             _ => area,
         };
-        let label = format!("{} × {}", number(size.width), number(size.height));
+        let dimension = |v: f32| number(if ink.wet.is_some() { v.round() } else { v });
+        let label = format!("{} × {}", dimension(size.width), dimension(size.height));
         let [x, y, w, h] = s.view.rect(area);
-        let (fill, text_color) = if s.single().is_some_and(|id| reusable(s, id)) {
+        let (fill, text_color) = if ink.wet.is_some() {
+            (Color::WHITE, Color::BLACK)
+        } else if s.single().is_some_and(|id| reusable(s, id)) {
             (ink.component, opposite(ink.component))
         } else {
             (ink.measure, ink.on_measure)
         };
+        if ink.wet.is_some() && s.single().is_some_and(|id| s.shown().is_locked(id)) {
+            out.push(
+                icons::icon(&icons::LOCK, 14.)
+                    .absolute(x + w / 2. - 7., y + h / 2. - 7.)
+                    .color(Color::WHITE)
+                    .drop_shadow(0., 1., 1., Color::BLACK)
+                    .inert(),
+            );
+        }
+        let draft = matches!(s.gesture, Gesture::Draw { .. }) && ink.wet.is_some();
+        let gap = match ink.wet {
+            Some(_) if draft => 13.,
+            Some(_) => 15.,
+            None => 12.,
+        };
+        let tag = row().h(18.).items_center().gap(4.).fill(fill);
+        let tag = if draft {
+            tag.w(74.).justify_center()
+        } else if ink.wet.is_some() {
+            tag.px(9.)
+        } else {
+            tag.px(6.).outline(1., 0., opposite(fill))
+        };
         out.push(
             row()
                 .key("measure")
-                .absolute(x + w / 2. - SIZE_TAG_WIDTH / 2., y + h + 12.)
+                .absolute(x + w / 2. - SIZE_TAG_WIDTH / 2., y + h + gap)
                 .w(SIZE_TAG_WIDTH)
                 .justify_center()
                 .child(
-                    row()
-                        .px(6.)
-                        .h(18.)
-                        .items_center()
-                        .gap(4.)
-                        .fill(fill)
-                        .outline(1., 0., opposite(fill))
-                        .children(s.single().filter(|id| reusable(s, id)).map(|id| {
-                            let glyph = if s.shown().node(id).is_some_and(|node| node.component) {
-                                &icons::COMPONENT
-                            } else {
-                                &icons::INSTANCE
-                            };
-                            icons::icon(glyph, 12.).color(text_color)
-                        }))
-                        .child(text(label).font(kit().ty.mono).color(text_color)),
+                    tag.children(s.single().filter(|id| !draft && reusable(s, id)).map(|id| {
+                        let glyph = if s.shown().node(id).is_some_and(|node| node.component) {
+                            &icons::COMPONENT
+                        } else {
+                            &icons::INSTANCE
+                        };
+                        icons::icon(glyph, 12.).color(text_color)
+                    }))
+                    .child(text(label).font(kit().ty.mono).color(text_color)),
                 ),
         );
     }

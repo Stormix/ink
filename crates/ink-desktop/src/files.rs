@@ -8,7 +8,8 @@ use std::{
 };
 
 use ink_model::{
-    Appearance, Asset, Document, Fill, ImageFit, MODEL_BYTES, MODEL_MIME, ModelView, Node, Paint, Point, Source,
+    Appearance, Asset, Document, Fill, ImageFit, MODEL_BYTES, MODEL_MIME, ModelView, Node, Paint,
+    Point, Source,
 };
 pub use ink_owner::links::{display, relative_link};
 use ink_owner::{ExternalChange, Library, Owner, Place, explain, token_sync::Conflicts};
@@ -378,6 +379,48 @@ pub fn upgrade(s: &mut Ink, revision: u64) {
             |_, _| {},
         );
     }
+}
+
+/// Saves an independent design without switching tabs or clearing the original's dirty state.
+pub fn save_copy(s: &mut Ink, tx: &mut Tx) {
+    if s.at_home || !s.finish_drafts() {
+        return;
+    }
+    let tab = s.tab_id;
+    let name = tf("{0} copy.ink", &[&safe(tabs::title(s, tab))]);
+    let options = dialog(
+        t("Save a copy"),
+        &[(t("Ink document"), &["ink"])],
+        Some(name),
+    );
+    tx.save_file(options, move |s: &mut Ink, answer, _| {
+        let path = match answer {
+            Ok(Some(path)) => with_ink(path),
+            Ok(None) => return,
+            Err(error) => return s.fail(t("The file dialog couldn’t open"), error.to_string()),
+        };
+        let Some(owner) = tabs::owner_in(s, tab).cloned() else {
+            return;
+        };
+        s.link.run(
+            move || {
+                let folder = path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("Missing folder"))?;
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(|| anyhow::anyhow!("Invalid file name"))?;
+                owner.save_copy(folder, name)
+            },
+            move |s, result, _| {
+                tabs::with(s, tab, |s| match result {
+                    Ok(copy) => s.say(t("Saved a copy"), display(&copy.path)),
+                    Err(error) => s.fail(t("The copy couldn’t be saved"), explain(&error)),
+                });
+            },
+        );
+    });
 }
 
 pub fn save_as(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Send + 'static) {
@@ -789,10 +832,7 @@ pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
     tx.open_files(
         dialog(
             t("Place image, video or 3D model"),
-            &[(
-                t("Images, videos and 3D models"),
-                &[MEDIA, MODELS].concat(),
-            )],
+            &[(t("Images, videos and 3D models"), &[MEDIA, MODELS].concat())],
             None,
         ),
         |s: &mut Ink, answer, _| {
@@ -806,11 +846,10 @@ pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
 
 /// Files dropped on the canvas: documents open in tabs, images, videos and models are placed.
 pub fn drop(s: &mut Ink, paths: &[PathBuf], at: Point) {
-    let (images, others): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths
-            .iter()
-            .cloned()
-            .partition(|path| is_media(path) || is_model(path));
+    let (images, others): (Vec<PathBuf>, Vec<PathBuf>) = paths
+        .iter()
+        .cloned()
+        .partition(|path| is_media(path) || is_model(path));
     if !images.is_empty() {
         place(s, images, at);
     }
@@ -872,13 +911,7 @@ pub fn place_capture(
 }
 
 /// Places a model under an asset ID that was chosen for it.
-pub fn place_model(
-    s: &mut Ink,
-    name: String,
-    id: String,
-    asset: Asset,
-    at: Point,
-) -> bool {
+pub fn place_model(s: &mut Ink, name: String, id: String, asset: Asset, at: Point) -> bool {
     let [width, height] = MODEL_SIZE;
     let node = Node {
         id: new_id("image"),

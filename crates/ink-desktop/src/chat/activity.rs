@@ -59,6 +59,12 @@ impl Row {
 }
 
 impl Activity {
+    pub fn last_tool(&self) -> Option<&str> {
+        let call = self.rows.iter().rev().find_map(Row::tool)?;
+        let name = call.name.rsplit(['.', ':', '/']).next()?;
+        Some(name.strip_prefix("mcp__ink__").unwrap_or(name))
+    }
+
     pub fn update(&mut self, offset: usize, mut event: Event) {
         if let Event::Usage(u) = event {
             self.usage = Some(u);

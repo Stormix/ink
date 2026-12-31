@@ -10,17 +10,34 @@ pub(super) fn typed(s: &mut Ink, _: &mut Tx) {
 }
 
 pub fn dry(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let updated = super::signal::poll(s, now, tx);
     let typing = &mut s.chat.typing;
     let was_wet = !matches!(typing, Typing::Idle);
     if let Some(until) = typing.poll(now) {
         tx.wake_at(until);
-        false
+        updated
     } else {
-        was_wet
+        updated || was_wet
     }
 }
 
 pub(super) fn view(s: &Ink, thread: &Thread, width: f32) -> El {
+    if let Some(wet) = theme::ink().wet {
+        let pair = thread
+            .actor(s)
+            .pair
+            .unwrap_or_else(|| wet.agent(&thread.provider.name));
+        let waits = !thread.sending() && super::signal::waiting(thread).is_some();
+        crate::wet::waits(waits);
+        if let Some(surface) = crate::wet::sea_in(
+            pair,
+            thread.sending() || waits,
+            thread.draft.focused || thread.dictation.is_some() || s.chat.dropping,
+            thread.draft.text.chars().count(),
+        ) {
+            return surface;
+        }
+    }
     let dark = theme::is_dark();
     let blue = Color::srgb(0x0a2bff);
     let sky = Color::srgb(0x4f97ff);

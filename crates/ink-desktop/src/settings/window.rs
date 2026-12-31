@@ -3,8 +3,9 @@
 pub(super) mod activity;
 pub(super) use activity::Activity;
 
+use crate::widgets::Button;
 use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, SegmentedControl};
+use rune_kit::{ButtonVariant, SegmentedControl};
 
 use super::{
     Panel, Section, about, close, open, preferences, prefs, providers, t, tf, themes, tn, voice,
@@ -17,6 +18,15 @@ use crate::{
 };
 
 pub(super) const SEARCH: &str = "settings/search";
+const WET_SECTIONS: [Section; 7] = [
+    Section::Canvas,
+    Section::Files,
+    Section::Agents,
+    Section::Voice,
+    Section::Shortcuts,
+    Section::Appearance,
+    Section::About,
+];
 const SECTIONS: [Section; 6] = [
     Section::Appearance,
     Section::Files,
@@ -29,13 +39,13 @@ const ABOUT: [Section; 3] = [Section::About, Section::Updates, Section::News];
 
 fn category(section: Section) -> Section {
     match section {
-        Section::Canvas => Section::Appearance,
+        Section::Canvas if ink().wet.is_none() => Section::Appearance,
         Section::Updates | Section::News => Section::About,
         other => other,
     }
 }
 
-fn narrow(s: &Ink) -> bool {
+pub(super) fn narrow(s: &Ink) -> bool {
     s.view.size[0] < 968.
 }
 
@@ -46,6 +56,8 @@ fn icons_only(s: &Ink) -> bool {
 fn dimensions(s: &Ink) -> (f32, f32) {
     if icons_only(s) {
         (56., 24.)
+    } else if ink().wet.is_some() && s.view.size[0] > 1264. {
+        (264., 52.)
     } else {
         (264., 36.)
     }
@@ -53,7 +65,12 @@ fn dimensions(s: &Ink) -> (f32, f32) {
 
 pub(super) fn content_width(s: &Ink) -> f32 {
     let (sidebar, inset) = dimensions(s);
-    (s.view.size[0] - sidebar - inset * 2.).max(0.)
+    let width = (s.view.size[0] - sidebar - inset * 2.).max(0.);
+    if ink().wet.is_some() {
+        width.min(1072.)
+    } else {
+        width
+    }
 }
 
 fn back(s: &mut Ink, tx: &mut Tx) {
@@ -64,7 +81,7 @@ fn back(s: &mut Ink, tx: &mut Tx) {
         tx.blur();
     } else if state.colors_open {
         state.colors_open = false;
-    } else if state.section == Section::Canvas {
+    } else if state.section == Section::Canvas && ink().wet.is_none() {
         open(s, Panel::Settings(Section::Appearance), tx);
     } else if state.section == Section::Shortcuts && !state.query.text.is_empty() {
         state.query = TextEdit::new("");
@@ -121,17 +138,29 @@ fn section_row(section: Section, on: bool, narrow: bool) -> El {
     let k = &*kit();
     let tokens = ink();
     let title = t(if section == Section::Appearance {
-        "Look and canvas"
+        if tokens.wet.is_some() {
+            "Look"
+        } else {
+            "Look and canvas"
+        }
     } else {
         section.title()
     });
+    let key = format!("settings/section/{}", section.id());
+    let wet = tokens.wet.is_some();
     let mut choice = row()
-        .key(format!("settings/section/{}", section.id()))
-        .h(if narrow { 40. } else { 29. })
+        .key(key.clone())
+        .h(if narrow {
+            40.
+        } else if wet {
+            32.
+        } else {
+            29.
+        })
         .w_full()
         .shrink_by(0.)
         .items_center()
-        .gap(10.)
+        .gap(if wet { 9. } else { 10. })
         .role("tab")
         .label(title)
         .focusable(true)
@@ -145,16 +174,22 @@ fn section_row(section: Section, on: bool, narrow: bool) -> El {
         .interactive(choice)
         .focus_ring(1., 0., k.c.border_focus)
         .on_press(move |s: &mut Ink, tx: &mut Tx| open(s, Panel::Settings(section), tx))
-        .child(icon(section.glyph(), 14.).color(color));
-    if narrow {
+        .child(icon(section.glyph(), if wet { 16. } else { 14. }).color(color));
+    let choice = if narrow {
         choice.center().help(title)
     } else {
-        choice.px(space::ROW).child(
+        choice.px(if wet { 10. } else { space::ROW }).child(
             text(title)
-                .font(if on { k.ty.ui_medium } else { k.ty.ui })
+                .font(if on && !wet { k.ty.ui_medium } else { k.ty.ui })
                 .color(color)
                 .truncate(),
         )
+    };
+    if wet {
+        let base = if on { tokens.row } else { k.c.bg_base };
+        crate::wet::quiet(key, crate::wet::From::Left, base, choice)
+    } else {
+        choice
     }
 }
 
@@ -192,9 +227,11 @@ fn corner(s: &Ink) -> El {
         .child(menu)
 }
 
-fn sections(s: &Ink, shown: Option<Section>) -> El {
+fn sections(s: &Ink, shown: Option<Section>, popups: &mut Vec<El>) -> El {
     let k = &*kit();
     let small = icons_only(s);
+    let wet = ink().wet.is_some();
+    let composer = super::with_composer(s);
     let mut sidebar = col()
         .key("settings/sidebar")
         .w(dimensions(s).0)
@@ -207,10 +244,12 @@ fn sections(s: &Ink, shown: Option<Section>) -> El {
             } else {
                 0.
             }
+        } else if wet {
+            50.
         } else {
             52.
         })
-        .pb(26.)
+        .pb(if composer { 0. } else { 26. })
         .fill(k.c.bg_base)
         .border_sides([0., 1., 0., 0.], k.c.border_muted);
     let leave = mini("settings/close".into(), &icons::CHEVRON_LEFT, "Back", back).size(28., 28.);
@@ -234,20 +273,22 @@ fn sections(s: &Ink, shown: Option<Section>) -> El {
             .child(
                 row()
                     .items_center()
-                    .gap(2.)
+                    .gap(if wet { 5. } else { 2. })
                     .child(leave)
                     .child(text(t("Settings")).font(k.ty.ui_medium)),
             )
             .child(el().px(8.).mt(12.).mb(12.).child(search(s)));
     }
+    let sections: &[Section] = if wet { &WET_SECTIONS } else { &SECTIONS };
     let list = col()
         .key("settings/sections")
         .w_full()
         .role("tablist")
         .label(t("Settings"))
         .children(
-            SECTIONS
-                .into_iter()
+            sections
+                .iter()
+                .copied()
                 .map(|section| section_row(section, shown == Some(section), small)),
         );
     sidebar = sidebar.child(list);
@@ -274,13 +315,23 @@ fn sections(s: &Ink, shown: Option<Section>) -> El {
             .key("settings/version")
             .px(8.)
             .h(22.);
-        sidebar = sidebar
-            .child(el().grow(1.))
-            .child(
+        sidebar = sidebar.child(el().grow(1.));
+        if !composer || failed || saving {
+            sidebar = sidebar.child(
                 line.ml(8.)
                     .child(text(t(status)).font(k.ty.ui).color(k.c.text_muted)),
-            )
-            .child(row().mt(10.).child(version));
+            );
+        }
+        if composer {
+            sidebar = sidebar.child(col().mx(-space::ROW).child(crate::chat::message_box(
+                s,
+                popups,
+                dimensions(s).0,
+                s.view.size[1],
+            )));
+        } else {
+            sidebar = sidebar.child(row().mt(10.).child(version));
+        }
     }
     sidebar
 }
@@ -317,6 +368,7 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
     let k = &*kit();
     let state = &s.ext.settings;
     let small = narrow(s);
+    let wet = ink().wet.is_some();
     let query = state.search.text.trim();
     let mut popups = Vec::new();
     let mut trailing = vec![];
@@ -356,7 +408,23 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
             }
             rows.push(preferences::look(s, small, &mut popups));
             "Look"
+        } else if wet && section == Section::Canvas {
+            detail = Some(
+                t("Every picture works. Drag things, then switch them off and feel the difference")
+                    .to_owned(),
+            );
+            rows.push(preferences::interactive_canvas(s, &mut popups));
+            "Canvas"
         } else {
+            if wet {
+                detail = match section {
+                    Section::Files => Some(t("Where your work goes").to_owned()),
+                    Section::Agents => Some(t("How far you let each one in").to_owned()),
+                    Section::Voice => Some(t("Talk instead of typing").to_owned()),
+                    Section::Shortcuts => Some(t("Press any key to see what it does").to_owned()),
+                    _ => None,
+                };
+            }
             if ABOUT.contains(&section) {
                 rows.push(about_tabs(section));
             }
@@ -376,12 +444,13 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         };
         (section.id(), title, rows)
     };
+    let subtitle = if wet { detail.take() } else { None };
     let header = row()
         .w_full()
         .items_center()
         .gap(12.)
         .min_h(32.)
-        .mb(gap)
+        .mb(if subtitle.is_some() { 4. } else { gap })
         .child(text(t(title)).font(ink().display).color(k.c.text_base))
         .children(detail.map(|d| {
             text(d)
@@ -394,13 +463,23 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         }))
         .child(el().grow(1.))
         .children(trailing);
-    let content = col()
+    let mut content = col()
         .w_full()
         .px(dimensions(s).1)
         .pb(24.)
         .child(header)
+        .children(subtitle.map(|line| {
+            text(line)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .mb(20.)
+        }))
         .children(rows)
         .children(preferences::failure());
+    if wet {
+        content = content.max_w(content_width(s) + 2. * dimensions(s).1);
+    }
     let list = col()
         .key(format!("settings/rows/{id}"))
         .grow(1.)
@@ -408,11 +487,13 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         .scroll(ScrollSpec::default())
         .scroll_margin(space::EDGE)
         .child(content);
-    let mut main = col()
-        .grow(1.)
-        .min_w(0.)
-        .h_full()
-        .pt(if small { 48. } else { 64. });
+    let mut main = col().grow(1.).min_w(0.).h_full().pt(if small {
+        48.
+    } else if wet {
+        75.
+    } else {
+        64.
+    });
     if icons_only(s) && (state.finding || !query.is_empty()) {
         main = main.child(el().px(24.).mb(16.).child(search(s)));
     }
@@ -422,10 +503,10 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         .pin(Some(0.), Some(0.), Some(0.), Some(0.))
         .role("dialog")
         .label(t("Settings"))
-        .fill(k.c.layer_01)
+        .fill(if wet { ink().canvas } else { k.c.layer_01 })
         .color(k.c.text_base)
         .font(k.ty.ui)
-        .child(sections(s, shown))
+        .child(sections(s, shown, &mut popups))
         .child(main.child(k.scroll_bar(list)))
         .child(el().h(40.).hit().window_drag().pin(
             Some(if small {
@@ -437,7 +518,8 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
             Some(s.window_controls.get()[1]),
             None,
         ))
-        .children((!small).then(|| corner(s)));
+        .children((!small).then(|| corner(s)))
+        .children(super::with_tabs(s).then(|| crate::tabs::settings_strip(s)));
     let mut dialogs = Vec::new();
     match section {
         Section::Agents => {

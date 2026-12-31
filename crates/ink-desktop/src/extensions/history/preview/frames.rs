@@ -1,8 +1,9 @@
 use super::*;
+use crate::widgets::Button;
 use crate::{theme::ink, widgets::keyboard_button};
 use ink_owner::FramePreview;
 use rune::{ScrollSpec, col, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 pub(super) struct Browse {
     pub(super) id: String,

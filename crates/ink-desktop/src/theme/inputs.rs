@@ -20,6 +20,7 @@ pub(super) static INPUTS: LazyLock<Inputs> = LazyLock::new(|| {
 
 pub(super) struct Inputs {
     pub blume: Roles,
+    pub wet: WetStyle,
     pub dark: Appearance,
     pub light: Appearance,
     pub radius: Radius,
@@ -34,6 +35,50 @@ pub(super) struct Inputs {
     pub shadow_y: f32,
     pub shadow_blur: f32,
     pub menu: Menu,
+}
+
+pub(super) struct WetStyle {
+    pub ink: super::Wet,
+    pub dim: Color,
+    pub track: Color,
+    pub error: Color,
+    pub menu_padding: f32,
+    pub menu_row: f32,
+    pub display: TextStyle,
+    pub reading: TextStyle,
+    pub title: TextStyle,
+}
+
+impl WetStyle {
+    fn read(read: &mut Reader) -> Result<Self> {
+        let mut pair = |name| -> Result<_> {
+            Ok([
+                read.color(&format!("wet/agent/{name}/0"))?,
+                read.color(&format!("wet/agent/{name}/1"))?,
+            ])
+        };
+        Ok(Self {
+            ink: super::Wet {
+                claude: pair("claude")?,
+                codex: pair("codex")?,
+                other: pair("other")?,
+                blue: read.color("wet/blue")?,
+                chosen: read.color("wet/chosen")?,
+                deep: read.color("wet/deep")?,
+                edge: read.color("wet/edge")?,
+                line: read.color("wet/line")?,
+                pale: read.color("wet/pale")?,
+            },
+            dim: read.color("wet/dim")?,
+            track: read.color("wet/track")?,
+            error: read.color("wet/error")?,
+            menu_padding: read.px("wet/menu_padding")?,
+            menu_row: read.positive("wet/menu_row")?,
+            display: read.font_at("wet/type/display")?,
+            reading: read.font_at("wet/type/reading")?,
+            title: read.font_at("wet/type/title")?,
+        })
+    }
 }
 
 pub(super) struct Appearance {
@@ -144,6 +189,7 @@ impl Inputs {
                 menu_hover: read.ratio(&key("menu_hover"))?,
                 menu_shadow: read.ratio(&key("menu_shadow_alpha"))?,
                 ink: Ink {
+                    wet: None,
                     canvas: read.color(&key("canvas"))?,
                     dot: super::roles::bytes(read.color(&key("dot"))?),
                     dot_pitch,
@@ -185,6 +231,7 @@ impl Inputs {
             blume,
             dark: appearance("dark", "classic")?,
             light: appearance("light", "light")?,
+            wet: WetStyle::read(&mut read)?,
             radius: Radius {
                 xs: read.px("radius/xs")?,
                 sm: read.px("radius/sm")?,
@@ -338,21 +385,26 @@ impl Reader {
     }
 
     fn font(&mut self, name: &str) -> Result<TextStyle> {
-        let size = self.positive(&format!("type/{name}/size"))?;
-        let weight = self.number(&format!("type/{name}/weight"), true)?;
-        let height = self.positive(&format!("type/{name}/height"))?;
+        self.font_at(&format!("type/{name}"))
+    }
+
+    fn font_at(&mut self, name: &str) -> Result<TextStyle> {
+        let size = self.positive(&format!("{name}/size"))?;
+        let weight = self.number(&format!("{name}/weight"), true)?;
+        let height = self.positive(&format!("{name}/height"))?;
         ensure!(
             (0.1..=4096.).contains(&size) && (0.1..=100.).contains(&(height / size)),
-            "Invalid text size or line height at input/type/{name}"
+            "Invalid text size or line height at input/{name}"
         );
         ensure!(
             (1.0..=1000.0).contains(&weight) && weight.fract() == 0.,
-            "Invalid input/type/{name}/weight"
+            "Invalid input/{name}/weight"
         );
         Ok(TextStyle::new(size, weight).lh(height))
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Standard {
     pub canvas: Color,
     pub panel: Color,

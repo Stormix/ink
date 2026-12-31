@@ -106,7 +106,7 @@ impl View {
         if shot.looks.is_empty() && shot.sheets.is_empty() && shot.room.is_none() {
             let slide = Slide::new(scene, &shot.screen)?;
             let mut items = slide.scene().items.iter();
-            if !items.any(|item| item.node.design.is_live()) {
+            if !items.any(|item| item.node.design.is_live() || template::may_read(&item.node)) {
                 return Ok(Self {
                     shot,
                     slide,
@@ -167,6 +167,11 @@ impl View {
         let cut = scrolls.is_some_and(|scroll| scroll.axes()[1]);
         let height = shot.room.filter(|room| cut || room.width.is_some());
         let height = height.map_or(size.height, |room| size.height.min(room.height));
+        let height = if cut {
+            height.min(alone.nodes[&shot.screen].design.fold().unwrap_or(height))
+        } else {
+            height
+        };
         let seen = [size.width, height];
         if !on_top.is_empty() || height < size.height {
             let mut children = vec![shot.screen.clone()];
@@ -294,6 +299,12 @@ impl View {
     /// Whether the screen is cut off by the player, so that it scrolls.
     pub fn is_cut(&self) -> bool {
         self.ports.iter().any(|port| port.id == self.shot.screen)
+    }
+
+    /// Distance from the top of the current screen and the last offset it can reach.
+    pub fn vertical_scroll(&self) -> Option<(f32, f32)> {
+        let port = self.ports.iter().find(|port| port.id == self.shot.screen)?;
+        (port.range[1] > 0.).then_some((port.offset[1], port.range[1]))
     }
 
     /// How an instance looks, with the component it rests at in `lasting`.
@@ -750,10 +761,16 @@ fn apply_values(
     nodes: &mut BTreeMap<String, Node>,
 ) {
     let mut texts = vec![];
+    let mut templates = vec![];
     let mut shown = vec![];
     {
         let reader = Reader::new(document, &shot.values, frames, nodes);
         for (id, node) in nodes.iter() {
+            if template::may_read(node)
+                && let Some(text) = template::fill(&node.text, |name| reader.read(id, name))
+            {
+                templates.push((id.to_owned(), text));
+            }
             if let Some(tests) = node.design.shows_when() {
                 shown.push((id.clone(), tests.pass(&|name| reader.read(id, name))));
             }
@@ -771,7 +788,8 @@ fn apply_values(
             node.visible = visible;
         }
     }
-    for (id, text) in texts {
+    // Explicit bindings and fields take precedence over their placeholder text.
+    for (id, text) in templates.into_iter().chain(texts) {
         if let Some(node) = nodes.get_mut(&id) {
             node.set_text(text);
         }

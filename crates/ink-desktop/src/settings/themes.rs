@@ -2,8 +2,9 @@
 
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 
+use crate::widgets::Button;
 use rune::{El, FileDialogOptions, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, Kit};
 use serde::{Deserialize, Serialize};
 
 use super::{Theme, change, preferences, prefs, t, tf};
@@ -29,6 +30,8 @@ struct Saved {
     classic: bool,
     #[serde(default)]
     blume: bool,
+    #[serde(default)]
+    wet: bool,
     near_black: bool,
     themes: Vec<String>,
 }
@@ -40,7 +43,9 @@ impl Book {
         };
         let mut book = Self::default();
         book.looks.near_black = saved.near_black;
-        if saved.blume {
+        if saved.wet {
+            book.looks.dark = Look::Wet;
+        } else if saved.blume {
             book.looks.dark = Look::Blume;
         } else if saved.classic {
             book.looks.dark = Look::Classic;
@@ -71,6 +76,7 @@ impl Book {
             light: index(&self.looks.light),
             classic: self.looks.dark == Look::Classic,
             blume: self.looks.dark == Look::Blume,
+            wet: self.looks.dark == Look::Wet,
             near_black: self.looks.near_black,
             themes: self.imports.iter().map(|theme| theme.to_json()).collect(),
         })
@@ -89,6 +95,7 @@ impl Book {
 fn name(look: &Look, dark: bool) -> &str {
     match look {
         Look::Standard if dark => t("Ink Dark"),
+        Look::Wet => t("Wet ink"),
         Look::Blume => "Blume Soft",
         Look::Standard => t("Ink Light"),
         Look::Classic => t("Ink Classic"),
@@ -321,6 +328,16 @@ fn thumbnail(of: &Kit, width: f32) -> El {
     for (i, pair) in tokens.presence.iter().take(3).enumerate() {
         view = view.child(rect(8. + i as f32 * 7., 8., 4., 4.).fill(pair[0]));
     }
+    if let Some(wet) = tokens.wet {
+        view = view.child(
+            rect(0., 152., 64., 14.)
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    [(0., wet.deep), (0.62, wet.blue), (1., wet.edge)],
+                )
+                .mask_fade_y(0., 1.),
+        );
+    }
     view
 }
 
@@ -420,13 +437,19 @@ pub(super) fn import_button(s: &Ink) -> El {
 }
 
 fn picture(of: &Kit, selected: bool, tinted: bool) -> El {
+    let wet = of.ext::<theme::Ink>().wet.is_some();
+    let editor = if wet {
+        thumbnail(of, CARD).absolute(0., -5.)
+    } else {
+        crate::onboarding::editor(of.dark, CARD, CARD * 0.625).absolute(0., -20.)
+    };
     let mut picture = el()
         .size(CARD, PICTURE)
         .shrink_by(0.)
         .clip_soft(0.)
         .a11y_hidden()
-        .child(crate::onboarding::editor(of.dark, CARD, CARD * 0.625).absolute(0., -20.));
-    if tinted {
+        .child(editor);
+    if tinted && !wet {
         picture = picture.child(
             el().size(CARD, PICTURE)
                 .absolute(0., 0.)
@@ -500,6 +523,7 @@ fn cards(dark: bool) -> El {
     let mut list = row().w_full().gap(22.).flex_wrap().pt(9.).pb(10.);
     list = list.child(card("standard", Look::Standard, dark, book));
     if dark {
+        list = list.child(card("wet", Look::Wet, dark, book));
         list = list.child(card("blume", Look::Blume, dark, book));
         list = list.child(card("classic", Look::Classic, dark, book));
     }

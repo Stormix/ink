@@ -2,8 +2,9 @@
 
 use std::borrow::Cow;
 
+use crate::widgets::Button;
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::{PLAY, Slide, add, addable, arrange, move_next_to, present, remove, step, thumbs};
 use crate::{
@@ -11,7 +12,7 @@ use crate::{
     icons::{EXPORT, icon},
     layers::COMPACT_WIDTH,
     settings::{t, tf, tn},
-    state::Ink,
+    state::{Ink, patch},
     theme::space::EDGE,
     theme::{ink, kit},
     widgets::mini,
@@ -30,8 +31,9 @@ pub struct Dragged(pub String);
 
 /// The space a thumbnail fits in at the panel’s width.
 fn room(s: &Ink) -> [f32; 2] {
-    let [width, height] = thumbs::BOX;
-    let fitted = width.min(s.layers_width() - 58.);
+    let [width, height] = thumbs::bounds();
+    let margin = if ink().wet.is_some() { 76. } else { 58. };
+    let fitted = width.min(s.layers_width() - margin);
     [fitted, (height * fitted / width).round()]
 }
 
@@ -55,7 +57,11 @@ pub fn panel(s: &Ink) -> El {
         .is_some_and(|deck| !deck.document.slides.is_empty());
     let added = addable(s).len();
 
-    let mut out = col().w_full().grow(1.).min_h(0.).child(actions(s));
+    let wet = ink().wet.is_some();
+    let mut out = col().w_full().grow(1.).min_h(0.);
+    if !wet {
+        out = out.child(actions(s));
+    }
     if !state.picked.is_empty() {
         out = out.child(picked(s));
     }
@@ -63,9 +69,11 @@ pub fn panel(s: &Ink) -> El {
     if slides.is_empty() {
         out = out.child(
             col().px(EDGE).pt(8.).pb(16.).child(
-                text(t(
-                    "Every frame at the top level of a page is a slide. Draw one to start.",
-                ))
+                text(t(if crate::theme::ink().wet.is_some() {
+                    "Every sheet is a slide. Draw one to start."
+                } else {
+                    "Every frame at the top level of a page is a slide. Draw one to start."
+                }))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .wrap(),
@@ -98,14 +106,16 @@ pub fn panel(s: &Ink) -> El {
         }
         out = out.child(buttons);
     }
-    out
+    if wet { out.child(actions(s)) } else { out }
 }
 
 fn actions(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.slides;
-    let ready = state.slides().iter().any(|slide| slide.visible);
-    let compact = s.layers_width() < COMPACT_WIDTH;
+    let count = state.slides().iter().filter(|slide| slide.visible).count();
+    let ready = count > 0;
+    let wet = ink().wet.is_some();
+    let compact = s.layers_width() < COMPACT_WIDTH || (wet && s.layers_width() < 332.);
     let export = Button::new(t(if state.exporting {
         "Exporting"
     } else {
@@ -133,6 +143,17 @@ fn actions(s: &Ink) -> El {
                 .help(t("Present from the first slide"))
                 .help_keys(crate::settings::Action::find("present").unwrap().caps()),
         )
+        .children(wet.then(|| {
+            text(tf(
+                "{0} of {1}",
+                &[&count.to_string(), &state.slides().len().to_string()],
+            ))
+            .font(k.ty.mono)
+            .color(k.c.text_muted)
+            .grow(1.)
+            .min_w(0.)
+            .truncate()
+        }))
         .child(
             export
                 .disabled(!ready || state.exporting)
@@ -315,8 +336,20 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
     let k = &*kit();
     let state = &s.ext.slides;
     let id = slide.id.clone();
-    let picked = state.picked.contains(&id);
-    let faded = if slide.visible { 1. } else { 0.45 };
+    let wet = ink().wet.is_some();
+    let picked = state.picked.contains(&id)
+        || (wet
+            && state.picked.is_empty()
+            && s.selection
+                .first()
+                .is_some_and(|layer| s.shown().ancestry(layer).any(|parent| parent == id)));
+    let faded = if slide.visible {
+        1.
+    } else if wet {
+        0.32
+    } else {
+        0.45
+    };
     let color = if picked { ink().on_row } else { k.c.text_base };
 
     let mut caption = row().h(16.).gap(6.).items_center().child(
@@ -337,7 +370,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .max_w_frac(0.4),
         );
     }
-    if !slide.visible {
+    if !slide.visible && !wet {
         caption = caption
             .child(icon(&icons::EYE_OFF, 12.).color(k.c.icon_muted))
             .help(t("Left out of the show and the PDF"));
@@ -352,12 +385,13 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         .min_w(0.)
         .shrink()
         .h(row_height(s) - 4.)
-        .px(8.)
+        .px(if wet { 6. } else { 8. })
         .py(6.)
-        .gap(6.)
+        .gap(if wet { 4. } else { 6. })
         .items_start()
         .radius(k.radius.sm)
         .role("option")
+        .a11y_selected(picked)
         .label(tf(
             "Slide {0}: {1}",
             &[&(index + 1).to_string(), &slide.name],
@@ -372,7 +406,17 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .deck
                 .as_ref()
                 .and_then(|deck| deck.get(&preview));
-            slide.map_or_else(el, |slide| picture(s, slide).opacity(0.85))
+            slide.map_or_else(el, |slide| {
+                let picture = picture(s, slide);
+                if let Some(colors) = ink().wet {
+                    row()
+                        .padding(6.)
+                        .fill(colors.blue)
+                        .child(picture.opacity(0.9))
+                } else {
+                    picture.opacity(0.85)
+                }
+            })
         })
         .accepts_payload(|_: &Ink, payload| payload.is::<Dragged>())
         .on_payload_hover(move |s: &mut Ink, hover, _| {
@@ -395,13 +439,17 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             row()
                 .w(18.)
                 .h(height)
-                .mt(tallest - height)
+                .mt(if wet { 0. } else { tallest - height })
                 .shrink_by(0.)
                 .items_center()
                 .justify_end()
                 .child(
                     text((index + 1).to_string())
-                        .font(k.ty.small.features("'tnum' 1"))
+                        .font(if wet {
+                            k.ty.mono
+                        } else {
+                            k.ty.small.features("'tnum' 1")
+                        })
                         .color(if picked { color } else { k.c.text_muted }),
                 ),
         )
@@ -410,11 +458,50 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .grow(1.)
                 .min_w(0.)
                 .gap(4.)
-                .opacity(faded)
-                .child(row().h(tallest).items_end().child(picture(s, slide)))
+                .opacity(if wet { 1. } else { faded })
+                .child(if wet {
+                    row()
+                        .h(tallest)
+                        .center()
+                        .child(picture(s, slide).opacity(faded))
+                } else {
+                    row().h(tallest).items_end().child(picture(s, slide))
+                })
                 .child(caption),
         );
-    content = if picked {
+    content = if wet {
+        if picked {
+            content = content.fill(ink().row);
+        }
+        if let Some(node) = s.full().nodes.get(&id) {
+            let target = id.clone();
+            let show = !node.visible;
+            let (glyph, label) = if show {
+                (&icons::PLUS, "Show frame")
+            } else {
+                (&icons::EYE, "Hide frame")
+            };
+            let toggle = mini(
+                format!("slide-visible/{target}"),
+                glyph,
+                label,
+                move |s, _| {
+                    if s.finish_drafts() {
+                        let edits = s.set(&target, patch([("visible", show.into())]));
+                        s.apply(label, edits);
+                    }
+                },
+            );
+            content = content.child(toggle.help(t(if show {
+                "Show frame on the canvas, in the presentation and in the PDF"
+            } else {
+                "Hide frame on the canvas, in the presentation and in the PDF"
+            })));
+        }
+        crate::wet::edged_row(format!("slide/{}/{id}", s.tab_id), |edge| {
+            content.children(edge)
+        })
+    } else if picked {
         content.fill(ink().row)
     } else {
         content.hover(k.c.hover)
@@ -436,7 +523,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             el().key("drop")
                 .pin(Some(14.), top, Some(14.), bottom)
                 .h(2.)
-                .fill(ink().selection),
+                .fill(ink().wet.map_or(ink().selection, |wet| wet.blue)),
         );
     }
     line

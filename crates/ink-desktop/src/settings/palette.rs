@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Cow,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     ops::Range,
     rc::Rc,
@@ -12,8 +12,8 @@ use std::{
 use ink_model::Document;
 use ink_script::{PRESETS, Preset};
 use rune::{
-    Chord, ChordKey, ChordMod, El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx,
-    col, el, row, text,
+    Chord, ChordKey, ChordMod, El, GrowthSpec, Icon, Key, Pixels, ScrollSpec, SurfaceFit, TextEdit,
+    TextHighlight, Tx, col, el, row, text,
 };
 use rune_kit::{Dialog, search::Fold};
 
@@ -28,11 +28,13 @@ use crate::{
     layers,
     state::{Ink, LeftTab},
     theme::{ink, kit},
+    wet,
     widgets::search_input,
 };
 
 pub const INPUT: &str = "palette/query";
 const ROW: f32 = 36.;
+const PREVIEW: f32 = 218.;
 
 /// Commands last run from here, newest first. They lead the list until something is typed.
 static RECENT: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
@@ -66,6 +68,92 @@ struct Entry {
     blocked: Option<&'static str>,
     /// Parts of the title that match.
     found: Vec<Range<usize>>,
+}
+
+#[derive(Default)]
+pub(super) struct Preview {
+    busy: Cell<bool>,
+    pointing: bool,
+    image: Option<Picture>,
+}
+
+struct Picture {
+    document: Weak<Document>,
+    id: String,
+    page: bool,
+    pixels: Option<Pixels>,
+}
+
+impl Preview {
+    pub(super) fn opened(&mut self) {
+        self.pointing = false;
+        self.image = None;
+    }
+
+    fn image(&self, s: &Ink, entry: &Entry) -> Option<El> {
+        let (id, page) = match &entry.target {
+            Target::Layer(id, _) => (id, false),
+            Target::Page(id) => (id, true),
+            _ => return None,
+        };
+        if let Some(picture) = &self.image
+            && &picture.id == id
+            && picture.page == page
+            && std::ptr::eq(picture.document.as_ptr(), Arc::as_ptr(s.full()))
+        {
+            return Some(
+                el().size(190., 276.)
+                    .pixels_fit(picture.pixels.as_ref()?, SurfaceFit::Fit),
+            );
+        }
+        // A fast sweep through the list needs at most one worker. Its completion
+        // refreshes the view, which requests whichever row is current by then.
+        if self.busy.get() {
+            return None;
+        }
+        let snapshot = s.owner.snapshot();
+        if snapshot.document.revision != s.revision() {
+            return None;
+        }
+        let document = Arc::downgrade(s.full());
+        let key = id.clone();
+        let id = id.clone();
+        self.busy.set(true);
+        s.link.run(
+            move || {
+                if page {
+                    let doc = snapshot.document.page_view(&id).ok()?;
+                    let scene = ink_scene::resolve(&doc);
+                    let area = scene.extent()?;
+                    let scale = (380. / area.width).min(552. / area.height);
+                    let data = ink_scene::raster(&doc, &scene, area, scale).ok()?;
+                    let side = |n: f32| (f64::from(n) * f64::from(scale)).round() as u32;
+                    return Some(Pixels::from_shared(
+                        side(area.width),
+                        side(area.height),
+                        data.into(),
+                    ));
+                }
+                let picture = ink_scene::thumbnail(&snapshot.scene, &id, [190., 276.], 2.).ok()?;
+                Some(Pixels::from_shared(
+                    picture.width,
+                    picture.height,
+                    picture.rgba,
+                ))
+            },
+            move |s, pixels, _| {
+                let preview = &mut s.ext.settings.preview;
+                preview.busy.set(false);
+                preview.image = Some(Picture {
+                    document,
+                    id: key,
+                    page,
+                    pixels,
+                });
+            },
+        );
+        None
+    }
 }
 
 struct LayerMatches {
@@ -327,29 +415,40 @@ fn move_cursor(s: &mut Ink, count: usize, by: isize, tx: &mut Tx) {
         return;
     }
     let state = &mut s.ext.settings;
+    state.preview.pointing = false;
     state.cursor = (state.cursor.min(count - 1) as isize + by).rem_euclid(count as isize) as usize;
     tx.scroll_into_view(format!("palette/{}", state.cursor));
 }
 
 fn search(s: &Ink) -> El {
     let k = &*kit();
+    let wet = ink().wet.is_some();
     let placeholder = t(if s.at_home {
         "Search commands and settings"
     } else {
         "Search commands, layers, pages, chats, presets and settings"
     });
     row()
-        .h(48.)
+        .h(if wet { 58. } else { 48. })
         .shrink_by(0.)
-        .px(16.)
+        .px(if wet { 22. } else { 16. })
         .gap(8.)
         .items_center()
-        .child(icon(&SEARCH, 16.).color(k.c.icon_muted))
+        .children((!wet).then(|| icon(&SEARCH, 16.).color(k.c.icon_muted)))
         .child(
             search_input(&s.ext.settings.query, INPUT, placeholder)
+                .font(if wet {
+                    rune::TextStyle {
+                        size: k.text_size(16.),
+                        ..k.ty.ui
+                    }
+                } else {
+                    k.ty.ui
+                })
                 .on_edit(|s: &mut Ink| &mut s.ext.settings.query)
                 .on_input_change(|s: &mut Ink, tx| {
                     s.ext.settings.cursor = 0;
+                    s.ext.settings.preview.pointing = false;
                     tx.scroll_into_view("palette/0");
                 }),
         )
@@ -360,20 +459,66 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let rows = entries(s);
     let count = rows.len();
     let cursor = s.ext.settings.cursor.min(count.saturating_sub(1));
+    let wide = ink().wet.is_some() && s.view.size[0] >= 680.;
+    let preview = wide.then(|| {
+        let picture = rows.get(cursor).map(|entry| {
+            s.ext
+                .settings
+                .preview
+                .image(s, entry)
+                .unwrap_or_else(|| icon(glyph(entry), 60.).color(k.c.icon_base))
+        });
+        row()
+            .key("palette/preview")
+            .w(PREVIEW)
+            .shrink_by(0.)
+            .center()
+            .fill(k.c.bg_base)
+            .a11y_hidden()
+            .children(picture)
+    });
     let ask = rows
         .last()
         .filter(|entry| matches!(entry.target, Target::Ask(_)));
-    let scroll_count = count - usize::from(ask.is_some());
-    let footer = ask.map(|entry| {
+    let direct = wide && !s.ext.settings.query.text.trim().is_empty();
+    let has_matches = rows
+        .iter()
+        .any(|entry| !matches!(entry.target, Target::Ask(_) | Target::Layers(_)));
+    let footer_ask = ask.filter(|_| !direct || count > 8);
+    let scroll_count = count - usize::from(footer_ask.is_some());
+    let footer = footer_ask.map(|entry| {
         col()
             .w_full()
             .pt(7.)
             .pb(4.)
             .shrink_by(0.)
-            .child(line(entry, cursor == scroll_count).key(format!("palette/{scroll_count}")))
+            .child(line(s, entry, scroll_count, cursor).key(format!("palette/{scroll_count}")))
     });
     let input = search(s);
-    let list = if rows.is_empty() {
+    let list = if direct && !has_matches {
+        let query = s.ext.settings.query.text.trim();
+        let empty = text(tf("Nothing fits “{0}”", &[query]))
+            .font(k.ty.ui)
+            .color(k.c.text_muted)
+            .truncate()
+            .px(12.)
+            .h(ROW);
+        k.scroll_bar(
+            col()
+                .key("palette/list")
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .role("listbox")
+                .label(t("Commands"))
+                .child(empty)
+                .children(rows.iter().enumerate().map(|(i, entry)| {
+                    line(s, entry, i, cursor)
+                        .key(format!("palette/{i}"))
+                        .shrink_by(0.)
+                })),
+        )
+    } else if rows.is_empty() {
         col().key("palette/empty").px(16.).py(16.).child(
             text(t("Nothing matches"))
                 .font(k.ty.ui)
@@ -394,13 +539,32 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                     scroll_count,
                     ROW,
                     |_: &Ink, i| Cow::Owned(format!("palette/{i}")),
-                    move |_: &Ink, i| line(&rows[i], i == cursor),
+                    move |s: &Ink, i| line(s, &rows[i], i, cursor),
                 )),
         )
     };
+    let results = col()
+        .min_w(0.)
+        .min_h(0.)
+        .grow(1.)
+        .child(list)
+        .children(footer);
+    let results = if let Some(preview) = preview {
+        row()
+            .w_full()
+            .min_h(0.)
+            .grow(1.)
+            .px(8.)
+            .pb(8.)
+            .child(results)
+            .child(preview)
+    } else {
+        results
+    };
+    let height = if wide { 370. } else { 430. };
     let body = col()
         .w_full()
-        .h(430.)
+        .h(height)
         // Before the search field, which would move its caret.
         .on_key_preview(move |s: &mut Ink, e, tx| {
             if s.ext.settings.query.is_composing() {
@@ -438,23 +602,24 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             true
         })
         .child(input)
-        .child(list)
-        .children(footer);
+        .child(results);
     Dialog::new("palette", t("Search commands"))
         .open(true)
         .header(false)
-        .width(560.)
+        .width(if wide { 640. } else { 560. })
         .fit()
         .body_padded(false)
         .child(body)
         .on_close(close)
         .build(k, layer);
+    if wide && let Some(container) = layer.last_mut() {
+        let top = (s.view.size[1] * 0.15).min((s.view.size[1] - height - 16.).max(16.));
+        *container = std::mem::replace(container, col()).justify_start().pt(top);
+    }
 }
 
-fn line(entry: &Rc<Entry>, current: bool) -> El {
-    let k = &*kit();
-    let ask = matches!(entry.target, Target::Ask(_));
-    let glyph = match &entry.target {
+fn glyph(entry: &Entry) -> &'static Icon {
+    match &entry.target {
         Target::Action(action) if action.id == "update-images" => &icons::IMPORT,
         Target::Action(action) => super::toolbar::glyph(action.id).unwrap_or(match action.group {
             Group::Settings => &icons::SETTINGS,
@@ -472,16 +637,33 @@ fn line(entry: &Rc<Entry>, current: bool) -> El {
         Target::Layer(_, glyph) => *glyph,
         Target::Chat(_) => &icons::MESSAGE,
         Target::Ask(_) => &icons::PLUS,
-    };
+    }
+}
+
+fn line(s: &Ink, entry: &Rc<Entry>, index: usize, cursor: usize) -> El {
+    let k = &*kit();
+    let current = index == cursor;
+    let wet = ink().wet;
+    let active =
+        wet.filter(|_| current && entry.blocked.is_none() && !s.ext.settings.preview.pointing);
+    let detail = active.map_or(k.c.text_muted, |ink| ink.pale);
+    let ask = matches!(entry.target, Target::Ask(_));
+    let glyph = glyph(entry);
     let color = if entry.blocked.is_some() {
         k.c.text_faint
+    } else if active.is_some() {
+        k.c.white
     } else if current {
         ink().on_row
     } else {
         k.c.text_base
     };
     let title = text(entry.title.as_str())
-        .font(if current { k.ty.ui_medium } else { k.ty.ui })
+        .font(if current && wet.is_none() {
+            k.ty.ui_medium
+        } else {
+            k.ty.ui
+        })
         .color(color)
         .min_w(0.)
         .truncate()
@@ -489,6 +671,7 @@ fn line(entry: &Rc<Entry>, current: bool) -> El {
             entry
                 .found
                 .iter()
+                .filter(|_| wet.is_none())
                 .map(|hit| TextHighlight::new(hit.clone(), ink().found)),
         );
     let mut content = row()
@@ -510,27 +693,58 @@ fn line(entry: &Rc<Entry>, current: bool) -> El {
         })
         .child(icon(glyph, 16.).color(if current { color } else { k.c.icon_muted }))
         .child(title)
+        .children(wet.map(|_| el().grow(1.)))
         .child(
             text(entry.blocked.unwrap_or(entry.group.as_ref()))
                 .font(k.ty.small)
-                .color(k.c.text_muted)
+                .color(detail)
                 .shrink_by(if ask { 0. } else { 1. })
                 .truncate(),
         )
-        .child(el().grow(1.));
+        .children(wet.is_none().then(|| el().grow(1.)));
     let open = current && matches!(entry.target, Target::Layer(..) | Target::Chat(_));
-    if let Some(keys) = entry.keys.as_deref().or(open.then_some("Enter")) {
+    if let Some(keys) = entry.keys.as_deref().or(open.then_some("Enter"))
+        && !(wet.is_some() && (ask || open))
+    {
         content = content.child(
             text(caps(keys).join(" "))
                 .font(k.ty.mono)
-                .color(k.c.text_muted)
+                .color(detail)
                 .shrink_by(0.),
         );
     }
-    content = if current {
+    content = if let Some(ink) = wet {
+        let base = if current { ink.chosen } else { k.c.layer_01 };
+        let row = content.on_pointer_move_local(move |s: &mut Ink, _, tx| {
+            if s.ext.settings.cursor == index && s.ext.settings.preview.pointing {
+                tx.live_only();
+            } else {
+                s.ext.settings.cursor = index;
+                s.ext.settings.preview.pointing = true;
+            }
+        });
+        let row = if let Some(active) = active {
+            row.linear_gradient(
+                std::f32::consts::FRAC_PI_4,
+                [(0., active.deep), (0.62, active.blue), (1., active.edge)],
+            )
+        } else {
+            row.fill(base)
+        };
+        if entry.blocked.is_some() {
+            row
+        } else {
+            wet::row(format!("palette/{index}"), base, color, row)
+        }
+    } else if current {
         content.fill(ink().row)
     } else {
         content.hover(k.c.hover)
     };
-    row().w_full().h(ROW).px(4.).items_center().child(content)
+    row()
+        .w_full()
+        .h(ROW)
+        .px(if wet.is_some() { 0. } else { 4. })
+        .items_center()
+        .child(content)
 }

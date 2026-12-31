@@ -4,7 +4,7 @@ mod live;
 mod reach;
 mod verification;
 pub(crate) use chat::Chat;
-pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal, ProposalReview};
+pub use chat::{ChatAccess, ChatCall, ChatGrant, DeclinedProposal, Proposal, ProposalReview};
 pub use live::LivePreview;
 pub use reach::{Addition, AdditionKind};
 pub use verification::Verification;
@@ -57,6 +57,10 @@ pub struct Server {
 }
 
 impl Server {
+    pub fn paused(&self) -> bool {
+        self.host.access.paused(&self.host.owner)
+    }
+
     pub fn set_naming(&self, next: Naming) {
         let mut sessions = self.host.sessions();
         let Sessions { members, naming } = &mut *sessions;
@@ -291,6 +295,10 @@ impl Host {
     }
 
     fn join(self: &Arc<Self>, hello: &Hello) -> Result<Member, Fault> {
+        let epoch = self.access.generation(&self.owner);
+        if epoch % 2 == 1 {
+            return Err(paused());
+        }
         let id = session_id(&hello.secret);
         let grant = if hello.secret.starts_with("chat:") {
             Some(self.chat(&id)?)
@@ -330,6 +338,7 @@ impl Host {
             grant => (None, grant),
         };
         Ok(Member {
+            epoch,
             owner: self.owner.clone(),
             verification: Arc::default(),
             captures: Arc::default(),
@@ -385,6 +394,7 @@ impl Host {
 
 #[derive(Clone)]
 struct Member {
+    epoch: u64,
     owner: Owner,
     verification: Arc<Mutex<Vec<Verification>>>,
     captures: Arc<read::Captures>,
@@ -396,6 +406,13 @@ struct Member {
     editor: Option<Arc<Chat>>,
 }
 
+fn paused() -> Fault {
+    Fault::new(
+        "not_allowed",
+        "Agent access to this design was paused. Wait for the user to resume it in Settings → Agents.",
+    )
+}
+
 fn session_id(secret: &str) -> String {
     format!(
         "agent-{}",
@@ -404,6 +421,22 @@ fn session_id(secret: &str) -> String {
 }
 
 impl Member {
+    fn check_access(&self) -> Result<(), Fault> {
+        if self.epoch % 2 == 1 || self.epoch != self.host.access.generation(&self.host.owner) {
+            return Err(paused());
+        }
+        Ok(())
+    }
+
+    /// A pause withholds what was read. An edit that landed is still reported, or the agent would
+    /// make it again.
+    fn answer(&self, result: Result<Value, Fault>) -> Result<Value, Fault> {
+        match result {
+            Ok(value) if value["change"].is_object() => Ok(value),
+            result => self.check_access().and(result),
+        }
+    }
+
     fn generation(&self) -> Value {
         json!([
             self.owner.edit_permit().map(|p| p.generation().to_string()),
@@ -413,6 +446,7 @@ impl Member {
 
     fn for_request(&self) -> Self {
         Self {
+            epoch: self.host.access.generation(&self.host.owner),
             owner: self.host.access.for_member(&self.session, &self.host.owner),
             ..self.clone()
         }
@@ -725,7 +759,12 @@ async fn converse(
         document_id: document.id.clone(),
         revision: document.revision,
     };
-    respond(output, request.id, Ok(json!(welcome))).await;
+    respond(
+        output,
+        request.id,
+        member.check_access().map(|_| json!(welcome)),
+    )
+    .await;
 
     // Keep reading while a write waits on the engine. A disconnect drops the
     // connection guard even if a blocking worker hasn't returned.
@@ -764,6 +803,10 @@ async fn dispatch(
     {
         while tasks.try_join_next().is_some() {}
         let (member, output) = (Arc::new(member), output.clone());
+        if let Err(fault) = member.check_access() {
+            respond(&output, id, Err(fault)).await;
+            continue;
+        }
         if let Some(expected) = params
             .as_object_mut()
             .and_then(|fields| fields.remove("_ink_generation"))
@@ -807,6 +850,7 @@ async fn dispatch(
                     continue;
                 }
                 tasks.spawn(async move {
+                    let request = member.clone();
                     let stop = film::Stop::default();
                     let cancel = stop.0.clone();
                     let result = if method.starts_with("web_") {
@@ -825,13 +869,14 @@ async fn dispatch(
                     } else {
                         blocking(move || call(&member, &method, params, &cancel)).await
                     };
-                    respond(&output, id, result).await;
+                    respond(&output, id, request.answer(result)).await;
                 });
             }
             _ => {
+                let request = member.clone();
                 let result =
                     blocking(move || call(&member, &method, params, &Cancel::default())).await;
-                respond(&output, id, result).await;
+                respond(&output, id, request.answer(result)).await;
             }
         }
     }
@@ -912,6 +957,16 @@ async fn forward(
         match events.recv().await {
             Ok(event) if event.revision <= sent => {}
             Ok(event) => {
+                if host.access.paused(&host.owner) {
+                    continue;
+                }
+                if event.revision != sent + 1 {
+                    let Some(revision) = replay(&host, sent, &output).await else {
+                        return;
+                    };
+                    sent = revision;
+                    continue;
+                }
                 sent = event.revision;
                 let mut frame = json!({ "event": "change", "change": event.change });
                 read::tidy(&mut frame);
@@ -931,6 +986,10 @@ async fn forward(
 }
 
 async fn replay(host: &Host, since: u64, output: &Output) -> Option<u64> {
+    let epoch = host.access.generation(&host.owner);
+    if epoch % 2 == 1 {
+        return Some(since);
+    }
     let result = read::changes(&host.owner, &host.names, since).ok()?;
     let revision = result["revision"].as_u64()?;
     let frames = match result["changes"].as_array() {
@@ -941,6 +1000,9 @@ async fn replay(host: &Host, since: u64, output: &Output) -> Option<u64> {
         None => vec![json!({ "event": "reset", "revision": revision })],
     };
     for mut frame in frames {
+        if epoch != host.access.generation(&host.owner) {
+            return Some(since);
+        }
         read::tidy(&mut frame);
         output.send(wire::encode(&frame)).await.ok()?;
     }
@@ -1076,6 +1138,7 @@ struct DocumentInfo {
 }
 
 fn call(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Result<Value, Fault> {
+    member.check_access()?;
     if let Some(chat) = &member.chat {
         return chat.call(member, method, params, cancel);
     }

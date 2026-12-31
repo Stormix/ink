@@ -1,7 +1,8 @@
 use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
+use crate::widgets::Button;
 use rune::{El, Tx, col, el, privacy, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Progress, Spinner, popover};
+use rune_kit::{ButtonVariant, ControlSize, Placement, Progress, Spinner, popover};
 
 use super::{
     Setup, Stage, Trouble, cancel, dismiss_setup, download, finish, mic::METER, prepare, retry,

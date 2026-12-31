@@ -129,6 +129,10 @@ Ink uses **Ink Dark** and **Ink Light** by default. Choose **System** to follow 
 
 Open **Settings → Look and canvas → Other colors** or press **Ctrl K** and search for **Other colors**. Pick a palette for each appearance. **Blume Soft** keeps its violet accents and **Ink Classic** its original graphite grey. Ink keeps your existing palette choices and imported themes when you upgrade or switch appearances.
 
+Choose **Wet ink** under **Dark colors**. If the editor is light, choose **Dark** under Appearance to see it. Point at a tool to fill it with ink. While an agent works, the message box takes on its colours. Choose **Canvas → Ink moves → Still** in Settings to turn off the waves.
+
+On Home, drag the corner of **New sheet** to set a custom size. Drag across the day to see earlier versions of a design. Opening a preview leaves the current version intact. To try the first sheet drawing exercise, press **Ctrl K** and choose **Run setup again**.
+
 To use a T3 Code theme, export its JSON or copy the JSON from [T3 Themes](https://t3themes.com) into a local `.json` file. Choose **Import T3 theme…** and select the file. Ink uses it for the appearance on screen, or for the only one it has. A theme with both appearances shows in both rows. While an imported dark theme is in use, **Lift pure black to near-black** softens the darkest surfaces across imported themes. The bin under an imported theme removes it from both rows.
 
 Ink reads version 1 theme files up to 1 MiB. It saves the name and supported colours in its settings, so the file can be moved or deleted. Ink derives missing colours and may adjust contrast for readability. Custom CSS, images, syntax highlighting and terminal colours are ignored.

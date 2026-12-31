@@ -117,6 +117,40 @@ struct Pending {
     direction: Option<Kept>,
 }
 
+/// Owned by the desktop's Undo notice. Dropping it makes the decision final.
+pub struct DeclinedProposal(Box<Pending>);
+
+impl DeclinedProposal {
+    pub fn version(&self) -> Uuid {
+        self.0.proposal.version
+    }
+
+    /// Return the proposal to review. A decision from before the decline cannot approve it.
+    pub fn restore(self) -> Result<Proposal> {
+        let mut edit = *self.0;
+        let chat = edit.proposal.chat.upgrade().context(EXPIRED)?;
+        let _host = chat.host.upgrade().context(EXPIRED)?;
+        let mut guard = chat.state();
+        let state = guard.as_mut().context(EXPIRED)?;
+        ensure!(
+            chat.access == ChatAccess::AskToEdit && edit.permission.valid(),
+            EXPIRED
+        );
+        ensure!(!state.pending.contains_key(&edit.proposal.id), DECIDED);
+        state.pending.retain(|_, other| other.permission.valid());
+        ensure!(
+            state.pending.len() < MAX_PENDING,
+            "Review another proposal first."
+        );
+        edit.proposal.version = Uuid::new_v4();
+        let proposal = edit.proposal.clone();
+        state.pending.insert(proposal.id.clone(), edit);
+        Ok(proposal)
+    }
+}
+
+const MAX_PENDING: usize = 8;
+
 pub(super) struct Placement {
     page: String,
     revision: u64,
@@ -433,9 +467,13 @@ impl Proposal {
     }
 
     pub fn decline(&self) -> Result<()> {
+        self.decline_with_undo().map(drop)
+    }
+
+    pub fn decline_with_undo(&self) -> Result<DeclinedProposal> {
         let chat = self.chat.upgrade().context(EXPIRED)?;
-        chat.state().as_mut().context(EXPIRED)?.take(self)?;
-        Ok(())
+        let edit = chat.state().as_mut().context(EXPIRED)?.take(self)?;
+        Ok(DeclinedProposal(Box::new(edit)))
     }
 
     pub fn apply(&self) -> Result<u64> {
@@ -838,7 +876,7 @@ impl Chat {
         }
         let host = self.host.upgrade().ok_or_else(|| denied(EXPIRED))?;
         let permission = access::check_document(owner)?.clone();
-        let (replaced, baseline) = if let Some(id) = replaces {
+        let (replaced, baseline, prior_version) = if let Some(id) = replaces {
             let state = self.state();
             let edit = state
                 .as_ref()
@@ -852,9 +890,13 @@ impl Chat {
             if !edit.permission.valid() {
                 return Err(denied(EXPIRED));
             }
-            (Some(edit.placement.clone()), Some(edit.baseline.clone()))
+            (
+                Some(edit.placement.clone()),
+                Some(edit.baseline.clone()),
+                Some(edit.proposal.version),
+            )
         } else {
-            (None, None)
+            (None, None, None)
         };
         if batch.base_revision != document.revision {
             return Err(Fault::new(
@@ -956,15 +998,15 @@ impl Chat {
         }
         state.pending.retain(|_, edit| edit.permission.valid());
         // The user can decide while the replacement is drawn.
-        if let Some(old) = &replaced
+        if let Some(old) = prior_version
             && !state
                 .pending
                 .get(&id)
-                .is_some_and(|edit| Arc::ptr_eq(&edit.placement, old))
+                .is_some_and(|edit| edit.proposal.version == old)
         {
             return Err(decided());
         }
-        if replaces.is_none() && state.pending.len() >= 8 {
+        if replaces.is_none() && state.pending.len() >= MAX_PENDING {
             return Err(Fault::new(
                 "busy",
                 "Wait for a pending proposal to be reviewed.",

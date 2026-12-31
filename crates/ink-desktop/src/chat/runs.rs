@@ -5,6 +5,27 @@ use super::{
 use rune::TextEdit;
 
 impl Chat {
+    pub(crate) fn replying(&self) -> bool {
+        self.threads.iter().any(|t| t.sending() && !t.stopping())
+    }
+
+    pub(crate) fn stop_replies(&mut self) {
+        for thread in &mut self.threads {
+            for plan in thread
+                .turns
+                .iter_mut()
+                .filter_map(|turn| turn.plan.as_mut())
+            {
+                if plan.approved() {
+                    plan.stop_all();
+                }
+            }
+            if thread.sending() && !thread.stopping() {
+                thread.stop();
+            }
+        }
+    }
+
     pub(super) fn find(&self, id: u64) -> Option<&Thread> {
         self.threads.iter().find(|t| t.id == id)
     }

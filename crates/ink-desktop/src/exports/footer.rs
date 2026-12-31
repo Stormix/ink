@@ -1,3 +1,4 @@
+use crate::wet::Pours;
 use ink_scene::{CodeStyle, PictureStep, film::FilmFormat};
 use rune::{Color, El, Pixels, ScrollSpec, col, el, row, text};
 use rune_kit::{ButtonVariant, ControlSize, Menu, MenuItem, Placement};
@@ -123,7 +124,7 @@ fn format_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     menu.separator()
         .item(choice(t("Batch export"), false, super::batch::open))
-        .build(&menu_kit(), layer)
+        .pour_up(&menu_kit(), layer)
         .grow(1.)
         .min_w(0.)
 }
@@ -144,7 +145,7 @@ fn scale_menu(s: &Ink, layer: &mut Vec<El>, narrow: bool) -> El {
             s.ext.exports.scale = to
         }));
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour_up(&menu_kit(), layer)
         .w(if narrow && scale != 0.5 { 51. } else { 65. })
         .shrink_by(0.)
 }
@@ -180,7 +181,7 @@ fn background_menu(s: &Ink, layer: &mut Vec<El>) -> El {
             s.ext.exports.background = to
         }));
     }
-    menu.build(&menu_kit(), layer).shrink_by(0.)
+    menu.pour_up(&menu_kit(), layer).shrink_by(0.)
 }
 
 fn motion_parameter(s: &Ink, layer: &mut Vec<El>, duration: bool) -> El {
@@ -213,7 +214,7 @@ fn motion_parameter(s: &Ink, layer: &mut Vec<El>, duration: bool) -> El {
             }
         }));
     }
-    menu.build(&menu_kit(), layer).min_w(0.).grow(1.)
+    menu.pour_up(&menu_kit(), layer).min_w(0.).grow(1.)
 }
 
 fn copies(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -231,7 +232,7 @@ fn copies(s: &Ink, layer: &mut Vec<El>) -> El {
         let action = Action::find(id).expect("registered copy action");
         menu = menu.item(action.menu_item(action.title).key(id));
     }
-    menu.build(&menu_kit(), layer).shrink_by(0.)
+    menu.pour_up(&menu_kit(), layer).shrink_by(0.)
 }
 
 fn thumbnail(preview: Option<&ImagePreview>, pixels: Option<&Pixels>) -> El {
@@ -253,7 +254,7 @@ fn thumbnail(preview: Option<&ImagePreview>, pixels: Option<&Pixels>) -> El {
         .child(picture)
 }
 
-fn bytes(n: usize) -> String {
+pub(super) fn bytes(n: usize) -> String {
     if n < 1024 {
         format!("{n} B")
     } else if n < 1024 * 1024 {
@@ -275,7 +276,10 @@ fn image_detail(
     let state = &s.ext.exports;
     let Some(format) = state.format.image() else {
         return match status {
-            Some(ImageStatus::Saved { bytes: size }) => format!("SVG   {}", bytes(*size)),
+            Some(ImageStatus::Saved { bytes: size }) => {
+                format!("{}   {}", state.format.name(), bytes(*size))
+            }
+            _ if state.format == Format::Pdf => tn(s.selection.len(), "{0} page", "{0} pages"),
             _ => t("Scalable vector").into(),
         };
     };
@@ -485,6 +489,9 @@ pub fn footer(s: &Ink, layer: &mut Vec<El>, room: f32) -> (El, f32) {
     let state = &s.ext.exports;
     if state.batch.open && (state.batch.running() || !running(s)) {
         return super::batch::footer(s, layer, room);
+    }
+    if ink().wet.is_some() && state.output == Output::Image && !motion::running(s) {
+        return super::pour::footer(s, layer, room, warnings(s));
     }
     let output = state.output;
     let narrow = crate::extensions::right_width(s) < 260.;

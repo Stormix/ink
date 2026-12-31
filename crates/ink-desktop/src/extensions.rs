@@ -2,8 +2,9 @@
 
 pub mod history;
 
+use crate::widgets::Button;
 use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Menu, MenuItem, glyphs};
+use rune_kit::{ButtonVariant, Dialog, Menu, MenuItem, glyphs};
 
 use crate::{
     canvas_tools,
@@ -24,6 +25,7 @@ pub struct Extensions {
     pub activity: crate::overlay::activity::Activity,
     history: history::State,
     strip: history::strip::State,
+    ruler: Option<Box<history::strip::ruler::Ruler>>,
     preview: Option<Box<history::preview::Preview>>,
     previous_view: Option<history::PreviousView>,
     pub brand: crate::brand::State,
@@ -138,8 +140,12 @@ pub fn history_open(s: &Ink) -> bool {
     s.ext.drawer == Some(Drawer::History(s.tab_id))
 }
 
-pub fn history_strip(s: &Ink, foot: place::Foot) -> Option<El> {
-    history::strip::view(s, foot)
+pub fn history_canvas(s: &Ink) -> Option<El> {
+    history::strip::canvas(s)
+}
+
+pub fn history_strip(s: &Ink, foot: place::Foot, layer: &mut Vec<El>) -> Option<El> {
+    history::strip::view(s, foot, layer)
 }
 
 pub fn scripts_open(s: &Ink) -> bool {
@@ -212,6 +218,7 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 
 pub fn switched(s: &mut Ink) {
     s.ext.preview = None;
+    s.ext.ruler = None;
     settings::design_switched(s);
     crate::paste_html::close(s);
     crate::requests::dismiss_pin(s);
@@ -301,11 +308,15 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    crate::wet::keyed();
     if settings::capture(s, e, tx) {
         return true;
     }
     if history::preview::active(s) {
         return history::preview::capture(s, e, tx);
+    }
+    if history::strip::ruler::capture(s, e, tx) {
+        return true;
     }
     !s.at_home
         && !permissions_open(s)
@@ -325,6 +336,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let mut changed = settings::poll(s, now, tx);
+    changed |= history::strip::ruler::poll(s, now, tx);
     if s.at_home {
         changed |= crate::tabs_home::poll_activity(s, now);
     } else {
@@ -347,7 +359,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);
     changed |= crate::motion::autokey::follow(s);
-    crate::motion::timeline::paint(s);
+    crate::motion::timeline::paint(s, now, tx);
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
     changed |= typography::poll(s, now);

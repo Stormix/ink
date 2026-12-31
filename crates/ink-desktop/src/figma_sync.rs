@@ -15,9 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::widgets::Button;
 use ink_pen::figma::live;
 use rune::{El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

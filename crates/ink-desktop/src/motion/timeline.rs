@@ -4,6 +4,7 @@
 mod checks;
 mod follow;
 mod lanes;
+mod menus;
 mod side;
 
 pub use checks::CHECK;
@@ -13,7 +14,7 @@ use std::collections::HashSet;
 
 use ink_model::{Animated, Animation, KeyValue, LONGEST_ANIMATION, animatable};
 use ink_scene::Item;
-use rune::{Cx, El, Key, KeyEvent, LiveShape, RetainedRegion, Tx, col, el, icon, row, text};
+use rune::{Cx, El, Key, KeyEvent, Live, LiveShape, RetainedRegion, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 use serde_json::json;
 
@@ -29,7 +30,8 @@ use crate::{
     prototype::{self, posing},
     settings::{Action, Group, ready, t},
     state::{Ink, Open, patch},
-    theme::{kit, menu_kit},
+    theme::{ink, kit, menu_kit},
+    wet::{Pours, Spring},
     widgets::{keyboard_button, mini, mini_action},
 };
 
@@ -59,12 +61,60 @@ pub struct State {
     /// The animation whose settings show, of a layer with several.
     chosen: Option<String>,
     checks: checks::State,
+    edit: rune::TextEdit,
+    editing: Option<&'static str>,
     hold: Option<Hold>,
+    scrubbing: bool,
+    trough: Trough,
     head: LiveShape,
     time: RetainedRegion,
     values: RetainedRegion,
     /// The moment those two show.
     said: Option<f64>,
+}
+
+/// One moving front for all tracks. Each track clips it to its own first and last keys.
+struct Trough {
+    front: Live<[f32; 4]>,
+    opacity: Live<f32>,
+    wet: Spring,
+    seen: Option<f64>,
+}
+
+impl Default for Trough {
+    fn default() -> Self {
+        Self {
+            front: Live::new([0.; 4]),
+            opacity: Live::new(0.),
+            wet: Spring::new(0., [400., 40.]),
+            seen: None,
+        }
+    }
+}
+
+impl Trough {
+    fn paint(&mut self, x: f32, held: bool, now: f64, tx: &mut Tx) {
+        let dt = self
+            .seen
+            .map_or(1. / 60., |last| (now - last).clamp(0., 0.05)) as f32;
+        self.wet.goal = if held { 1. } else { 0. };
+        self.wet.pull = if held { [400., 40.] } else { [40., 13.] };
+        let moving = self.wet.step(dt, 0.005);
+        self.seen = moving.then_some(now);
+        if moving && tx.window_visible() {
+            tx.wake_at(now);
+        }
+        let level = self.wet.at.clamp(0., 1.);
+        self.opacity.snap(level);
+        if level > 0. {
+            let wave = if crate::settings::reduced_motion() {
+                0.
+            } else {
+                level * 3.
+            };
+            self.front.snap([x, wave, (now % 300.) as f32, 1.]);
+        }
+    }
 }
 
 /// The selected keys, which belong to one animation.
@@ -125,10 +175,27 @@ fn toggle(s: &mut Ink, tx: &mut Tx) {
     let before = s.insets();
     let state = &mut s.ext.motion.timeline;
     state.open = !state.open;
+    if state.open && ink().wet.is_some() {
+        state.armed = true;
+    }
     if !state.open {
         state.armed = false;
         state.picks = None;
+        state.editing = None;
+        state.scrubbing = false;
+        if state.hold.take().is_some() {
+            s.cancel_preview();
+        }
+        if ink().wet.is_some() {
+            super::stop(s);
+        }
         tx.blur();
+    } else if ink().wet.is_some()
+        && s.ext.motion.clock.is_none()
+        && let Some(sizes) = Sizes::of(s)
+        && moving(s).next().is_some()
+    {
+        scrub(s, sizes.span);
     }
     s.refit_if_needed(before);
 }
@@ -152,6 +219,7 @@ pub fn is_shown(s: &Ink) -> bool {
 /// Where the parts of the panel are, and what its ruler shows.
 #[derive(Clone, Copy)]
 struct Sizes {
+    wet: bool,
     left: f32,
     top: f32,
     width: f32,
@@ -167,19 +235,33 @@ impl Sizes {
         let rect = s.place().timeline?;
         let width = rect.w;
         let is_wide = width >= WIDE;
+        let wet = ink().wet.is_some();
         let ends = moving(s).flat_map(|item| {
             let animations = keys::known(&item.node.design.motion);
             animations.map(|(_, animation)| keys::start(animation) + animation.ms)
         });
         Some(Self {
+            wet,
             left: rect.x,
             top: rect.y,
             width,
             height: rect.h,
-            label: if is_wide { 176. } else { 148. },
-            side: if is_wide { SIDE } else { 0. },
+            label: if is_wide && !wet { 176. } else { 148. },
+            side: if wet && !s.ext.motion.timeline.shows_side && !checks::is_open(s) {
+                0.
+            } else if wet && width >= 700. {
+                276.
+            } else if is_wide {
+                SIDE
+            } else {
+                0.
+            },
             span: ends.fold(SHORTEST, f32::max),
         })
+    }
+
+    fn ruler(self) -> f32 {
+        if self.wet { 26. } else { RULER }
     }
 
     fn is_wide(self) -> bool {
@@ -201,16 +283,20 @@ impl Sizes {
 
     /// Points for each millisecond.
     fn scale(self) -> f32 {
-        (self.lane() - LANE_INSET * 2.) / self.span
+        (self.lane() - self.inset() * 2.) / self.span
+    }
+
+    fn inset(self) -> f32 {
+        if self.wet { 10. } else { LANE_INSET }
     }
 
     /// Where a moment is in a lane.
     fn x(self, ms: f32) -> f32 {
-        LANE_INSET + ms * self.scale()
+        self.inset() + ms * self.scale()
     }
 
     fn ms(self, x: f32) -> f32 {
-        ((x - LANE_INSET) / self.scale()).clamp(0., self.span)
+        ((x - self.inset()) / self.scale()).clamp(0., self.span)
     }
 }
 
@@ -242,6 +328,28 @@ fn picks(s: &Ink) -> Option<&Picks> {
         track.is_some_and(|track| *index < track.keys.len())
     };
     picks.keys.iter().all(exists).then_some(picks)
+}
+
+/// Wet ink edits the approach to a key. The file stores each curve on the lower index.
+fn curve_picks(s: &Ink) -> Option<Picks> {
+    let mut chosen = picks(s)?.clone();
+    if ink().wet.is_some() {
+        let animation = animation(s, &chosen.of)?;
+        let reverse = animation.direction == ink_model::Playback::Reverse;
+        chosen.keys.retain_mut(|(property, index)| {
+            if reverse {
+                animation
+                    .track(property)
+                    .is_some_and(|track| *index + 1 < track.keys.len())
+            } else if let Some(previous) = index.checked_sub(1) {
+                *index = previous;
+                true
+            } else {
+                false
+            }
+        });
+    }
+    (!chosen.keys.is_empty()).then_some(chosen)
 }
 
 fn is_picked(s: &Ink, of: &Of, property: &Animated, index: usize) -> bool {
@@ -304,17 +412,50 @@ fn scrub(s: &mut Ink, ms: f32) {
     seek(s, f64::from(ms).min(most));
 }
 
+pub(super) fn at_end(s: &Ink) -> bool {
+    ink().wet.is_some()
+        && Sizes::of(s).is_some_and(|sizes| elapsed(s) >= f64::from(sizes.span) - 0.02)
+}
+
+fn preview_curve(s: &mut Ink) {
+    if ink().wet.is_none() || super::reduced::is_chosen(s) {
+        return;
+    }
+    let Some(picks) = curve_picks(s) else { return };
+    let Some(animation) = animation(s, &picks.of) else {
+        return;
+    };
+    let segment = picks.keys.iter().find_map(|(property, index)| {
+        let keys = &animation.track(property)?.keys;
+        let a = keys::when(animation, keys[*index].at);
+        let b = keys::when(animation, keys.get(index + 1)?.at);
+        Some((a.min(b).max(0.), a.max(b)))
+    });
+    if let Some((from, to)) = segment.filter(|(from, to)| to - from > 0.01) {
+        seek(s, f64::from(from));
+        let clock = super::clock(s);
+        clock.preview_end = Some(f64::from(to) - 0.01);
+        clock.running = true;
+    }
+}
+
 /// Moves the playhead without building the window again.
-pub fn paint(s: &mut Ink) {
+pub fn paint(s: &mut Ink, now: f64, tx: &mut Tx) {
     let Some(sizes) = Sizes::of(s) else {
         s.ext.motion.timeline.said = None;
         return;
     };
-    let now = elapsed(s);
-    let shape = lanes::playhead(s, sizes, head(s, sizes));
+    let ms = head(s, sizes);
+    let shape = lanes::playhead(s, sizes, ms);
+    let held =
+        is_running(s) || s.ext.motion.timeline.scrubbing || s.ext.motion.timeline.hold.is_some();
+    let time = elapsed(s);
     let state = &mut s.ext.motion.timeline;
+    if sizes.wet {
+        state.trough.paint(sizes.x(ms), held, now, tx);
+    }
     state.head.set(shape);
-    if state.said.replace(now) != Some(now) {
+    if state.said.replace(time) != Some(time) {
         state.time.invalidate();
         state.values.invalidate();
     }
@@ -427,6 +568,76 @@ fn add_key(s: &mut Ink, of: &Of, property: &Animated, at: f32) {
     }
 }
 
+fn entrance(
+    animation: &mut Animation,
+    property: &Animated,
+    value: &KeyValue,
+    now: f64,
+) -> Option<usize> {
+    use ink_model::{Ease, Easing, Keyframe, Springy, Track};
+    let KeyValue::Number(rest) = *value else {
+        return None;
+    };
+    if ink().wet.is_none()
+        || animation.direction != ink_model::Playback::Normal
+        || animation.track(property).is_some()
+        || animation.ms < 1.
+    {
+        return None;
+    }
+    let start = match property.as_str() {
+        "x" => rest - 60.,
+        "y" => rest + 40.,
+        "scale" => rest * 0.8,
+        "rotation" => rest - 12.,
+        "opacity" => 0.,
+        _ => return None,
+    };
+    let ease = if property.as_str() == "opacity" {
+        Ease::Named(Easing::EaseOut)
+    } else {
+        Ease::Spring(Springy {
+            spring: ink_model::Spring {
+                stiffness: 260.,
+                damping: 22.,
+            },
+        })
+    };
+    let mut offset = (now as f32 - keys::start(animation)).max(0.);
+    if animation.ms - offset <= 1. {
+        offset = 0.;
+    }
+    let end = (offset + 500.).min(LONGEST_ANIMATION);
+    if end > animation.ms {
+        // Make room for the entrance without retiming the other properties.
+        for track in &mut animation.tracks {
+            for key in &mut track.keys {
+                key.at *= animation.ms / end;
+            }
+        }
+        animation.ms = end;
+    }
+    let from = offset / animation.ms;
+    let to = end / animation.ms;
+    animation.tracks.push(Track {
+        property: property.clone(),
+        relative: false,
+        keys: vec![
+            Keyframe {
+                at: from,
+                value: KeyValue::Number(start),
+                easing: Some(ease),
+            },
+            Keyframe {
+                at: to,
+                value: value.clone(),
+                easing: None,
+            },
+        ],
+    });
+    Some(1)
+}
+
 /// Starts to animate a property of the selected layer.
 fn add_track(s: &mut Ink, property: &Animated) {
     if !s.finish_drafts() {
@@ -444,18 +655,27 @@ fn add_track(s: &mut Ink, property: &Animated) {
     let name = keys::target(motion, property);
     let known = name.as_ref().and_then(|name| motion[name].known().cloned());
     let mut animation = known.unwrap_or_else(|| keys::fresh(0.));
-    let at = animation.place(now);
-    animation.record(property, at, value.clone(), value);
+    let entry = entrance(&mut animation, property, &value, now);
+    let index = entry.or_else(|| {
+        let at = animation.place(now);
+        animation.record(property, at, value.clone(), value);
+        let track = animation.track(property)?;
+        keys::key_at(&animation, track, at)
+    });
     let of = Of {
         layer: id,
         name: name.unwrap_or_else(|| keys::free_name(motion)),
     };
-    let track = animation.track(property);
-    let index = track.and_then(|track| keys::key_at(&animation, track, at));
     let base = s.revision();
     write(s, base, &of, "Animate property", Some(animation), true);
+    if s.revision() == base {
+        return;
+    }
     let added = index.map(|index| (property.clone(), index));
     pick(s, &of, added.into_iter().collect());
+    if entry.is_some() {
+        preview_curve(s);
+    }
 }
 
 /// Plays a share of the selected layer from start to end once, in this many milliseconds, and shows
@@ -524,6 +744,11 @@ fn property_label(label: &str) -> &str {
 
 /// The name of a property, with the part of the layer it belongs to.
 pub fn title(node: &ink_model::Node, property: &Animated) -> String {
+    if ink().wet.is_some()
+        && let Some(label) = menus::label(property)
+    {
+        return t(label).to_owned();
+    }
     let mut known = animatable(node).into_iter();
     let Some(entry) = known.find(|entry| entry.property == *property) else {
         return property.to_string();
@@ -556,14 +781,17 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     if checks::is_open(s) {
         body = body.child(checks::build(s, layer, sizes));
     } else if moving(s).next().is_none() {
-        body = body.child(empty(s));
+        body = body.child(empty(s, sizes).key("timeline-empty"));
     } else if covers {
         body = body.child(side::build(s, layer, sizes, sizes.width));
     } else {
         body = body.child(lanes::build(s, sizes));
+        if sizes.wet && !sizes.is_wide() {
+            body = body.children(side::popup(s, layer));
+        }
         if sizes.is_wide() {
             let edge = [0., 0., 0., 1.];
-            let side = side::build(s, layer, sizes, SIDE);
+            let side = side::build(s, layer, sizes, sizes.side);
             body = body.child(side.border_sides(edge, k.c.border_base));
         }
     }
@@ -582,7 +810,11 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         .on_key(key)
         .child(header(s, layer, sizes))
         .child(body);
-    Some(panel)
+    Some(if sizes.wet {
+        panel.border_sides([0., 0., 1., 0.], k.c.border_base)
+    } else {
+        panel
+    })
 }
 
 fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
@@ -609,7 +841,7 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
             let Some(sizes) = Sizes::of(s) else {
                 return el();
             };
-            row().w(50.).h(HEADER - 2.).items_center().child(
+            row().w_full().h(HEADER - 2.).items_center().child(
                 text(seconds(head(s, sizes)))
                     .font(k.ty.mono)
                     .color(k.c.text_base)
@@ -617,10 +849,14 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
             )
         });
     let has_motion = moving(s).next().is_some();
-    let length = (sizes.is_wide() && has_motion).then(|| {
+    let length = ((sizes.is_wide() || sizes.wet && sizes.width >= 560.) && has_motion).then(|| {
         let length = format!("of {}", seconds(sizes.span));
-        text(length).ml(3.).font(k.ty.ui).color(k.c.text_muted)
+        let font = if sizes.wet { k.ty.mono } else { k.ty.ui };
+        text(length).ml(3.).font(font).color(k.c.text_muted)
     });
+    if sizes.wet && sizes.width >= 560. {
+        return menus::header(s, layer, sizes, play, time, length);
+    }
     let curve = (!sizes.is_wide() && has_motion && !checks::is_open(s)).then(|| {
         let shows = state.shows_side;
         let toggle = mini(
@@ -643,7 +879,20 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
         .w_full()
         .h(HEADER)
         .shrink_by(0.)
-        .px(if tight { 4. } else { 8. })
+        .pl(if tight {
+            4.
+        } else if sizes.wet {
+            16.
+        } else {
+            8.
+        })
+        .pr(if tight {
+            4.
+        } else if sizes.wet {
+            10.
+        } else {
+            8.
+        })
         .items_center()
         .border_sides([1., 0., 1., 0.], k.c.border_base)
         .children(play)
@@ -669,6 +918,14 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
 fn auto_key(s: &Ink, tight: bool) -> El {
     let k = &*kit();
     let on = s.ext.motion.timeline.armed;
+    if ink().wet.is_some() && !tight {
+        return crate::widgets::labeled_switch(on, t("Auto-key"))
+            .on_toggle(|s: &mut Ink| arm(s))
+            .build()
+            .key("timeline/auto-key")
+            .mr(8.)
+            .help(t("Turn edits to layers into keys at the playhead"));
+    }
     let dot = el().size(10., 10.);
     let (dot, color) = if on {
         (dot.fill(k.c.danger.icon), k.c.danger.fg)
@@ -775,15 +1032,17 @@ fn add_menu(s: &Ink, layer: &mut Vec<El>, width: f32) -> El {
             },
         ));
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour_up(&menu_kit(), layer)
 }
 
-fn empty(s: &Ink) -> El {
+fn empty(s: &Ink, sizes: Sizes) -> El {
     let k = &*kit();
-    let hint = if s.single().is_some() {
-        "Press + to animate a property of the selected layer."
-    } else {
-        "Select a layer, then press + to animate one of its properties."
+    let quick = sizes.wet && sizes.width >= WIDE && !s.ext.motion.timeline.shows_side;
+    let hint = match (quick, s.single().is_some()) {
+        (true, true) => "Choose Animate, then pick a property.",
+        (true, false) => "Select a layer, then choose Animate.",
+        (false, true) => "Press + to animate a property of the selected layer.",
+        (false, false) => "Select a layer, then press + to animate one of its properties.",
     };
     col()
         .w_full()
@@ -822,6 +1081,17 @@ fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             change(s, &of, "Move keys", |animation| {
                 lanes::nudge(animation, &keys, step)
             });
+        }
+        Key::Escape if ink().wet.is_some() => {
+            if s.ext.motion.timeline.hold.is_some() {
+                let_go(s);
+            } else if checks::is_open(s) {
+                checks::close(s);
+            } else if s.ext.motion.timeline.picks.take().is_none() {
+                toggle(s, tx);
+                return true;
+            }
+            tx.focus(PANEL, false);
         }
         Key::Escape => {
             s.ext.motion.timeline.picks = None;

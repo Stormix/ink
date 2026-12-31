@@ -5,13 +5,16 @@ pub const BROWSER: f32 = 380.;
 pub const INSPECTOR: f32 = 220.;
 pub const TOOL: f32 = 34.;
 pub const BAR: f32 = 32.;
+pub const WET_BAR: f32 = 34.;
+pub const WET_RAIL: f32 = 38.;
+pub const WET_TOOL_HEIGHT: f32 = 31.;
+pub const SHORT_ACTIONS: f32 = 121.;
 pub const CAPTION: f32 = 40.;
 pub const GAP: f32 = 10.;
 pub const LINE: f32 = 46.;
 const EDGE: f32 = 12.;
 const DOCK: f32 = 16.;
 const TOP: f32 = 20.;
-const TOOLS_TOP: f32 = TOP + BAR + DOCK;
 const ZOOM: f32 = 108.;
 const ASK: f32 = 440.;
 const CARD_TOP: f32 = 124.;
@@ -50,6 +53,7 @@ pub struct Window {
     pub right: Option<Right>,
     pub expanded: bool,
     pub timeline: bool,
+    pub wet: bool,
     pub pins: usize,
     pub tabs: f32,
     pub page: f32,
@@ -64,6 +68,15 @@ pub struct Window {
 pub struct Dock {
     pub bounds: Rect,
     pub count: usize,
+}
+
+pub fn rail_break(index: usize) -> bool {
+    matches!(index, 2 | 7)
+}
+
+fn wet_rail_height(pins: usize) -> f32 {
+    let breaks = (0..=pins).filter(|&i| rail_break(i)).count();
+    6. + WET_TOOL_HEIGHT * (pins + 1) as f32 + pins as f32 + 8. * breaks as f32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +113,7 @@ impl Window {
     }
 
     pub fn place(&self) -> Place {
+        let bar = if self.wet { WET_BAR } else { BAR };
         let w = self.size[0].max(760.);
         let h = self.size[1].max(480.);
         let [leading, trailing] = self.controls;
@@ -126,7 +140,7 @@ impl Window {
             }
         });
         let right_panel = self.right.map(|_| {
-            let y = if self.expanded { TOP + BAR + EDGE } else { 0. };
+            let y = if self.expanded { TOP + bar + EDGE } else { 0. };
             Rect::new(w - right_width, y, right_width, h - y)
         });
         let left = if open { left_width + DOCK } else { EDGE };
@@ -142,14 +156,16 @@ impl Window {
         };
         let start = if open { left } else { corner.end() + EDGE };
         let end = right.min(caption.x - if self.expanded { DOCK } else { EDGE });
-        let actions_width = if self.right.is_none() {
+        let actions_width = if self.wet && w < 1300. {
+            SHORT_ACTIONS
+        } else if self.right.is_none() && !self.wet {
             7. * TOOL
         } else {
             6. * TOOL
         };
         let full = end - start >= 332. + 20. + actions_width && (open || w >= 960.);
         let width = if full { actions_width } else { TOOL };
-        let actions = Rect::new(end - width, TOP, width, BAR);
+        let actions = Rect::new(end - width, TOP, width, bar);
         let available = actions.x - 20. - start;
         let width = self.tabs.min(available).max(0.);
         let center = if self.expanded {
@@ -160,12 +176,14 @@ impl Window {
             (left + end + EDGE / 2.) / 2.
         };
         let centered = (center - width / 2.).round();
-        let x = if centered + width > actions.x - 20. {
+        let x = if self.wet {
+            centered.min(actions.x - 16. - width).max(start)
+        } else if centered + width > actions.x - 20. {
             start
         } else {
             centered.max(start)
         };
-        let tabs = Rect::new(x, TOP, width, BAR);
+        let tabs = Rect::new(x, TOP, width, bar);
         let mut place = Place {
             left_width,
             left_most,
@@ -185,7 +203,7 @@ impl Window {
                 let height = self.message.min(h - CARD_TOP);
                 Rect::new(0., h - height, left_width, height)
             }),
-            insets: [left, TOP + BAR, w - right, EDGE],
+            insets: [left, TOP + bar, w - right, EDGE],
         };
         if !self.expanded {
             place.canvas(self, w, h);
@@ -196,17 +214,24 @@ impl Window {
 
 impl Place {
     fn canvas(&mut self, window: &Window, w: f32, h: f32) {
-        let foot_y = h - EDGE - BAR;
-        let zoom = Rect::new(self.right - ZOOM, foot_y, ZOOM, BAR);
+        let bar = self.actions.h;
+        let tools_top = TOP + bar + DOCK;
+        let (foot_gap, zoom_width, rail) = if window.wet {
+            (14., 116., WET_RAIL)
+        } else {
+            (EDGE, ZOOM, TOOL)
+        };
+        let foot_y = h - foot_gap - bar;
+        let zoom = Rect::new(self.right - zoom_width, foot_y, zoom_width, bar);
         let page = Rect::new(
             self.left,
             foot_y,
             window.page.min(zoom.x - self.left - EDGE),
-            BAR,
+            bar,
         );
         let mut bottom = foot_y;
         if self.left_width == 0. {
-            let start = self.left + TOOL + EDGE;
+            let start = self.left + rail + EDGE;
             let width = ASK.min(self.right - start);
             let x = ((self.left + self.right - width) / 2.).floor().max(start);
             let beside = x >= page.end() + EDGE && x + width <= zoom.x - EDGE;
@@ -220,27 +245,51 @@ impl Place {
             self.ask = Some(Rect::new(x, bottom, width, height));
         }
         // A temporary conversation can use the timeline's space in a short window.
-        if window.timeline && bottom >= TOOLS_TOP + TOOL + 2. * EDGE + MIN_TIMELINE {
-            let height = (bottom - EDGE - 218.).clamp(MIN_TIMELINE, 264.);
-            bottom -= EDGE + height;
-            self.timeline = Some(Rect::new(self.left, bottom, self.right - self.left, height));
+        let timeline_gap = if window.wet { 6. } else { EDGE };
+        if window.timeline && bottom >= tools_top + rail + 2. * EDGE + MIN_TIMELINE {
+            let target = match (window.wet, h < 800.) {
+                (true, true) => 240.,
+                (true, false) => 278.,
+                (false, _) => 264.,
+            };
+            let min_canvas = if window.wet { 220. } else { 218. };
+            let height = (bottom - timeline_gap - min_canvas).clamp(MIN_TIMELINE, target);
+            bottom -= timeline_gap + height;
+            let (start, end) = if window.wet {
+                (self.left_width, w - self.right_width)
+            } else {
+                (self.left, self.right)
+            };
+            self.timeline = Some(Rect::new(start, bottom, end - start, height));
         }
         let limit = self.timeline.map_or(foot_y - DOCK, |t| {
-            (t.y - if t.h == MIN_TIMELINE { 14. } else { DOCK }).max(TOOLS_TOP + TOOL)
+            (t.y - if t.h == MIN_TIMELINE { 14. } else { DOCK }).max(tools_top + rail)
         });
-        let slots = ((limit - TOOLS_TOP) / TOOL).floor() as usize;
-        let count = window.pins.min(slots.saturating_sub(1));
-        let height = (count + 1) as f32 * TOOL;
-        let y = ((h - height) / 2.)
-            .floor()
-            .min(limit - height)
-            .max(TOOLS_TOP);
+        let room = limit - tools_top;
+        let (count, height, center) = if window.wet {
+            let mut count = window.pins.min((room / WET_TOOL_HEIGHT) as usize);
+            while count > 0 && wet_rail_height(count) > room {
+                count -= 1;
+            }
+            let height = wet_rail_height(count);
+            (
+                count,
+                height,
+                (self.timeline.map_or(h, |t| t.y) - height) / 2.,
+            )
+        } else {
+            let slots = (room / TOOL).floor() as usize;
+            let count = window.pins.min(slots.saturating_sub(1));
+            let height = (count + 1) as f32 * TOOL;
+            (count, height, ((h - height) / 2.).floor())
+        };
+        let y = center.min(limit - height).max(tools_top);
         let tools = Dock {
-            bounds: Rect::new(self.left, y, TOOL, height),
+            bounds: Rect::new(self.left, y, rail, height),
             count,
         };
         self.foot = Some(Foot { page, zoom, tools });
-        self.insets = [tools.bounds.end(), TOP + BAR, w - self.right, h - bottom];
+        self.insets = [tools.bounds.end(), TOP + bar, w - self.right, h - bottom];
     }
 
     pub fn column(&self) -> f32 {
@@ -255,7 +304,7 @@ impl Place {
     pub fn overflow(&self) -> Rect {
         Rect::new(
             self.actions.end() - 228.,
-            self.actions.y + BAR + 6.,
+            self.actions.y + self.actions.h + 6.,
             228.,
             212.,
         )

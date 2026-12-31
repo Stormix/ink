@@ -37,6 +37,7 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         .then_some(first);
     let mut actions = Vec::new();
     let mut body = Vec::new();
+    let wet = ink().wet.is_some() && !compact;
     let rounded = every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true);
     let wide = crate::extensions::right_width(s) >= 272.;
     let axis = match position {
@@ -70,8 +71,30 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         linked_field(s, layer, "width", "width", "W", "Width"),
         linked_field(s, layer, "height", "height", "H", "Height"),
     );
-    let turn = field(s, "rotation", "Turn", "Rotation in degrees");
-    let last = if rounded {
+    let mut turn = field(s, "rotation", "Turn", "Rotation in degrees");
+    if wet && let Some(wet) = ink().wet {
+        let k = kit();
+        let mut dial = el()
+            .key("turn-dial")
+            .size(18., 18.)
+            .mr(10.)
+            .shrink_by(0.)
+            .fill(k.c.bg_base)
+            .border(1., k.c.border_base)
+            .a11y_hidden();
+        if let Ok(angle) = s.fields["rotation"].text.parse::<f32>() {
+            let (sin, cos) = angle.to_radians().sin_cos();
+            dial = dial.shape(Shape::new().line(
+                [9., 9.],
+                [9. + 7.5 * sin, 9. - 7.5 * cos],
+                2.,
+                LineCap::Butt,
+                wet.line,
+            ));
+        }
+        turn = turn.child(dial);
+    }
+    let last = if rounded && !wet {
         let label = if (wide && s.single().is_none()) || crate::extensions::right_width(s) >= 332. {
             "Corner"
         } else {
@@ -93,10 +116,25 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         .child(dimensions)
         .child(last);
     let mut group = row().key("place-values").gap(space::LABEL);
-    if wide && let Some(id) = s.single() {
+    if !wet
+        && wide
+        && let Some(id) = s.single()
+    {
         group = group.child(drawing(s, id, first).key("place-drawing"));
     }
-    body.push(group.child(values));
+    let mut sections = Vec::new();
+    let group = group.child(values);
+    if wet {
+        sections.push(group.px(space::EDGE).pb(10.));
+        if rounded {
+            body.push(
+                linked_field(s, layer, "radius", "radius", "Corner", "Corner radius")
+                    .h(space::REGULAR),
+            );
+        }
+    } else {
+        body.push(group);
+    }
     let fits = every(s, |n| {
         n.kind == Kind::Text || n.layout.direction != Direction::Free
     }) == Some(true);
@@ -149,7 +187,8 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     }
     body.extend(canvas_tools::limits(s, layer));
     body.extend(canvas_tools::scale(s));
-    vec![block("Position & size", "Place", false, actions, body)]
+    sections.push(block("Position & size", "Place", wet, actions, body));
+    sections
 }
 
 fn cells(a: El, b: El) -> El {

@@ -9,12 +9,11 @@ use rune_kit::ControlSize;
 use serde_json::json;
 
 use super::{
-    model,
     act, action,
     field::{self, Field, Part, build, first_paint, first_stack, linked, part_color, turn},
     glyphs, gradients,
     handles::{self, Mode},
-    images, mesh, patterns, picker,
+    images, mesh, model, patterns, picker,
     rows::{self, Entry},
     shaders::{self, Target},
     stack::{Spot, Stack, edit_look, edit_paint, edit_stack},
@@ -656,7 +655,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
             unfold(s, Some(spot));
         },
     );
-    let blends = select(
+    let blends = super::tiles::choose(
         s,
         layer,
         "paint-blend",
@@ -669,12 +668,13 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
                     .is_some_and(|other| other.blend == paint.blend)
             })
             .then_some(paint.blend.css()),
-        move |s, name, _| {
+        action(spot.stack),
+        move |s, ids, name| {
             let blend = blend(name);
-            change(s, spot, |paint, _| {
+            edit_paint(s, ids, spot, |paint, _| {
                 paint.blend = blend;
                 true
-            });
+            })
         },
     );
     body = body.child(pair(kinds, blends));
@@ -899,21 +899,20 @@ pub fn fills(s: &Ink, layer: &mut Vec<El>) -> El {
         let node = s.shown().node(id);
         node.map(|node| node.appearance.blend.css()) == current
     });
-    body.push(select(
+    body.push(super::tiles::choose(
         s,
         layer,
         "layer-blend",
         "Layer",
         &BLENDS,
         current.filter(|_| shared),
-        |s, name, _| {
+        "Change blend mode",
+        |s, ids, name| {
             let blend = blend(name);
-            act(s, "Change blend mode", |s, ids| {
-                edit_look(s, ids, |_, look| {
-                    look.blend = blend;
-                    Some(Default::default())
-                })
-            });
+            edit_look(s, ids, |_, look| {
+                look.blend = blend;
+                Some(Default::default())
+            })
         },
     ));
     section("Fill", buttons, body)

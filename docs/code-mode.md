@@ -12,6 +12,8 @@
 
 The tools for single operations, such as `inspect` and `apply`, are still there. See [Granular tools](#granular-tools).
 
+A design can disappear from `get_state` while the user has [paused agent access](agents.md#agent-access). A call on an existing connection can return `not_allowed`. Wait for the user to resume access, then read the current revision and permissions before continuing.
+
 ## Find a guide
 
 Use `read_skill({ query: "mobile" })` to search names and descriptions. If you already know the skill, open it directly. For a settings screen that should reuse existing controls, read the design guide and its component reference.
@@ -240,6 +242,8 @@ Send only the correction, with a new `request_id`:
 - `ink-mcp` keeps the last 32 snippets, up to 1 MiB, until it exits. Other sessions cannot see them.
 
 ## Test a prototype
+
+For a `go` action, set `transition.kind` to `"ink"` to reveal the destination with a wave. The `from` edge sets its direction and `ms` sets its duration. Set `design.prototype.fold` on a scrolling frame to limit its visible height in design units. In a text layer, `{48 * count}` displays a total as the prototype value `count` changes during playback.
 
 `Play` uses the design from a frame on, and `Replay` repeats its recorded tests. Both work on the design after the program's edits, so throw to keep an edit that breaks something from being committed.
 

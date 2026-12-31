@@ -1,6 +1,7 @@
+use crate::widgets::Button;
 use ink_owner::{Starter, explain};
 use rune::{El, Image, ImageCache, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use crate::{
     files::{self, Found, Loaded},

@@ -1,5 +1,7 @@
 //! Prototypes: links between screens on the canvas and in the inspector, and playing them.
 
+mod button;
+mod fold;
 mod inspect;
 mod links;
 mod player;
@@ -17,10 +19,11 @@ use crate::{
 };
 
 pub use crate::icons::PLAY;
+pub(crate) use button::insert::new_button;
 pub use inspect::{
     checkbox, finish as finish_typing, section, states::is_set as has_states, text_box,
 };
-pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
+pub use links::{End, cancel_drag, hover, is_over_handle, labels, overlay, pointer, wires};
 pub use player::{capture, full, is_drawn, is_full, panel, ready as can_play};
 pub use recording::watch;
 pub(crate) use start::{Intent, selected_name};
@@ -52,6 +55,9 @@ pub struct State {
     /// Links show on the canvas and can be drawn there.
     shown: bool,
     wire: Option<links::Wire>,
+    links: links::Animation,
+    fold: Option<fold::DragFold>,
+    button: button::Preview,
     /// The pointer is over the handle that starts a link.
     near: bool,
     player: Option<player::Player>,
@@ -100,7 +106,10 @@ pub const ACTIONS: &[Action] = &[
 ];
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut rune::Tx) -> bool {
-    player::poll(s, now, tx) | recording::poll(s, now, tx)
+    button::poll(s, now, tx)
+        | player::poll(s, now, tx)
+        | recording::poll(s, now, tx)
+        | links::poll(s, now, tx)
 }
 
 /// Whether links are switched on.

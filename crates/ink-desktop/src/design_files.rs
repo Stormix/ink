@@ -47,6 +47,31 @@ pub fn token<'a>(owner: &Owner, name: &'a str, variable: &'a Variable) -> Option
 
 pub fn input_for(id: &str, mode: &str) -> Option<String> {
     let (context, role) = id.split_once('/')?;
+    if mode == "wet" {
+        let input = match (context, role) {
+            (_, "color/border_focus" | "color/border_active") | ("ink", "guide" | "tip") => "line",
+            ("ink", "selection_fill" | "measure") => "edge",
+            ("ink", "row") | (_, "color/layer_04" | "color/pressed") => "chosen",
+            (_, "color/layer_03" | "color/border_strong") => "track",
+            (_, "color/text_faint") => "dim",
+            (_, "color/danger/fg" | "color/danger/icon" | "color/danger/border") => "error",
+            ("menu", "color/hover") => "blue",
+            ("menu", "metrics/popup_row/height") => "menu_row",
+            ("menu", "metrics/menu/padding") => "menu_padding",
+            ("ink", "field") => return Some("input/standard/dark/bar".into()),
+            ("ink", "field_hover") => return Some("input/standard/dark/secondary".into()),
+            (_, "color/layer_02" | "color/bg_button_neutral") => {
+                return Some("input/standard/dark/edge".into());
+            }
+            (_, "type/body/size") | ("ink", "type/reading/size") => "type/reading/size",
+            (_, "type/body_medium/size") | ("ink", "type/title/size" | "type/panel_title/size") => {
+                "type/title/size"
+            }
+            ("ink", "type/display/size") => "type/display/size",
+            _ => return input_for(id, "dark"),
+        };
+        return Some(format!("input/wet/{input}"));
+    }
     let blume = mode == "blume";
     if matches!(mode, "dark" | "light") {
         let input = match (context, role) {

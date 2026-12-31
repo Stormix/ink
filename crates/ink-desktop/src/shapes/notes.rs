@@ -1,8 +1,9 @@
 //! Sticky notes: colored frames with a text, which can be handed to a connected harness.
 
+use crate::widgets::Button;
 use ink_model::{Command, Direction, Fill, Kind, Layout, Node, Note, NoteStatus, Rect, Sizing};
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 use serde_json::json;
 
 use super::shape_patch;
@@ -10,7 +11,7 @@ use crate::{
     canvas, edit,
     settings::{self, t},
     state::{Ink, is_virtual, new_id, patch},
-    theme::kit,
+    theme::{ink, kit},
     widgets::{is_tight, section, select_names},
 };
 
@@ -45,7 +46,10 @@ pub fn ready(s: &Ink) -> Result<(), &'static str> {
 
 /// Puts a note on the page itself, so it stays out of the frames it talks about.
 pub fn create(s: &mut Ink, area: Rect, clicked: bool, tx: &mut Tx) {
-    let (width, height) = if clicked {
+    let wet = ink().wet.is_some();
+    let (width, height) = if wet && clicked {
+        (168., 60.)
+    } else if clicked {
         SIZE
     } else {
         (area.width.max(80.), area.height.max(60.))
@@ -59,7 +63,7 @@ pub fn create(s: &mut Ink, area: Rect, clicked: bool, tx: &mut Tx) {
         y: area.y,
         width,
         height,
-        radius: 4.,
+        radius: if wet { 0. } else { 4. },
         clip: true,
         fill: edit::solid(COLORS[s.ext.shapes.note_color % COLORS.len()].1),
         layout: Layout {
@@ -69,6 +73,10 @@ pub fn create(s: &mut Ink, area: Rect, clicked: bool, tx: &mut Tx) {
         },
         ..Node::default()
     };
+    if wet {
+        note.height_mode = Sizing::Fit;
+        note.flow.min_height = Some(height);
+    }
     note.shape.note = Some(Note::default());
     let label = label_node();
     let (id, inside) = (note.id.clone(), label.id.clone());
@@ -150,7 +158,10 @@ pub fn send(s: &mut Ink, to: Option<String>) {
             })
         });
     if blank {
-        s.say(t("This note is empty"), t("Write what the agent should do first"));
+        s.say(
+            t("This note is empty"),
+            t("Write what the agent should do first"),
+        );
         return;
     }
     update(s, "Send note", |note| Note {
@@ -231,7 +242,10 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     options.extend(&agents);
     // Someone who left is still named, or the note would look unaddressed.
     if !note.to.is_empty() && !agents.iter().any(|(id, _)| *id == note.to) {
-        let name = s.names.get(&note.to).map_or(note.to.as_str(), String::as_str);
+        let name = s
+            .names
+            .get(&note.to)
+            .map_or(note.to.as_str(), String::as_str);
         options.push((note.to.as_str(), name));
     }
     let to = select_names(
@@ -277,7 +291,7 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     if s.selection.len() == 1 {
         others.push(button("note-write", "Write", Ghost, write));
     }
-    let actions = if others.len() > 1 && is_tight() {
+    let actions = if others.len() > 1 && (is_tight() || ink().wet.is_some()) {
         let others = others.into_iter().map(|other| other.grow(1.).min_w(0.));
         col()
             .gap(8.)
@@ -286,16 +300,50 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     } else {
         row().gap(8.).child(main).children(others)
     };
-    Some(section(
-        "Sticky note",
-        vec![],
-        vec![
-            swatches,
-            to,
-            text(t(state)).font(k.ty.small).color(k.c.text_muted),
-            actions,
-        ],
-    ))
+    let mut body = vec![];
+    let state = text(t(state)).font(k.ty.small).color(k.c.text_muted);
+    if ink().wet.is_some() {
+        if s.selection.len() == 1 {
+            let message = first
+                .children
+                .iter()
+                .filter_map(|id| s.shown().node(id))
+                .find(|child| child.kind == Kind::Text)
+                .map(|child| child.text.as_str())
+                .unwrap_or_default();
+            let label = if message.is_empty() {
+                t("Write a note")
+            } else {
+                message
+            };
+            let preview = el()
+                .key("note-message")
+                .w_full()
+                .h(64.)
+                .padding(10.)
+                .fill(ink().field)
+                .clip_rounded(0.)
+                .role("button")
+                .label(t("Edit note"))
+                .keyboard_focus_only()
+                .on_press(write)
+                .child(
+                    text(label)
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .wrap_anywhere()
+                        .max_lines(2),
+                );
+            body.push(k.focus_ring(preview, 1., 2.));
+        }
+        body.push(swatches);
+        body.push(to);
+        body.push(row().child(state.padding(4.).fill(k.c.layer_01)));
+    } else {
+        body.extend([swatches, to, state]);
+    }
+    body.push(actions);
+    Some(section("Sticky note", vec![], body))
 }
 
 fn button(

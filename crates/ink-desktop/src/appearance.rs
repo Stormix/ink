@@ -26,31 +26,32 @@ mod patterns;
 mod picker;
 mod rows;
 mod sample;
+mod shader_author;
 mod shader_cost;
 mod shader_links;
-mod shader_author;
 mod shaders;
 mod stack;
 mod strength;
 mod stroke_shape;
 mod texture;
+mod tiles;
 mod watch;
 
 pub use color_space::is_wide_window;
-pub use hdr::{brighten, has_room, set_room};
 pub use field::{Dial, Field, color_code, commit_drafts};
 pub use handles::{knob, overlay};
-pub use light::page_section as light_section;
+pub use hdr::{brighten, has_room, set_room};
 pub use images::{
     Pending, load_pending, loading_images, missing_web_images, review_images, take_pixels,
     update_all as update_images,
 };
+pub use light::page_section as light_section;
 pub use masks::{can_mask, open as open_masks, use_as_mask};
-pub use patterns::pick as pick_pattern_layer;
 pub use model::{
     can_turn as can_turn_model, hint as model_hint, settle as settle_zoom,
     turn_selected as turn_selected_model, wheel,
 };
+pub use patterns::pick as pick_pattern_layer;
 pub use picker::{join, plain_color, split};
 pub use strength::strength;
 pub use watch::bar as changed_images;
@@ -65,6 +66,7 @@ use stack::{Spot, Stack};
 pub struct State {
     typing: field::Typing,
     picker: picker::State,
+    tile: Option<(&'static str, &'static str)>,
     /// The paint and the effect whose settings are unfolded.
     paint: Option<Spot>,
     effect: Option<usize>,

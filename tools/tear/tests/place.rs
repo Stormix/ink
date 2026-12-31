@@ -12,6 +12,7 @@ fn window(size: [f32; 2], left: Option<f32>, right: Option<(f32, f32)>) -> Windo
         right: right.map(|(least, saved)| Right { least, saved }),
         expanded: false,
         timeline: false,
+        wet: false,
         pins: 12,
         tabs: 332.,
         page: 85.88,
@@ -52,6 +53,47 @@ fn windows_editor_and_timeline() {
             assert_eq!(f.tools.bounds, rect(280., 229., 34., 442.));
             assert_eq!(p.insets, [314., 52., 288., 44.]);
         }
+    }
+}
+
+#[test]
+fn wet_floating_bars() {
+    let mut win = window([1440., 900.], Some(264.), Some((INSPECTOR, 272.)));
+    win.wet = true;
+    win.pins = 8;
+    let p = win.place();
+    let f = p.foot.unwrap();
+    assert_eq!(f.tools.bounds, rect(280., 295.5, 38., 309.));
+    assert_eq!(f.tools.count, 8);
+    assert_eq!(f.zoom, rect(1036., 852., 116., 34.));
+    assert_eq!(f.page, rect(280., 852., 85.88, 34.));
+    assert_eq!(p.tabs, rect(550., 20., 332., 34.));
+    assert_eq!(p.actions, rect(948., 20., 204., 34.));
+    win.size = [1100., 680.];
+    win.timeline = true;
+    let p = win.place();
+    let f = p.foot.unwrap();
+    let strip = p.timeline.unwrap();
+    assert_eq!(strip, rect(264., 386., 564., 240.));
+    assert_eq!(p.actions, rect(691., 20., 121., 34.));
+    assert!(p.actions.x >= p.tabs.end() + 16.);
+    assert!(f.tools.bounds.y + f.tools.bounds.h <= strip.y - 16.);
+    assert_eq!(f.tools.count, 7);
+}
+
+#[test]
+fn wet_timeline_leaves_room_for_the_canvas() {
+    let mut win = window([1440., 900.], Some(264.), Some((INSPECTOR, 272.)));
+    win.wet = true;
+    win.timeline = true;
+    for (height, expected) in [(900., 278.), (800., 278.), (799., 240.), (480., 206.)] {
+        win.size[1] = height;
+        let p = win.place();
+        let strip = p.timeline.unwrap();
+        assert_eq!(strip.h, expected);
+        assert_eq!(strip.y + p.insets[3], height);
+        let tools = p.foot.unwrap().tools.bounds;
+        assert!(tools.y + tools.h < strip.y);
     }
 }
 

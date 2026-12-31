@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use crate::widgets::Button;
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog};
+use rune_kit::{ButtonVariant, Dialog};
 
 use super::super::{preferences, t, tf};
 use crate::{

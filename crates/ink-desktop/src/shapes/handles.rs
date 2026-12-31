@@ -6,8 +6,7 @@ use serde_json::json;
 
 use super::{set_radius, shape_patch, simplest, text_path, turned};
 use crate::{
-    path,
-    settings,
+    path, settings,
     state::{Ink, Tool, patch},
     theme::ink,
 };
@@ -68,19 +67,24 @@ fn places(node: &Node, size: Rect, zoom: f32) -> Vec<(Grip, Point)> {
         Kind::Rectangle | Kind::Frame => {
             let radii = ink_paths::radii(node, w, h);
             let limit = w.min(h) / 2.;
-            [(0., 0., 1., 1.), (w, 0., -1., 1.), (w, h, -1., -1.), (0., h, 1., -1.)]
-                .into_iter()
-                .zip(radii)
-                .enumerate()
-                .map(|(index, ((x, y, right, down), radius))| {
-                    let away = radius.max(inset).min(limit);
-                    let at = Point {
-                        x: x + right * away,
-                        y: y + down * away,
-                    };
-                    (Grip::Corner(index), at)
-                })
-                .collect()
+            [
+                (0., 0., 1., 1.),
+                (w, 0., -1., 1.),
+                (w, h, -1., -1.),
+                (0., h, 1., -1.),
+            ]
+            .into_iter()
+            .zip(radii)
+            .enumerate()
+            .map(|(index, ((x, y, right, down), radius))| {
+                let away = radius.max(inset).min(limit);
+                let at = Point {
+                    x: x + right * away,
+                    y: y + down * away,
+                };
+                (Grip::Corner(index), at)
+            })
+            .collect()
         }
         Kind::Ellipse => {
             let arc = node.shape.arc.unwrap_or_default();
@@ -141,8 +145,23 @@ pub fn overlay(s: &Ink, mut shape: Shape) -> Shape {
     };
     let ink = ink();
     for (grip, at) in on_screen(s) {
-        let held = holding
-            .is_some_and(|held| std::mem::discriminant(&held) == std::mem::discriminant(&grip));
+        let held = holding.is_some_and(|held| {
+            if ink.wet.is_some() && matches!(grip, Grip::Corner(_)) {
+                held == grip
+            } else {
+                std::mem::discriminant(&held) == std::mem::discriminant(&grip)
+            }
+        });
+        if let Some(wet) = ink.wet {
+            let colors = if held {
+                [wet.blue, ink.handle]
+            } else {
+                [ink.handle, wet.blue]
+            };
+            shape =
+                crate::overlay::handle(shape, at, if held { 8. } else { 6. }, true, 1.5, colors);
+            continue;
+        }
         let fill = if held { ink.selection } else { ink.handle };
         shape = path::dot(shape, at, 6., fill, ink.selection);
     }

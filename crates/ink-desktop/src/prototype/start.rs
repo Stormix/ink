@@ -1,16 +1,85 @@
 //! Pick a starting screen without changing the designer's page or selection.
 
 use ink_scene::play;
-use rune::{El, Tx};
+use rune::{El, Tx, row, text};
 use rune_kit::{Menu, MenuItem};
+use serde_json::json;
 
 use super::{player, recording};
 use crate::{
     exports,
-    settings::t,
-    state::{Ink, Open},
-    theme::menu_kit,
+    settings::{t, tf},
+    state::{Ink, Open, patch},
+    theme::{ink, kit, menu_kit},
 };
+
+pub(super) fn labels(s: &Ink, out: &mut Vec<El>) {
+    let k = kit();
+    let selected = s.single().and_then(|id| s.shown().ancestry(id).last());
+    let screens = s.shown().document.roots.iter().filter_map(|id| {
+        s.shown()
+            .item(id)
+            .filter(|item| item.visible && !item.node.component && s.full().is_screen(id))
+    });
+    let first = screens
+        .clone()
+        .find(|item| item.node.design.start().is_some())
+        .or_else(|| screens.clone().next());
+    for item in screens {
+        let id = item.node.id.clone();
+        let start =
+            item.node.design.start().is_some() || first.is_some_and(|first| first.node.id == id);
+        if !start && selected != Some(id.as_str()) {
+            continue;
+        }
+        let [x, y, w, h] = s.view.rect(item.bounds);
+        let width = if start { 62. } else { 74. };
+        let label = if start { t("Start") } else { t("Start here") };
+        let title = name(&item.node).to_owned();
+        let action = if start {
+            "Play from {0}"
+        } else {
+            "Set {0} as a starting point"
+        };
+        let color = if start { ink().canvas } else { k.c.text_base };
+        out.push(
+            row()
+                .key(format!("prototype-start/{id}"))
+                .absolute(
+                    x + (w - width) * 0.5,
+                    y + h
+                        + if selected == Some(id.as_str()) {
+                            36.
+                        } else {
+                            8.
+                        },
+                )
+                .size(width, 24.)
+                .gap(4.)
+                .items_center()
+                .justify_center()
+                .fill(if start { k.c.text_base } else { ink().field })
+                .children(start.then(|| crate::icons::icon(&super::PLAY, 12.).color(color)))
+                .child(text(label).font(k.ty.small_medium).color(color).truncate())
+                .label(tf(action, &[&title]))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    if !s.finish_drafts() {
+                        return;
+                    }
+                    if start {
+                        s.cancel_preview();
+                        Intent::Play.run(s, tx, &id);
+                    } else {
+                        let value = json!({"prototype":{"start":{"name":title}}});
+                        s.apply(
+                            t("Set starting point"),
+                            s.set(&id, patch([("design", value)])),
+                        );
+                    }
+                }),
+        );
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Intent {
@@ -142,5 +211,5 @@ pub(super) fn chooser(s: &Ink, layer: &mut Vec<El>) {
             .on_select_tx(move |s: &mut Ink, tx| intent.run(s, tx, &id));
         menu = menu.item(item);
     }
-    menu.build_overlay(&menu_kit(), layer);
+    crate::wet::pour_overlay(menu, &menu_kit(), layer);
 }

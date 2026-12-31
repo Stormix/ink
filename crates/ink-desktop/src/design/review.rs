@@ -5,9 +5,10 @@ mod sync;
 
 use std::collections::BTreeMap;
 
+use crate::widgets::Button;
 use ink_model::design::library::{Choices, Difference, LibraryAction, LibraryChange, LibraryItem};
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
+use rune_kit::{ButtonVariant, Dialog, SegmentedControl};
 
 use super::{BOUND, Found, library, manager, note};
 use crate::{

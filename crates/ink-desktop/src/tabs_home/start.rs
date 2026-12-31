@@ -1,14 +1,18 @@
 //! A new sheet, a picture, or a page in the browser, each in its own draft.
 
+mod sizing;
+pub(crate) use sizing::{reset_sheet_picker, sheet_picker};
+
 use std::path::PathBuf;
 
+use crate::widgets::Button;
 use ink_agent::web::canvas::Site;
 use ink_model::{Document, Fill, ImageFit, Kind, Node};
 use rune::{
     Color, El, FileDialogOptions, Icon, LineCap, ScrollSpec, Shape, TextEdit, Tx, col, el, row,
     text,
 };
-use rune_kit::{Button, ButtonVariant, Dialog, TextInput};
+use rune_kit::{ButtonVariant, Dialog, TextInput};
 
 use super::layout::START as WIDTH;
 use crate::{
@@ -29,11 +33,17 @@ const ADDRESS: &str = "home-web-address";
 #[derive(Default)]
 pub(super) struct Start {
     selected: usize,
+    picker_hint: Option<Sheet>,
+    sizing: sizing::Drawing,
     web: Option<Web>,
     dropping: Option<String>,
 }
 
 impl Start {
+    pub(super) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        self.sizing.poll(now, tx)
+    }
+
     pub(super) fn address_open(&self) -> bool {
         self.web.is_some()
     }
@@ -62,6 +72,10 @@ const SHEETS: [Sheet; 6] = [
 ];
 
 impl Sheet {
+    fn size(self) -> [f32; 2] {
+        [f32::from(self.width), f32::from(self.height)]
+    }
+
     const fn new(name: &'static str, width: u16, height: u16) -> Self {
         Self {
             name,
@@ -80,19 +94,46 @@ impl Sheet {
 }
 
 fn make(s: &mut Ink) {
-    let sheet = SHEETS[s.home.start.selected];
+    let size = if ink().wet.is_some() {
+        s.home.start.sizing.size
+    } else {
+        SHEETS[s.home.start.selected].size()
+    };
+    create_sheet(s, size);
+}
+
+pub(crate) fn create_sheet(s: &mut Ink, size: [f32; 2]) {
+    add_sheet(s, size, Document::default());
+}
+
+pub(super) fn from_search(s: &mut Ink) {
+    let name = s.home.query.text.trim().to_owned();
+    add_sheet(
+        s,
+        SHEETS[0].size(),
+        Document {
+            name,
+            ..Document::default()
+        },
+    );
+}
+
+fn add_sheet(s: &mut Ink, size: [f32; 2], mut doc: Document) {
+    let name = SHEETS
+        .iter()
+        .find(|sheet| sheet.size() == size)
+        .map_or("Sheet", |sheet| sheet.name);
     let id = new_id("frame");
     let frame = Node {
         id: id.clone(),
         kind: Kind::Frame,
-        name: t(sheet.name).to_owned(),
-        width: f32::from(sheet.width),
-        height: f32::from(sheet.height),
+        name: t(name).to_owned(),
+        width: size[0],
+        height: size[1],
         clip: true,
         fill: edit::solid("#FFFFFF"),
         ..Node::default()
     };
-    let mut doc = Document::default();
     doc.roots.push(id.clone());
     doc.nodes.insert(id.clone(), frame);
     files::add_document(s, doc, vec![], move |s, tab| {
@@ -447,7 +488,10 @@ fn preset(index: usize, sheet: Sheet, active: bool) -> El {
     .key(format!("home-size-{}", sheet.name.to_ascii_lowercase()))
     .label(format!("{name}, {hint}"))
     .checked(active)
-    .on_press(move |s: &mut Ink| s.home.start.selected = index);
+    .on_press(move |s: &mut Ink, tx: &mut Tx| {
+        s.home.start.selected = index;
+        s.home.start.sizing.choose(sheet.size(), true, tx);
+    });
     if active { item.fill(ink().row) } else { item }
 }
 
@@ -459,80 +503,101 @@ fn source(
     press: fn(&mut Ink, &mut Tx),
 ) -> El {
     let k = &*kit();
-    choice(
+    let item = choice(
         t(label),
         icon(glyph, 16.).color(k.c.icon_base),
         hint,
-        space::REGULAR,
+        if ink().wet.is_some() {
+            27.
+        } else {
+            space::REGULAR
+        },
         k.c.text_weak,
     )
     .key(key)
-    .on_press(press)
+    .on_press(press);
+    crate::wet::quiet(key.to_owned(), crate::wet::From::Left, k.c.bg_base, item)
 }
 
 pub(super) fn view(s: &Ink, height: f32) -> El {
     let k = &*kit();
     let start = &s.home.start;
     let sheet = SHEETS[start.selected];
+    let wet = ink().wet.is_some();
     let compact = height < 700.;
-    let top = if compact { 50. } else { 52. };
-    let header = el()
-        .size(WIDTH, top)
-        .shrink_by(0.)
-        .child(
-            text(t("New sheet"))
-                .absolute(space::EDGE, 14.)
-                .w(110.)
-                .truncate()
-                .font(ink().panel_title),
-        )
-        .children((!compact).then(|| {
-            text(t("At one scale"))
-                .absolute(space::EDGE, 33.)
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
-        }));
+    let top = if wet {
+        50.
+    } else if compact {
+        50.
+    } else {
+        52.
+    };
+    let header = if wet {
+        start.sizing.header(top, s.window_controls.get()[1] > 0.)
+    } else {
+        el().size(WIDTH, top)
+            .shrink_by(0.)
+            .child(
+                text(t("New sheet"))
+                    .absolute(space::EDGE, 14.)
+                    .w(110.)
+                    .truncate()
+                    .font(ink().panel_title),
+            )
+            .children((!compact).then(|| {
+                text(t("At one scale"))
+                    .absolute(space::EDGE, 33.)
+                    .font(k.ty.mono)
+                    .color(k.c.text_muted)
+            }))
+    };
     let shortcut = Action::find("new")
         .map(|action| action.caps().join(" "))
         .unwrap_or_default();
     let body = col()
         .key("home-start-scroll")
         .w_full()
-        .h((height - top - FOOT).max(0.))
+        .h((height - top - if wet { 67. } else { FOOT }).max(0.))
         .px(space::EDGE)
         .scroll(ScrollSpec::default())
-        .children((!compact).then(|| study(sheet).mb(space::ROW)))
-        .children(
-            SHEETS
-                .into_iter()
-                .enumerate()
-                .map(|(i, sheet)| preset(i, sheet, start.selected == i)),
-        )
+        .children(wet.then(|| start.sizing.drawing().mb(9.)))
+        .children((!wet && !compact).then(|| study(sheet).mb(space::ROW)))
+        .children(SHEETS.into_iter().enumerate().map(|(i, sheet)| {
+            if wet {
+                start.sizing.preset(i, sheet)
+            } else {
+                preset(i, sheet, start.selected == i)
+            }
+        }))
         .child(
             text(t("Or start from"))
-                .h(25.)
-                .mt(space::GROUP)
+                .h(if wet { 22. } else { 25. })
+                .mt(if wet { 22. } else { space::GROUP })
                 .shrink_by(0.)
                 .font(k.ty.ui_medium),
         )
         .child(source(
             "home-web",
             "A web page",
-            t("Address"),
+            t(if wet { "address" } else { "Address" }),
             &icons::WEB,
             web,
         ))
         .child(source(
             "home-picture",
             "A picture",
-            t("Drop here"),
+            t(if wet { "drop it here" } else { "Drop here" }),
             &icons::IMAGE,
             choose_picture,
         ))
         .child(source(
             "home-open",
-            "Open file",
-            t("Ink, SVG, Pen…"),
+            if wet { "A file" } else { "Open file" },
+            t(if wet {
+                ".ink .svg .pen"
+            } else {
+                "Ink, SVG, Pen…"
+            }),
             &icons::OPEN,
             files::open,
         ))
@@ -557,30 +622,33 @@ pub(super) fn view(s: &Ink, height: f32) -> El {
             &icons::PLUS,
             tabs::new,
         ));
-    let footer = el()
-        .size(WIDTH, FOOT)
-        .fill(ink().context.ask)
-        .shrink_by(0.)
-        .child(
-            text(t(sheet.name))
-                .absolute(space::EDGE, 16.)
-                .font(k.ty.ui_medium),
-        )
-        .child(
-            text(format!("{} px", sheet.dimensions()))
-                .absolute(space::EDGE, 37.)
-                .font(k.ty.mono)
-                .color(k.c.text_weak),
-        )
-        .child(
-            Button::new(t("Make this sheet"))
-                .variant(ButtonVariant::Contrast)
-                .on_press(make)
-                .build(k)
-                .key("home-make")
-                .absolute(space::EDGE, 74.)
-                .size(240., 26.),
-        );
+    let footer = if wet {
+        start.sizing.footer()
+    } else {
+        el().size(WIDTH, FOOT)
+            .fill(ink().context.ask)
+            .shrink_by(0.)
+            .child(
+                text(t(sheet.name))
+                    .absolute(space::EDGE, 16.)
+                    .font(k.ty.ui_medium),
+            )
+            .child(
+                text(format!("{} px", sheet.dimensions()))
+                    .absolute(space::EDGE, 37.)
+                    .font(k.ty.mono)
+                    .color(k.c.text_weak),
+            )
+            .child(
+                Button::new(t("Make this sheet"))
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(make)
+                    .build(k)
+                    .key("home-make")
+                    .absolute(space::EDGE, 74.)
+                    .size(240., 26.),
+            )
+    };
     let panel = col()
         .key("home-start")
         .size(WIDTH, height)
@@ -589,11 +657,11 @@ pub(super) fn view(s: &Ink, height: f32) -> El {
         .child(header)
         .child(k.scroll_bar(body))
         .child(footer)
-        .child(
+        .children((!wet).then(|| {
             el().absolute(0., 0.)
                 .size(1., height)
-                .fill(k.c.border_muted),
-        );
+                .fill(k.c.border_muted)
+        }));
     if super::placement(s).docked {
         panel
     } else {

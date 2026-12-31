@@ -1,9 +1,10 @@
 //! The script panel and the inspector section for a generated frame.
 
+use crate::widgets::Button;
 use ink_model::Command;
 use ink_script::{Input, InputKind, PRESETS, Preset};
 use rune::{El, Key, ScrollSpec, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, Hsv, headless::ColorPicker};
+use rune_kit::{ButtonVariant, Hsv, headless::ColorPicker};
 use serde_json::{Value, json};
 
 use super::{BACK, Form, KEEP, Other, Place, RELOAD, SCRIPT, State, note, run, shelf};

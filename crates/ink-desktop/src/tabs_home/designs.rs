@@ -1,21 +1,22 @@
 //! Search and sort the library snapshot. File reads stay on Home's worker.
 
+use crate::wet::Pours;
+use crate::widgets::Button;
 use ink_owner::{Entry, Place, Sort};
 use rune::{El, Icon, Key, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton,
-    TextInput,
+    ButtonVariant, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton, TextInput,
 };
 
 use super::{
-    DESIGN_MENU_WIDTH, FirstLoad, Home, activity, ago, arrange, checkpoints,
+    DESIGN_MENU_WIDTH, FirstLoad, Home, activity, ago, arrange, chats, checkpoints,
     layout::{self, Layout},
     open, recovery, sample, size,
 };
 use crate::{
-    files, icons,
+    chat, files, icons,
     icons::icon,
-    settings::t,
+    settings::{t, tf},
     state::{Ink, Open},
     tabs,
     theme::{ink, kit, menu_kit},
@@ -115,7 +116,7 @@ fn sorting(s: &Ink, layer: &mut Vec<El>) -> El {
                 }),
         );
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 fn search(home: &Home) -> El {
@@ -146,11 +147,16 @@ fn search(home: &Home) -> El {
             .clear_button_label(t("Clear search"))
             .on_action(|s: &mut Ink, _| s.home.query.clear());
     }
-    input
+    let field = input
         .build(&kit())
         .key("home-search")
         .fill(ink().field)
-        .border(0., kit().c.border_strong)
+        .border(0., kit().c.border_strong);
+    if ink().wet.is_some() {
+        field.size(210., 28.)
+    } else {
+        field
+    }
 }
 
 fn matches(home: &Home) -> impl Iterator<Item = &Entry> {
@@ -176,52 +182,88 @@ fn interactive(element: El, focus_offset: f32) -> El {
 
 pub(super) fn toolbar(s: &Ink, layer: &mut Vec<El>, at: Layout) -> El {
     let k = &*kit();
+    let wet = ink().wet.is_some();
     let mut bar = row()
         .key("home-filter")
         .w_full()
         .h(28.)
         .items_center()
-        .gap(2.);
-    for (choice, key, label, width) in [
+        .gap(if wet { 0. } else { 2. });
+    let filters = [
         (Filter::Recent, "home-recent", "Recent", 62.),
         (Filter::Drafts, "home-drafts", "Drafts", 58.),
         (Filter::Checkpoints, "home-checkpoints", "Checkpoints", 90.),
         (Filter::Examples, "home-examples", "Examples", 76.),
-    ] {
+    ];
+    let glide = wet && !crate::settings::reduced_motion();
+    if glide {
+        let mut left = 0.;
+        for (choice, _, _, width) in filters {
+            if choice == s.home.filter {
+                bar = bar.child(
+                    el().key("home-filter-highlight")
+                        .absolute(left, 0.)
+                        .size(width - 1., 28.)
+                        .fill(ink().row)
+                        .inert()
+                        .animated_changes()
+                        .animate_layout()
+                        .frame_motion(rune::Curve::ease_in_out(0.2)),
+                );
+                break;
+            }
+            left += width - 1.;
+        }
+    }
+    for (choice, key, label, width) in filters {
         let active = s.home.filter == choice;
         let mut button = interactive(
             row()
                 .key(key)
-                .size(width, 26.)
+                .size(
+                    if wet { width - 1. } else { width },
+                    if wet { 28. } else { 26. },
+                )
                 .center()
                 .role("button")
                 .checked(active)
                 .label(t(label)),
             -2.,
         );
-        if active {
+        if active && !glide {
             button = button.fill(ink().row);
         }
-        bar = bar.child(
-            button
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    s.home.filter = choice;
-                    s.home.query.clear();
-                    if choice == Filter::Checkpoints {
-                        checkpoints::refresh(s);
-                    }
-                    tx.scroll_into_view("home-top");
-                })
-                .child(text(t(label)).font(k.ty.ui_medium).truncate().shrink()),
-        );
+        let button = button
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.home.filter = choice;
+                s.home.query.clear();
+                if choice == Filter::Checkpoints {
+                    checkpoints::refresh(s);
+                }
+                tx.scroll_into_view("home-top");
+            })
+            .child(
+                text(t(label))
+                    .font(if wet { k.ty.ui } else { k.ty.ui_medium })
+                    .color(if wet && !active {
+                        k.c.text_muted
+                    } else {
+                        k.c.text_base
+                    })
+                    .truncate()
+                    .shrink(),
+            );
+        let base = if active { ink().row } else { ink().canvas };
+        bar = bar.child(crate::wet::quiet(key, crate::wet::From::Foot, base, button));
     }
     if matches!(s.home.filter, Filter::Checkpoints | Filter::Examples) {
         return bar;
     }
-    bar = bar
-        .child(el().grow(1.))
-        .child(el().w(180.).child(search(&s.home)))
-        .child(sorting(s, layer).ml(6.).mr(4.));
+    bar = bar.child(el().grow(1.));
+    if !wet {
+        bar = bar.child(el().w(180.).child(search(&s.home)));
+    }
+    bar = bar.child(sorting(s, layer).ml(6.).mr(4.));
     for (list, key, glyph, label) in [
         (false, "home-grid", &icons::LAYOUT_GRID, "Grid view"),
         (true, "home-list", &LIST, "List view"),
@@ -247,7 +289,11 @@ pub(super) fn toolbar(s: &Ink, layer: &mut Vec<El>, at: Layout) -> El {
                 .child(icon(glyph, 16.).color(k.c.icon_base)),
         );
     }
-    bar
+    if wet {
+        bar.child(search(&s.home).ml(8.))
+    } else {
+        bar
+    }
 }
 
 fn heading(home: &Home, label: &str, sort: Sort) -> El {
@@ -389,7 +435,7 @@ fn short_path(entry: &Entry) -> String {
     location(entry)
 }
 
-fn more(entry: &Entry) -> El {
+pub(super) fn more(entry: &Entry) -> El {
     let place = entry.place.clone();
     let action_key = format!("actions/{}", key(&entry.place));
     IconButton::new(&icons::MORE)
@@ -412,7 +458,7 @@ fn more(entry: &Entry) -> El {
         .label(format!("{}: {}", t("Design actions"), entry.name))
 }
 
-fn open_target(body: El, entry: &Entry) -> El {
+pub(super) fn open_target(body: El, entry: &Entry) -> El {
     let pressed = entry.clone();
     let menu = entry.place.clone();
     let mut target = interactive(
@@ -474,8 +520,18 @@ fn list_row(home: &Home, entry: &Entry, width: f32) -> El {
         .child(more(entry).pin(None, Some(14.), Some(0.), None))
 }
 
-fn card(home: &Home, entry: &Entry, width: f32) -> El {
+fn card(home: &Home, entry: &Entry, width: f32, active: Option<&chats::Activity>) -> El {
     let k = &*kit();
+    let wet = ink().wet.is_some();
+    let height = if wet { 174. } else { 176. };
+    let agent = active
+        .and_then(|a| a.waiting.as_ref().or(a.working.as_ref()))
+        .map(|(_, conversation)| conversation);
+    let subtitle = match agent {
+        Some(agent) if agent.waiting => tf("{0} waits for you", &[&agent.name]),
+        Some(agent) => format!("{}, {}", agent.name, agent.status.unwrap_or(t("Working"))),
+        None => metadata(entry, home.sort),
+    };
     let image = if entry.missing {
         row()
             .size(width, 132.)
@@ -486,18 +542,20 @@ fn card(home: &Home, entry: &Entry, width: f32) -> El {
         picture(home, entry, width, 132.)
     };
     let body = col()
-        .size(width, 176.)
-        .child(image)
+        .size(width, height)
+        .child(crate::wet::edged(key(&entry.place), |edge| {
+            image.children(edge)
+        }))
         .child(
             text(entry.name.as_str())
-                .absolute(0., 138.)
+                .absolute(0., if wet { 140. } else { 138. })
                 .w(width - WEEK)
                 .font(k.ty.ui_medium)
                 .truncate(),
         )
         .child(
-            text(metadata(entry, home.sort))
-                .absolute(0., 156.)
+            text(subtitle)
+                .absolute(0., if wet { 158. } else { 156. })
                 .w(width - WEEK)
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
@@ -522,11 +580,17 @@ fn card(home: &Home, entry: &Entry, width: f32) -> El {
         .group_motion(fade, fade);
     col()
         .key(format!("card/{}", key(&entry.place)))
-        .size(width, 176.)
+        .size(width, height)
         .hover_group_focus()
         .child(open_target(body, entry))
-        .child(edge)
-        .child(activity::week(home, entry).absolute(width - WEEK, 144.))
+        .children(ink().wet.is_none().then_some(edge))
+        .child(if let (Some(agent), Some(wet)) = (agent, ink().wet) {
+            chat::agent_drop(agent.pair.unwrap_or_else(|| wet.agent(&agent.name)), 22.)
+                .absolute(width - 19., 137.)
+                .inert()
+        } else {
+            activity::week(home, entry).absolute(width - WEEK, 144.)
+        })
         .child(
             more(entry)
                 .absolute(width - 34., 6.)
@@ -694,23 +758,42 @@ pub(super) fn empty(title: &str, detail: &str) -> El {
 fn nothing(home: &Home, width: f32) -> El {
     let k = &*kit();
     if !home.query.text.trim().is_empty() {
-        return empty(t("No matching designs"), t("Try another name or location.")).child(
-            Button::new(t("Clear search"))
-                .on_press(|s: &mut Ink, tx: &mut Tx| {
-                    s.home.query.clear();
-                    tx.focus("home-search", true);
-                })
-                .build(k)
-                .key("home-clear")
-                .mt(9.)
-                .w(116.),
-        );
+        let clear = Button::new(t("Clear search"))
+            .on_press(|s: &mut Ink, tx: &mut Tx| {
+                s.home.query.clear();
+                tx.focus("home-search", true);
+            })
+            .build(k)
+            .key("home-clear")
+            .w(116.);
+        if ink().wet.is_some() {
+            return empty(
+                t("No matching designs"),
+                t("Try another name or start a new design."),
+            )
+            .child(
+                row().mt(9.).gap(8.).child(clear).child(
+                    Button::new(t("Create phone sheet"))
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(super::start::from_search)
+                        .build(k)
+                        .key("home-make-search"),
+                ),
+            );
+        }
+        return empty(t("No matching designs"), t("Try another name or location."))
+            .child(clear.mt(9.));
     }
     let drafts = home.filter == Filter::Drafts;
     let (title, detail) = if drafts {
         (
             "No drafts",
             "A new design stays here until you save it to a file.",
+        )
+    } else if ink().wet.is_some() {
+        (
+            "Draw a box or ask for something",
+            "Choose a size in New sheet or start a conversation in Chats.",
         )
     } else {
         (
@@ -740,7 +823,7 @@ fn nothing(home: &Home, width: f32) -> El {
                 ),
         )
         .children(
-            (!drafts && !home.dismissed)
+            (!drafts && !home.dismissed && ink().wet.is_none())
                 .then(|| sample::view(&home.covers, width, home.scale, true).mt(34.)),
         )
 }
@@ -790,6 +873,7 @@ pub(super) fn view(s: &Ink, at: Layout) -> El {
             .children(matches!(home.first_load, FirstLoad::Slow).then(|| placeholder(at, list)));
     }
     let mut shown: Vec<_> = matches(home).collect();
+    let active = chats::activity(s);
     if !recovered.is_empty() {
         if shown.is_empty() {
             return out;
@@ -811,9 +895,15 @@ pub(super) fn view(s: &Ink, at: Layout) -> El {
             .map(|(i, _)| i)
     {
         let first = shown.remove(index);
-        out = out
-            .child(latest(home, first, at.width, height))
-            .child(activity::today(home, first, at.width).mb(if at.docked { 24. } else { 16. }));
+        let gap = if at.docked { 24. } else { 16. };
+        out = if ink().wet.is_some() {
+            out.child(
+                activity::featured(s, first, at.width, height, active.get(&first.place)).mb(gap),
+            )
+        } else {
+            out.child(latest(home, first, at.width, height))
+                .child(activity::today(home, first, at.width).mb(gap))
+        };
     }
     if shown.is_empty() {
         return out;
@@ -827,12 +917,16 @@ pub(super) fn view(s: &Ink, at: Layout) -> El {
         )
     } else {
         designs
-            .gap(16.)
+            .gap(if ink().wet.is_some() { 20. } else { 16. })
             .children(shown.chunks(at.columns).map(|entries| {
                 row()
                     .key(format!("grid/{}", key(&entries[0].place)))
                     .gap(at.gap)
-                    .children(entries.iter().map(|entry| card(home, entry, at.card)))
+                    .children(
+                        entries
+                            .iter()
+                            .map(|entry| card(home, entry, at.card, active.get(&entry.place))),
+                    )
             }))
     })
 }

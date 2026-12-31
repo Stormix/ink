@@ -1,8 +1,10 @@
+use crate::wet::Pours;
+use crate::widgets::Button;
 use ink_agent::web::canvas::{Action, Shot};
 use rune::{
     Align, Cursor, Cx, Drag, El, Icon, Phase, SurfaceFit, TextEdit, Tx, col, el, row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, MenuItem};
+use rune_kit::{ButtonVariant, ControlSize, MenuItem};
 
 use super::{
     ADDRESS, Capture, PAGE, Page, cancel_capture, capture, close, close_tab, go, import, input,
@@ -407,7 +409,7 @@ fn width_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         }
         menu = menu.item(item);
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 fn capture_menu(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {

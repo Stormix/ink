@@ -9,6 +9,7 @@ use super::{
     },
     image_key,
 };
+use crate::widgets::Button;
 use crate::{
     design::small,
     icons,
@@ -22,7 +23,7 @@ use crate::{
 };
 use ink_scene::film::Cancel;
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 use std::{cell::RefCell, path::PathBuf, sync::Arc};
 
 #[derive(Default)]

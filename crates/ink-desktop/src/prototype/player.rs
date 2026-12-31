@@ -1,10 +1,15 @@
 //! Plays a prototype in a small window over the canvas, while everyone keeps editing.
 
+mod flight;
 mod motion;
+mod scroll;
+mod trail;
 
+use crate::wet::Pours;
 use std::sync::Arc;
 
-use ink_model::{Document, Motion, Point, Transition};
+use crate::widgets::Button;
+use ink_model::{Document, Edge, Motion, Point, Transition};
 use ink_scene::{
     Scene,
     deck::Picture,
@@ -14,7 +19,7 @@ use rune::{
     Cursor, Drag, El, Icon, Key, KeyEvent, Live, Phase, Pixels, Shape, TextEdit, Tx, WheelEvent,
     col, el, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 use self::motion::{Course, Reel, Still};
 use super::{BACK, LOCATE, OPTIONS, RESTART, SHRINK, recording};
@@ -22,19 +27,33 @@ use crate::{
     chat::place,
     icons,
     icons::icon,
-    settings::{self, ready::Ready, t, tf},
+    settings::{self, ready::Ready, t, tf, tn},
     state::{Ink, Open},
     theme::{ink, kit, menu_kit},
     typography,
     widgets::{bar, keyboard_button, mini, surface},
 };
 
-const HEADER: f32 = 42.;
+fn header_height() -> f32 {
+    if ink().wet.is_some() { 34. } else { 42. }
+}
+
+fn show_room(size: [f32; 2]) -> place::Rect {
+    if ink().wet.is_none() {
+        return place::show_room(size);
+    }
+    place::Rect {
+        x: 48.,
+        y: 74.,
+        w: (size[0] - 96.).max(1.),
+        h: (size[1] - 148.).max(1.),
+    }
+}
 /// The smallest and the first size of the part that shows the design.
 const LEAST: [f32; 2] = [250., 180.];
 const FIRST: [f32; 2] = [420., 560.];
 /// Seconds that a missed click shows what can be clicked.
-const HINT: f64 = 0.9;
+const HINT: f64 = 0.7;
 /// Seconds that a message stays.
 const MESSAGE: f64 = 3.5;
 /// Screens drawn ahead of a click.
@@ -155,6 +174,10 @@ pub struct Player {
     crew: Arc<()>,
     /// Where the pointer is on the stage.
     pub(super) pointer: Option<[f32; 2]>,
+    scroll: scroll::Gesture,
+    drop_at: Option<([f32; 2], f64)>,
+    drop_age: Live<f32>,
+    flight: Option<flight::Flight>,
     /// The screen came to the pointer instead of the other way around.
     arrived: bool,
     /// Until when delays on the screen have run.
@@ -220,8 +243,20 @@ pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::S
         keep_focus(tx);
         return;
     }
-    let screen = snapshot.scene.get(first).map(|item| item.local);
-    let screen = screen.map_or(FIRST, |local| [local.width, local.height]);
+    let screen = snapshot.scene.get(first).map_or(FIRST, |item| {
+        let mut height = item.local.height;
+        if ink().wet.is_some()
+            && item
+                .node
+                .design
+                .scroll()
+                .is_some_and(|scroll| scroll.axes()[1])
+            && let Some(fold) = item.node.design.fold()
+        {
+            height = height.min(fold);
+        }
+        [item.local.width, height]
+    });
     let (place, size, fits) = first_place(s, screen);
     s.ext.prototype.player = Some(Player {
         tab: s.tab_id,
@@ -238,6 +273,10 @@ pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::S
         cue: None,
         crew: Arc::new(()),
         pointer: None,
+        scroll: scroll::Gesture::default(),
+        drop_at: None,
+        drop_age: Live::new(0.),
+        flight: None,
         arrived: false,
         passed: tx.clock(),
         width: Width::Drawn,
@@ -263,6 +302,7 @@ pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::S
         draggable: false,
         moves: false,
     });
+    flight::begin(s, tx, flight::Route::Open);
     keep_focus(tx);
 }
 
@@ -272,7 +312,23 @@ fn first_place(s: &Ink, screen: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
     let gutter = ink().gutter;
     let [left, top, right, bottom] = s.insets();
     let [width, height] = s.view.size;
-    let free = [width - left - right, height - top - bottom - HEADER];
+    if ink().wet.is_some() {
+        let available = width - left - right;
+        let h = (height - 150.).clamp(240., 600.) - header_height();
+        let w = (h * screen[0] / screen[1].max(1.))
+            .round()
+            .clamp(260., 460.)
+            .min(available.max(240.));
+        return (
+            [(width - right - w).max(gutter), top.max(70.)],
+            [w - 2., h],
+            available >= 240. && height >= 310.,
+        );
+    }
+    let free = [
+        width - left - right,
+        height - top - bottom - header_height(),
+    ];
     let most = [
         FIRST[0].max(free[0] * 0.55).min(free[0]),
         FIRST[1].min(free[1]),
@@ -286,7 +342,9 @@ fn first_place(s: &Ink, screen: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
 
 pub fn close(s: &mut Ink, tx: &mut Tx) {
     recording::discard(s);
-    s.ext.prototype.player = None;
+    if !flight::begin(s, tx, flight::Route::Close) {
+        s.ext.prototype.player = None;
+    }
     tx.blur();
 }
 
@@ -299,6 +357,9 @@ impl Player {
         self.running = None;
         self.cue = None;
         self.hint = None;
+        self.drop_at = None;
+        self.flight = None;
+        self.scroll = scroll::Gesture::default();
         self.message = None;
         self.clickable = false;
         self.draggable = false;
@@ -338,14 +399,20 @@ impl Player {
         self.width = Width::Drawn;
     }
 
+    fn viewport(&self) -> Viewport {
+        Viewport::new(self.stage(), self.display)
+    }
+
     /// Points per unit of a screen.
     pub(super) fn ratio(&self, screen: [f32; 2]) -> f32 {
-        ratio(self.stage(), screen)
+        self.viewport().ratio(screen)
     }
 
     /// Where a screen goes on the stage, on whole pixels so it stays sharp.
     pub(super) fn spot(&self, screen: [f32; 2]) -> [f32; 4] {
-        spot(self.stage(), self.display, screen)
+        let mut area = self.viewport().spot(screen);
+        area[1] += self.scroll.over;
+        area
     }
 
     /// A place on the stage as a point of the current screen.
@@ -389,7 +456,7 @@ impl Player {
             self.ease(cue, view, now);
             return;
         }
-        let place = (self.stage(), self.display);
+        let viewport = self.viewport();
         if let Some(running) = &mut self.running
             && running.since.is_none()
         {
@@ -398,8 +465,7 @@ impl Player {
                 self.document.clone(),
                 [cue.from, view],
                 running.course.clone(),
-                place.0,
-                place.1,
+                viewport,
                 now,
             ));
         }
@@ -470,8 +536,7 @@ impl Player {
                 self.document.clone(),
                 [from, view],
                 running.course.clone(),
-                self.stage(),
-                self.display,
+                self.viewport(),
                 now,
             )
         });
@@ -629,6 +694,9 @@ impl Player {
     /// Lets the delays on the screen run, which wait while it moves. True when one ended.
     fn wait(&mut self, now: f64) -> bool {
         let ms = ((now - std::mem::replace(&mut self.passed, now)) * 1000.) as f32;
+        if self.flight.is_some() {
+            return false;
+        }
         if self.running.is_none() {
             self.session.advance(ms);
         }
@@ -784,7 +852,19 @@ impl Player {
     fn tell(&mut self, problem: Problem, now: f64) {
         let message = match problem {
             Problem::NoInteraction => {
-                self.hint = Some(now + HINT);
+                if self
+                    .view
+                    .as_ref()
+                    .is_some_and(|view| view.hotspots().next().is_none())
+                {
+                    let seconds = if ink().wet.is_some() { 2.2 } else { MESSAGE };
+                    self.message = Some((
+                        t("Nothing on this screen is linked yet").into(),
+                        now + seconds,
+                    ));
+                } else {
+                    self.hint = Some(now + HINT);
+                }
                 return;
             }
             Problem::NothingBefore => "There is no earlier screen",
@@ -876,7 +956,15 @@ impl Player {
 
     /// Puts both screens where they are when a move is this far along.
     fn pose(&self, step: &Move, progress: f32) {
-        let stage = self.stage();
+        let mut stage = self.stage();
+        if step.transition.kind == Motion::Push
+            && ink().wet.is_some()
+            && let Some(running) = &self.running
+            && let Some(from) = self.size_of(&running.from)
+            && let Some(to) = self.size_of(&running.to)
+        {
+            stage[0] = (self.spot(from)[2] + self.spot(to)[2]) / 2. + 60.;
+        }
         let (shifts, opacity) = step.pose(progress);
         for (live, shift) in self.shifts.iter().zip(shifts) {
             live.set([shift[0] * stage[0], shift[1] * stage[1]]);
@@ -896,22 +984,39 @@ impl Player {
     }
 }
 
-/// Points per unit of a screen that has to fit on the stage.
-fn ratio(stage: [f32; 2], [width, height]: [f32; 2]) -> f32 {
-    (stage[0] / width).min(stage[1] / height).min(1.)
+#[derive(Clone, Copy)]
+struct Viewport {
+    stage: [f32; 2],
+    display: f32,
+    max_zoom: f32,
 }
 
-/// Where a screen goes on the stage, on whole pixels of the display.
-fn spot(stage: [f32; 2], display: f32, screen: [f32; 2]) -> [f32; 4] {
-    let ratio = ratio(stage, screen);
-    let snap = |value: f32| (value * display).round() / display;
-    let [width, height] = screen.map(|side| snap(side * ratio));
-    [
-        snap((stage[0] - width) / 2.),
-        snap((stage[1] - height) / 2.),
-        width,
-        height,
-    ]
+impl Viewport {
+    fn new(stage: [f32; 2], display: f32) -> Self {
+        Self {
+            stage,
+            display,
+            max_zoom: if ink().wet.is_some() { 3. } else { 1. },
+        }
+    }
+
+    fn ratio(self, [width, height]: [f32; 2]) -> f32 {
+        (self.stage[0] / width)
+            .min(self.stage[1] / height)
+            .min(self.max_zoom)
+    }
+
+    fn spot(self, screen: [f32; 2]) -> [f32; 4] {
+        let ratio = self.ratio(screen);
+        let snap = |value: f32| (value * self.display).round() / self.display;
+        let [width, height] = screen.map(|side| snap(side * ratio));
+        [
+            snap((self.stage[0] - width) / 2.),
+            snap((self.stage[1] - height) / 2.),
+            width,
+            height,
+        ]
+    }
 }
 
 /// Runs a transition back to where it came from, from where it is now.
@@ -943,13 +1048,42 @@ fn back(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn restart(s: &mut Ink, tx: &mut Tx) {
-    with(s, recording::restart);
+    with(s, |player| {
+        let fade = ink().wet.is_some()
+            && player.animates()
+            && !recording::is_on(player)
+            && player.watch.is_none();
+        let from = player.shown.clone();
+        recording::restart(player);
+        if fade && player.picture(&from).is_some() {
+            player.fit();
+            let to = player.session.shot();
+            if from != to {
+                let step = Move {
+                    from: from.screen.clone(),
+                    to: to.screen.clone(),
+                    reversed: false,
+                    transition: Transition {
+                        ms: 260.,
+                        ..Transition::default()
+                    },
+                };
+                player.running = Some(Running::new(step, from, to, None, tx.clock()));
+            }
+        }
+    });
     keep_focus(tx);
 }
 
 fn press(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
+    if flight::leaving(s) {
+        return;
+    }
     let now = tx.clock();
     let at = [d.x, d.y];
+    if scroll::drag(s, d, tx) {
+        return;
+    }
     match d.phase {
         Phase::Down => {
             keep_focus(tx);
@@ -958,12 +1092,12 @@ fn press(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
             }
             with(s, |player| {
                 player.pointer = Some(at);
-                // A press while the next screen is still arriving belongs to neither of them.
                 if player.is_moving() {
-                    if player.running.as_ref().is_some_and(|r| r.since.is_none()) {
-                        return;
+                    // Finish on the destination without replaying a rapid second click on it.
+                    if ink().wet.is_some() {
+                        player.land();
                     }
-                    player.land();
+                    return;
                 }
                 player.hush();
                 // It meets what the layer shows under the pointer.
@@ -994,6 +1128,11 @@ fn release(s: &mut Ink, at: [f32; 2], tx: &mut Tx) {
         }
         player.hush();
         address = recording::release(player, at, now);
+        if player.outcome.moved.is_some() && player.animates() && ink().wet.is_some() {
+            player.drop_at = Some((at, now));
+            player.drop_age.set(0.);
+            tx.wake_at(now);
+        }
     });
     if let Some(address) = address
         && tx.open_url(&address).is_err()
@@ -1013,7 +1152,10 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         s.ext.prototype.player = None;
         return true;
     }
-    let mut changed = false;
+    let mut changed = flight::poll(s, now, tx);
+    let Some(player) = &mut s.ext.prototype.player else {
+        return true;
+    };
     player.display = tx.scale();
     let calm = !player.animates();
     player.session.set_calm(calm);
@@ -1026,11 +1168,31 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         );
         s.renderer.discard(previous);
         player.failed.clear();
+        if ink().wet.is_some()
+            && !recording::is_on(player)
+            && player.watch.is_none()
+            && player.scene.get(player.session.screen()).is_none()
+        {
+            s.ext.prototype.player = None;
+            s.say(t("The sheet you were playing is gone"), "");
+            return true;
+        }
         // The screen can have another size, so the pointer is elsewhere on it.
         player.arrived = true;
         changed = true;
     }
     player.settle(now);
+    changed |= scroll::poll(player, now, tx);
+    if let Some((_, since)) = player.drop_at {
+        let age = ((now - since) / 0.45) as f32;
+        if calm || age >= 1. || ink().wet.is_none() {
+            player.drop_at = None;
+            changed = true;
+        } else {
+            player.drop_age.set(age);
+            tx.wake_at(now);
+        }
+    }
     changed |= advance(player, now, tx);
     let typing = player.typing.as_ref().map(|typing| typing.layer.clone());
     player.follow_focus();
@@ -1099,6 +1261,10 @@ fn advance(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
         return roll(player, now, tx);
     }
     let course = running.course.clone();
+    if !animates && running.since.is_some() {
+        player.land();
+        return true;
+    }
     let Some(since) = running.since else {
         // Wait on the old screen until the next one is drawn, or can't be.
         let ready = |shot: &Shot| {
@@ -1358,13 +1524,20 @@ fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             if used {
                 return true;
             }
-            if expanded {
+            if expanded && ink().wet.is_none() {
                 toggle_expanded(s, tx);
             } else {
                 close(s, tx);
             }
         }
         Key::Backspace | Key::Left => back(s, tx),
+        Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
+            scroll::key(s, &e.key, tx)
+        }
+        Key::Text(text) if text.eq_ignore_ascii_case("l") => {
+            let now = tx.clock();
+            with(s, |player| player.tell(Problem::NoInteraction, now));
+        }
         Key::Text(text) if e.mods.shift && text.eq_ignore_ascii_case("e") => {
             if s.ext.prototype.player.as_ref().is_some_and(|p| p.expanded) {
                 toggle_expanded(s, tx);
@@ -1389,6 +1562,20 @@ pub(super) fn keep_focus(tx: &mut Tx) {
 /// act on it.
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let expanded = s.ext.prototype.player.as_ref().is_some_and(|p| p.expanded);
+    if flight::leaving(s) {
+        return expanded || tx.focused() == Some(STAGE);
+    }
+    if s.ext.prototype.player.is_some()
+        && (expanded || tx.focused() == Some(STAGE))
+        && !tx.text_focused()
+        && e.mods.cmd
+        && !e.mods.alt
+        && !e.mods.shift
+        && matches!(e.key, Key::Enter)
+    {
+        toggle_expanded(s, tx);
+        return true;
+    }
     if !expanded {
         return false;
     }
@@ -1418,10 +1605,15 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn toggle_expanded(s: &mut Ink, tx: &mut Tx) {
-    with(s, |player| {
-        player.expanded = !player.expanded;
-        player.land();
-    });
+    with(s, Player::land);
+    if s.ext.prototype.player.as_ref().is_some_and(|p| p.expanded) {
+        if !flight::begin(s, tx, flight::Route::Shrink) {
+            with(s, |player| player.expanded = false);
+        }
+    } else {
+        with(s, |player| player.expanded = true);
+        flight::begin(s, tx, flight::Route::Expand);
+    }
     keep_focus(tx);
 }
 
@@ -1431,7 +1623,7 @@ fn within(s: &Ink, [x, y]: [f32; 2], size: [f32; 2]) -> [f32; 2] {
     let top = s.insets()[1];
     [
         x.clamp(0., (width - size[0]).max(0.)),
-        y.clamp(top, (height - HEADER).max(top)),
+        y.clamp(top, (height - header_height()).max(top)),
     ]
 }
 
@@ -1477,10 +1669,15 @@ fn resize(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
             } else {
                 [d.dx, d.dy]
             };
-            let most = [width - x, height - y - HEADER];
+            let most = [width - x, height - y - header_height()];
+            let least = if ink().wet.is_some() {
+                [238., 240. - header_height()]
+            } else {
+                LEAST
+            };
             player.size = [
-                (w + by[0]).min(most[0]).max(LEAST[0]),
-                (h + by[1]).min(most[1]).max(LEAST[1]),
+                (w + by[0]).min(most[0]).max(least[0]),
+                (h + by[1]).min(most[1]).max(least[1]),
             ];
         }
     });
@@ -1497,6 +1694,7 @@ fn tool(
 
 fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
     let k = kit();
+    let wet = ink().wet.is_some();
     let screen = player.session.screen();
     let name = player.scene.get(screen).map(|item| item.node.name.clone());
     let name = name.unwrap_or_else(|| t("Deleted screen").into());
@@ -1514,20 +1712,28 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
             .label(t("Back"))
             .disabled(true)
             .on_background_press(|_: &mut Ink, tx: &mut Tx| keep_focus(tx))
-            .child(icon(&BACK, 16.).color(k.c.text_faint.alpha(0.5)))
+            .child(icon(&BACK, 16.).color(if wet {
+                k.c.text_base.alpha(0.35)
+            } else {
+                k.c.text_faint.alpha(0.5)
+            }))
     };
     let full = player.expanded;
     let restart_button = || tool("player-restart", &RESTART, "Restart", restart);
     let mut head = row()
         .key("player-header")
         .w_full()
-        .h(if full { place::BAR } else { HEADER })
+        .h(if full && !wet {
+            place::BAR
+        } else {
+            header_height()
+        })
         .shrink_by(0.)
         .px(if full { 3. } else { 8. })
         .gap(2.)
         .items_center()
         .child(back_button);
-    if !full {
+    if !full || wet {
         head = head.child(restart_button());
     }
     if records {
@@ -1542,12 +1748,21 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
                 .min_w(0.)
                 .truncate(),
         );
-        if full && player.watch.is_none() {
+        if full && !wet && player.watch.is_none() {
             head = head.children(screen_count(player));
         }
     }
     if full {
-        head = head.child(restart_button());
+        if !wet {
+            head = head.child(restart_button());
+        } else if !records {
+            head = head.child(tool(
+                "player-show-links",
+                &icons::LINK,
+                "Show links",
+                show_links,
+            ));
+        }
         head = if records {
             head.child(tool(
                 "player-expand",
@@ -1558,6 +1773,9 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
         } else {
             head.child(options(s, player, layer))
         };
+        if wet {
+            return head.child(tool("player-close", &icons::CLOSE, "Close player", close));
+        }
         let stop = keyboard_button(
             k.interactive(
                 row()
@@ -1645,7 +1863,7 @@ fn clear_view(s: &mut Ink) {
 pub(super) fn covers(s: &Ink, [x, y]: [f32; 2]) -> bool {
     s.ext.prototype.player.as_ref().is_some_and(|player| {
         let ([left, top], [width, height]) = (player.place, player.size);
-        (left..=left + width).contains(&x) && (top..=top + height + HEADER).contains(&y)
+        (left..=left + width).contains(&x) && (top..=top + height + header_height()).contains(&y)
     })
 }
 
@@ -1693,7 +1911,7 @@ fn print(player: &Player, key: String, still: &Still) -> El {
     let Some((sizes, along)) = still.between else {
         return sheet(key, player.spot(still.size)).pixels(&still.pixels);
     };
-    let ([x, y], ratio) = motion::between(player.stage(), player.display, sizes, along);
+    let ([x, y], ratio) = motion::between(player.viewport(), sizes, along);
     // Whole pixels, as the picture has.
     let snap = |value: f32| (value * player.display).round() / player.display;
     let [width, height] = still.size.map(|side| snap(side * ratio));
@@ -1718,18 +1936,21 @@ fn moving(player: &Player, running: &Running) -> Option<[Option<El>; 2]> {
 }
 
 /// Darkens the screen while a frame that does so slides over it.
-fn shade(player: &Player, over: &Shot) -> Option<El> {
+fn shade(player: &Player, under: &Shot, over: &Shot) -> Option<El> {
     let dims = over.sheets.last().is_some_and(|sheet| sheet.overlay.dim);
-    if !over.top_only || !dims {
+    let slide = ink().wet.is_some()
+        && !over.top_only
+        && player.running.as_ref()?.course.step.transition.kind == Motion::Slide;
+    if !slide && (!over.top_only || !dims) {
         return None;
     }
-    let [x, y, width, height] = player.spot(player.size_of(over)?);
+    let [x, y, width, height] = player.spot(player.size_of(if slide { under } else { over })?);
     Some(
         el().key("screen-shade")
             .absolute(x, y)
             .size(width, height)
             .instant_changes()
-            .fill(kit().c.black.alpha(0.4))
+            .fill(kit().c.black.alpha(if slide { 0.6 } else { 0.4 }))
             .live_opacity(&player.shade),
     )
 }
@@ -1855,9 +2076,14 @@ fn hints(player: &Player) -> Option<El> {
     let mut shape = Shape::new();
     for area in view.hotspots() {
         let [x, y, w, h] = [area.x, area.y, area.width, area.height].map(|side| side * ratio);
-        let filled = shape.rect([x, y, w, h], ink.selection.alpha(0.16));
+        let (fill, edge, stroke) = ink
+            .wet
+            .map_or((ink.selection.alpha(0.16), ink.selection, 1.5), |wet| {
+                (wet.blue.alpha(0.4), wet.pale, 2.)
+            });
+        let filled = shape.rect([x, y, w, h], fill);
         let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-        shape = crate::overlay::outline(filled, corners, 1.5, ink.selection);
+        shape = crate::overlay::outline(filled, corners, stroke, edge);
     }
     Some(
         el().key("player-hints")
@@ -1933,6 +2159,32 @@ fn caption(player: &Player) -> Option<El> {
     )
 }
 
+fn ripple(player: &Player) -> Option<El> {
+    let ([x, y], _) = player.drop_at?;
+    let wet = ink().wet?;
+    let drop =
+        rune::ElementShader::new(include_str!("player/drop.wgsl")).live_f32(&player.drop_age);
+    Some(
+        el().key("player-drop")
+            .absolute(x - 22., y - 22.)
+            .size(44., 44.)
+            .radius(22.)
+            .fill(wet.blue)
+            .shader(drop),
+    )
+}
+
+pub(super) fn ink_wave(transition: Transition, progress: &Live<f32>) -> rune::ElementShader {
+    let from = transition.from;
+    let vertical = matches!(from, Edge::Top | Edge::Bottom);
+    let reverse = matches!(from, Edge::Right | Edge::Bottom);
+    rune::ElementShader::new(include_str!("player/ink.wgsl"))
+        .live_f32(progress)
+        .uniform_f32(u8::from(vertical) as f32)
+        .uniform_f32(u8::from(reverse) as f32)
+        .uniform_f32(transition.ms / 1000.)
+}
+
 fn stage(player: &Player) -> El {
     let k = kit();
     let mut stage = el()
@@ -1982,6 +2234,9 @@ fn stage(player: &Player) -> El {
             let papers = moving(player, running);
             let papers = papers.unwrap_or_else(|| [paper(player, &running.from, None), None]);
             stage = stage.children(papers.into_iter().flatten());
+            if let Some(reel) = &running.reel {
+                stage = stage.children(reel.trail(player));
+            }
         }
         Some(Running {
             course,
@@ -1995,10 +2250,25 @@ fn stage(player: &Player) -> El {
             } else {
                 (from, to)
             };
-            stage = stage
-                .children(paper(player, under, Some(0)))
-                .children(shade(player, over))
-                .children(paper(player, over, Some(1)));
+            stage = stage.children(paper(player, under, Some(0)));
+            if course.step.transition.kind == Motion::Ink {
+                let wave = ink_wave(course.step.transition, &player.shade);
+                stage = stage.child(
+                    el().key("player-ink")
+                        .absolute(0., 0.)
+                        .w_full()
+                        .h_full()
+                        .fill(ink().canvas)
+                        .children(paper(player, over, None))
+                        .shader(wave),
+                );
+            } else {
+                stage = stage.children(shade(player, under, over)).children(paper(
+                    player,
+                    over,
+                    Some(1),
+                ));
+            }
         }
         Some(Running { from, .. }) if !from.top_only => {
             stage = stage.children(paper(player, from, None));
@@ -2009,7 +2279,9 @@ fn stage(player: &Player) -> El {
     // It stays through every move of a frame on top, or it would lose what is typed next.
     stage
         .children(typing(player))
+        .children(scroll::indicator(player))
         .children(hints(player))
+        .children(ripple(player))
         .children(recording::pointer(player))
         .children(caption(player))
 }
@@ -2077,12 +2349,18 @@ fn values(player: &Player) -> Option<El> {
     Some(list)
 }
 
+fn show_links(s: &mut Ink, tx: &mut Tx) {
+    with(s, |player| player.tell(Problem::NoInteraction, tx.clock()));
+    keep_focus(tx);
+}
+
 /// Where to start, how wide the screen is and what else to show.
 fn options(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
     let open = s.open == Some(Open::Select(MENU));
     let k = kit();
     let trigger = k
         .interactive(row().key(MENU).size(28., 28.).center().radius(k.radius.sm))
+        .label(t("Player options"))
         .child(icon(&OPTIONS, 16.).color(k.c.text_muted));
     let mut menu = Menu::new(MENU)
         .label(t("Player options"))
@@ -2093,10 +2371,20 @@ fn options(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
             s.open = (s.open != Some(Open::Select(MENU))).then_some(Open::Select(MENU));
         })
         .on_close(|s: &mut Ink| s.open = None);
-    if player.expanded {
+    if player.expanded && ink().wet.is_none() {
         menu = menu.placement(Placement::TopEnd);
     }
     if open {
+        if !player.expanded && ink().wet.is_some() {
+            menu = menu.item(
+                MenuItem::new(t("Show links"))
+                    .key("player-show-links")
+                    .on_select_tx(|s: &mut Ink, tx| {
+                        s.open = None;
+                        show_links(s, tx);
+                    }),
+            );
+        }
         if player.expanded {
             menu = menu
                 .item(
@@ -2164,7 +2452,7 @@ fn options(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
         });
         menu = menu.separator().item(record);
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 fn widths() -> Vec<Width> {
@@ -2220,10 +2508,32 @@ fn wheel(s: &mut Ink, e: WheelEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn player_label(s: &Ink, player: &Player) -> String {
+    let name = player
+        .scene
+        .get(player.session.screen())
+        .map_or(t("Deleted screen"), |item| item.node.name.as_str());
+    let links = player
+        .view
+        .as_ref()
+        .map_or(0, |view| view.hotspots().count());
+    tf(
+        "Playing {0} in {1}, {2}",
+        &[
+            name,
+            crate::tabs::title(s, player.tab),
+            &tn(links, "{0} link", "{0} links"),
+        ],
+    )
+}
+
 /// The player floating over the canvas.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     super::start::chooser(s, layer);
     let player = s.ext.prototype.player.as_ref()?;
+    if player.expanded {
+        return expanded(s, player).map(|view| view.absolute(0., 0.));
+    }
     let k = kit();
     let [x, y] = within(s, player.place, player.size);
     let [width, height] = player.size;
@@ -2240,17 +2550,18 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         .w(width + 2.)
         .clip_rounded(k.radius.xl)
         .role("group")
-        .label(t("Prototype player"))
+        .label(player_label(s, player))
         .child(header(s, player, layer).border_sides([0., 0., 1., 0.], k.c.border_base))
         .child(stage(player).size(width, height))
         .children(values(player));
-    Some(
+    Some(flight::animate(
+        player,
         el().key("player-window")
             .absolute(x, y)
             .instant_changes()
             .child(panel)
             .child(corner),
-    )
+    ))
 }
 
 /// Whether the player covers the whole window.
@@ -2262,20 +2573,34 @@ pub fn is_full(s: &Ink) -> bool {
 /// The player over the whole window.
 pub fn full(s: &Ink) -> Option<El> {
     let player = s.ext.prototype.player.as_ref()?;
-    if !player.expanded || s.confirm.is_some() {
+    if !player.expanded || s.confirm.is_some() || player.flight.is_some() {
+        return None;
+    }
+    expanded(s, player)
+}
+
+fn expanded(s: &Ink, player: &Player) -> Option<El> {
+    if s.confirm.is_some() {
         return None;
     }
     let k = kit();
     let mut layer = vec![];
     let head = header(s, player, &mut layer);
-    let room = place::show_room(s.view.size);
-    let bounds = place::show_controls(
+    let room = show_room(s.view.size);
+    let mut bounds = place::show_controls(
         s.view.size,
         if recording::is_on(player) { 360. } else { 302. },
     );
-    Some(
+    if ink().wet.is_some() {
+        bounds.y = 20.;
+        bounds.h = header_height();
+    }
+    Some(flight::animate(
+        player,
         col()
             .key("player-full")
+            .role("group")
+            .label(player_label(s, player))
             .hit()
             .on_background_press(|_: &mut Ink, tx: &mut Tx| keep_focus(tx))
             .w_full()
@@ -2321,5 +2646,5 @@ pub fn full(s: &Ink) -> Option<El> {
                     .child(head),
             )
             .children(layer),
-    )
+    ))
 }

@@ -2,10 +2,11 @@
 
 use std::{cmp::Reverse, collections::HashMap};
 
+use crate::widgets::Button;
 use ink_engine::Entry;
 use ink_model::Comment;
 use rune::{El, Icon, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::{dismiss_pin, holder, resolve};
 use crate::{

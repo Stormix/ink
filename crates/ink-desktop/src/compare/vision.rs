@@ -1,10 +1,12 @@
+use crate::wet::Pours;
+use crate::widgets::Button;
 use ink_model::{Document, Rect};
 use ink_review::{
     lint::tokens::PaintUse,
     responsive::vision::{Pair, Vision},
 };
 use rune::{Color, El, Pixels, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, SegmentedControl};
+use rune_kit::{ButtonVariant, ControlSize, Menu, MenuItem, SegmentedControl};
 
 use super::{View, pixels};
 use crate::{
@@ -275,7 +277,7 @@ fn picker(s: &Ink, view: &View, i: usize, width: f32, menus: &mut Vec<El>) -> El
         .child(
             col()
                 .w((width - 92. - ROW).max(1.))
-                .child(menu.build(&menu_kit(), menus)),
+                .child(menu.pour(&menu_kit(), menus)),
         )
         .child(jump)
 }

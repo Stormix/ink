@@ -324,6 +324,8 @@ pub enum Motion {
     Push,
     /// The next screen moves over this one.
     Slide,
+    /// A wave reveals the next screen from the chosen side.
+    Ink,
     /// Layers that are in both move to their new places, and the rest fades.
     Morph,
 }
@@ -461,10 +463,18 @@ fn check_actions(trigger: &str, actions: &[Value], depth: usize) -> Result<(), S
                 }
                 match overlay.transition.known().map(|known| known.kind) {
                     Some(Motion::Push) => {
-                        return Err("push moves both screens. Use slide for something on top".into());
+                        return Err(
+                            "push moves both screens. Use slide for something on top".into()
+                        );
+                    }
+                    Some(Motion::Ink) => {
+                        return Err("ink changes screens. Use slide for something on top".into());
                     }
                     Some(Motion::Morph) => {
-                        return Err("morph is for go and change, because nothing on top was there before".into());
+                        return Err(
+                            "morph is for go and change, because nothing on top was there before"
+                                .into(),
+                        );
                     }
                     _ => {}
                 }
@@ -498,7 +508,7 @@ fn check_ease(transition: &Transition) -> Result<(), String> {
     if !(0. ..=LONGEST_TRANSITION).contains(&transition.ms) {
         return Err(format!("ms must be from 0 to {LONGEST_TRANSITION}"));
     }
-    if matches!(transition.kind, Motion::Push | Motion::Slide) {
+    if matches!(transition.kind, Motion::Push | Motion::Slide | Motion::Ink) {
         return Err("the screen stays, so use morph, dissolve or instant".into());
     }
     Ok(())
@@ -816,7 +826,11 @@ impl Node {
         let master = self.master.as_ref();
         let said = master
             .and_then(|master| self.overrides.get_mut(master))
-            .and_then(|root| root.get_mut("design")?.get_mut("prototype")?.get_mut(RECORDED));
+            .and_then(|root| {
+                root.get_mut("design")?
+                    .get_mut("prototype")?
+                    .get_mut(RECORDED)
+            });
         let own = self.design.prototype.get_mut(RECORDED);
         for tests in own.into_iter().chain(said) {
             if let Value::Object(tests) = tests {
@@ -865,9 +879,7 @@ impl Node {
     /// The layer without what it does in a prototype, which never shows.
     pub fn artwork(&self) -> Cow<'_, Self> {
         let design = &self.design;
-        if design.interactions.is_empty()
-            && design.prototype.is_empty()
-            && design.motion.is_empty()
+        if design.interactions.is_empty() && design.prototype.is_empty() && design.motion.is_empty()
         {
             return Cow::Borrowed(self);
         }

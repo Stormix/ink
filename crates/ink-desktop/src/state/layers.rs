@@ -78,6 +78,10 @@ pub struct Listed {
     pub resting: Option<(String, f64)>,
     /// The part of the context menu that is open.
     pub submenu: Option<&'static str>,
+    pub quick_action: Option<&'static str>,
+    pub question: TextEdit,
+    /// First visible sibling and pointer height while ordering layers in the menu.
+    pub pile_drag: Option<(usize, f32)>,
 }
 
 #[derive(Default)]

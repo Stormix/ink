@@ -5,11 +5,12 @@ mod place;
 pub mod spacing;
 pub mod tidy;
 
+use crate::widgets::Button;
 use ink_model::{
     Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing,
 };
 use rune::{El, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 use serde_json::{Value, json};
 
 use crate::{
@@ -269,6 +270,11 @@ fn write(s: &Ink, id: &str, key: &str, text: &str) -> Option<Vec<Command>> {
             )])
         }
         _ => {
+            let text = if key == "rotation" && ink().wet.is_some() {
+                text.strip_suffix('°').unwrap_or(text).trim_end()
+            } else {
+                text
+            };
             return write_number(s, id, node, key, settings::number(text)?);
         }
     };
@@ -312,10 +318,14 @@ fn write_number(s: &Ink, id: &str, node: &Node, key: &str, value: f32) -> Option
                 index,
                 position,
             };
-            return Some(vec![Command::EditPath {
+            if position == anchor.position {
+                return Some(vec![]);
+            }
+            let commands = vec![Command::EditPath {
                 id: id.into(),
                 edit,
-            }]);
+            }];
+            return Some(crate::path::editing_commands(s, id, commands));
         }
         _ => return None,
     };
@@ -667,13 +677,19 @@ fn options(s: &Ink, layer: &mut Vec<El>, compact: bool) -> El {
 
 fn selection_header(s: &Ink, first: &Node, options: El) -> El {
     let k = &*kit();
-    let head = col().px(EDGE).pb(space::ROW);
-    let title = row().h(space::REGULAR).items_center().gap(space::LABEL);
+    let wet = ink().wet.is_some() && !settings::prefs().compact;
+    let head = col().px(EDGE).pb(if wet { 12. } else { space::ROW });
+    let gap = if ink().wet.is_some() {
+        9.
+    } else {
+        space::LABEL
+    };
+    let title = row().h(space::REGULAR).items_center().gap(gap);
     let detail = |label: String| {
         text(label)
             .font(k.ty.ui)
             .color(k.c.text_muted)
-            .ml(22.)
+            .ml(16. + gap)
             .min_w(0.)
             .truncate()
     };
@@ -693,7 +709,7 @@ fn selection_header(s: &Ink, first: &Node, options: El) -> El {
                     .child(icon(&icons::LAYERS, 16.).color(k.c.icon_muted))
                     .child(
                         text(tn(s.selection.len(), "{0} layer", "{0} layers"))
-                            .font(k.ty.ui_medium)
+                            .font(selection_title())
                             .color(k.c.text_base)
                             .grow(1.)
                             .min_w(0.)
@@ -701,10 +717,12 @@ fn selection_header(s: &Ink, first: &Node, options: El) -> El {
                     )
                     .child(options),
             )
-            .child(detail(if s.selection.len() > 3 {
-                tf("{0}…", &[&names])
-            } else {
-                names
+            .children((!wet).then(|| {
+                detail(if s.selection.len() > 3 {
+                    tf("{0}…", &[&names])
+                } else {
+                    names
+                })
             }));
     };
     let parent = shown
@@ -744,7 +762,7 @@ fn selection_header(s: &Ink, first: &Node, options: El) -> El {
             .child(name_field(s))
             .child(options),
     )
-    .child(detail(caption))
+    .children((!wet).then(|| detail(caption)))
     .children(recent_edit(s, id))
 }
 
@@ -775,36 +793,38 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
     } else {
         format!("{who}: {}", t(&entry.label))
     };
-    Some(
-        k.interactive(
-            row()
-                .key("inspect-edit")
-                .mt(space::FIELD)
-                .h(space::BAR)
-                .px(8.)
-                .gap(8.)
-                .items_center()
-                .radius(k.radius.sm)
-                .fill(ink().row)
-                .role("button")
-                .label(format!("{}: {caption}", t("History")))
-                .help(tf("{0}, revision {1}", &[&caption, &revision.to_string()]))
-                .keyboard_focus_only()
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    crate::extensions::show_edit(s, tx, revision)
-                })
-                .child(crate::theme::stripe(s.colors.pair(&entry.author)))
-                .child(
-                    text(caption)
-                        .font(k.ty.ui_medium)
-                        .color(ink().on_row)
-                        .grow(1.)
-                        .min_w(0.)
-                        .truncate(),
-                )
-                .child(icon(&icons::CHEVRON_RIGHT, 12.).color(ink().on_row)),
-        ),
-    )
+    let button = k.interactive(
+        row()
+            .key("inspect-edit")
+            .mt(space::FIELD)
+            .h(space::BAR)
+            .px(8.)
+            .gap(8.)
+            .items_center()
+            .radius(k.radius.sm)
+            .fill(ink().row)
+            .role("button")
+            .label(format!("{}: {caption}", t("History")))
+            .help(tf("{0}, revision {1}", &[&caption, &revision.to_string()]))
+            .keyboard_focus_only()
+            .on_press(move |s: &mut Ink, tx: &mut Tx| crate::extensions::show_edit(s, tx, revision))
+            .child(crate::theme::stripe(s.colors.pair(&entry.author)))
+            .child(
+                text(caption)
+                    .font(k.ty.ui_medium)
+                    .color(ink().on_row)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(icon(&icons::CHEVRON_RIGHT, 12.).color(ink().on_row)),
+    );
+    Some(crate::wet::row(
+        format!("inspect-edit/{}/{revision}", s.tab_id),
+        ink().row,
+        ink().on_row,
+        button,
+    ))
 }
 
 fn variation_progress(s: &Ink) -> Option<El> {
@@ -860,6 +880,14 @@ fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     out
 }
 
+fn selection_title() -> rune::TextStyle {
+    if ink().wet.is_some() {
+        ink().title.lh(16.)
+    } else {
+        kit().ty.ui_medium
+    }
+}
+
 fn name_field(s: &Ink) -> El {
     let k = &*kit();
     let input = field(s, "name", "", "Layer name")
@@ -880,7 +908,7 @@ fn name_field(s: &Ink) -> El {
             .a11y_hidden()
             .child(
                 text(edit.text.as_str())
-                    .font(k.ty.ui_medium)
+                    .font(selection_title())
                     .color(k.c.text_base)
                     .truncate(),
             ),
@@ -888,13 +916,20 @@ fn name_field(s: &Ink) -> El {
 }
 
 fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
-    let mut out = crate::design::sections(s, layer);
-    out.extend(auto_layout(s, layer));
+    let wet = ink().wet.is_some();
+    let mut out = Vec::new();
+    if !wet {
+        out.extend(crate::design::sections(s, layer));
+        out.extend(auto_layout(s, layer));
+    }
     if s.editing.is_some() {
         out.push(path::section(s));
     } else {
         out.extend(shapes::sections(s, first, layer));
         out.extend(shapes::combine(s, first));
+    }
+    if wet {
+        out.extend(auto_layout(s, layer));
     }
     if every(s, |n| n.kind) == Some(Kind::Text) {
         out.push(typography::section(s, layer));
@@ -906,6 +941,9 @@ fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     out.push(crate::appearance::strength(s, layer));
     out.extend(crate::appearance::sections(s, layer));
     out.push(crate::design::selection_colors::section(s));
+    if wet {
+        out.extend(crate::design::sections(s, layer));
+    }
     out.extend(crate::design::other_sections(s, layer));
     if s.editing.is_none() {
         out.extend(crate::prototype::section(s, layer, first));

@@ -1,8 +1,11 @@
 mod additions;
 mod panel;
+mod parts;
 mod pictures;
 mod selection;
+mod sweep;
 mod values;
+mod warnings;
 mod wipe;
 
 use crate::{
@@ -22,7 +25,8 @@ use selection::Selection;
 use std::sync::Arc;
 
 pub(super) use panel::panel;
-pub(crate) use wipe::overlay;
+pub(crate) use sweep::{Sweep, sweep};
+pub(crate) use wipe::{covers_name, overlay};
 
 pub(crate) struct Review {
     proposal: Option<Proposal>,
@@ -33,6 +37,12 @@ pub(crate) struct Review {
     title: String,
     set: ChangeSet,
     choices: Selection,
+    parts: Vec<Vec<String>>,
+    take: parts::Level,
+    gallery: Option<pictures::Gallery>,
+    pointed: Option<String>,
+    updating: Option<pictures::Pictures>,
+    swap: Option<wipe::Swap>,
     source: Arc<Document>,
     fit_from: Option<Camera>,
     job: Arc<()>,
@@ -68,7 +78,31 @@ impl Token {
 }
 
 impl Review {
+    fn show_parts(&self) -> bool {
+        theme::ink().wet.is_some() && (1..=60).contains(&self.parts.len())
+    }
+
+    fn counts(&self) -> (usize, usize) {
+        if self.show_parts() {
+            let mut selected = 0;
+            for ids in &self.parts {
+                let n = ids.iter().filter(|id| self.choices.checked(id)).count();
+                if n != 0 && n != ids.len() {
+                    return (self.choices.count(), self.set.layers().len());
+                }
+                selected += usize::from(n > 0);
+            }
+            return (selected, self.parts.len());
+        }
+        (self.choices.count(), self.set.layers().len())
+    }
+
     fn mark(&self) -> El {
+        if self.show_parts()
+            && let Some(wet) = theme::ink().wet
+        {
+            return crate::chat::agent_drop(wet.agent(&self.author), 22.).help(&self.author);
+        }
         self.slot
             .and_then(|i| theme::ink().presence.get(i).copied())
             .map_or_else(theme::unassigned, |pair| theme::stripe(pair).size(26., 8.))
@@ -191,6 +225,10 @@ fn open(
     }
     chrome::show_requests(s, tx);
     let choices = Selection::new(&set, None);
+    let parts = proposal
+        .as_ref()
+        .map(|_| choices.parts(&set))
+        .unwrap_or_default();
     let source = s.full().clone();
     let Some(panel) = &mut s.request_review else {
         return;
@@ -204,6 +242,12 @@ fn open(
         title,
         set,
         choices,
+        parts,
+        take: parts::Level::new(),
+        gallery: None,
+        pointed: None,
+        updating: None,
+        swap: None,
         source,
         fit_from: Some(s.view.camera),
         job: Arc::new(()),
@@ -250,9 +294,27 @@ fn toggle(s: &mut Ink, id: &str) {
     }
 }
 
-pub(crate) fn poll(s: &mut Ink) -> bool {
+fn toggle_part(s: &mut Ink, id: &str) {
+    if let Some(review) = edit(s)
+        && let Some(part) = review.parts.iter().find(|part| part[0] == id)
+        && review.choices.toggle_part(part)
+    {
+        review.checks = false;
+        check(s);
+    }
+}
+
+pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let mut finished = sweep::poll(s, now, tx);
+    if let Some(review) = edit(s).filter(|r| r.show_parts()) {
+        review.take.poll(now, tx);
+        if review.swap.as_mut().is_some_and(|swap| !swap.step(now, tx)) {
+            review.swap = None;
+            finished = true;
+        }
+    }
     let Some(review) = active(s) else {
-        return false;
+        return finished;
     };
     if let Some(proposal) = &review.proposal
         && !previews::pending_version(s, proposal)
@@ -261,7 +323,7 @@ pub(crate) fn poll(s: &mut Ink) -> bool {
         return true;
     }
     if Arc::ptr_eq(&review.source, s.full()) {
-        return false;
+        return finished;
     }
     refresh(s);
     true
@@ -280,10 +342,18 @@ fn refresh(s: &mut Ink) {
     let Some(review) = edit(s) else { return };
     review.source = source;
     review.thumbnails.clear();
+    review.gallery = None;
+    review.pointed = None;
+    review.updating = None;
+    review.swap = None;
+    review.ready = None;
     review.locations.clear();
     match updated {
         Ok(set) => {
             review.choices = Selection::new(&set, Some(&review.choices));
+            if review.proposal.is_some() {
+                review.parts = review.choices.parts(&set);
+            }
             review.set = set;
             check(s);
         }
@@ -298,9 +368,47 @@ fn refresh(s: &mut Ink) {
 fn check(s: &mut Ink) {
     let Some(review) = edit(s) else { return };
     review.job = Arc::new(());
-    review.ready = None;
     review.error = None;
     let mut ids = review.choices.ids();
+    if review.show_parts() {
+        let (taken, total) = review.counts();
+        review.take.set(taken, total);
+    }
+    // Keep the divider in place while the worker checks the new selection.
+    // The old approval token must expire as soon as the user toggles a row.
+    let previous = review.ready.take();
+    review.swap = None;
+    if ids.is_empty()
+        && review.show_parts()
+        && let Some(gallery) = &review.gallery
+    {
+        review.swap = previous
+            .as_ref()
+            .and_then(|ready| wipe::Swap::new(&ready.pictures, gallery.area, false));
+    }
+    if ids.is_empty() || !review.show_parts() {
+        review.updating = None;
+    } else if let Some(ready) = previous
+        && matches!(ready.token, Token::Draft(ref draft) if !draft.new_frames)
+    {
+        review.updating = Some(ready.pictures);
+    } else if review.updating.is_none()
+        && let Some(gallery) = &review.gallery
+    {
+        review.updating = Some(pictures::Pictures {
+            warning: None,
+            area: gallery.area,
+            after: gallery.images[0].clone(),
+            marks: vec![],
+        });
+    }
+    let gallery = review.show_parts() && review.gallery.is_none();
+    let comparison = review
+        .gallery
+        .as_ref()
+        .filter(|_| review.show_parts())
+        .map(|g| g.area);
+    let warnings = review.show_parts();
     let initial = ids.is_empty() && review.proposal.is_none();
     if initial && review.locations.is_empty() {
         ids = review
@@ -342,7 +450,14 @@ fn check(s: &mut Ink) {
                     token.preview().selected() == ids,
                     "The required layers changed. Check the selection again."
                 );
-                let rendered = pictures::render(&token, &page, zoom)?;
+                let rendered = pictures::render(
+                    &token,
+                    &page,
+                    zoom,
+                    gallery,
+                    comparison,
+                    warnings.then_some((&set, &owner)),
+                )?;
                 Ok((token, report, rendered))
             })
         },
@@ -361,7 +476,7 @@ fn check(s: &mut Ink) {
                         .collect(),
                     Token::Undo(_) => vec![],
                 };
-                let (pictures, thumbnails) = rendered.load(cache);
+                let (pictures, thumbnails, gallery) = rendered.load(cache);
                 (
                     Ready {
                         token,
@@ -370,17 +485,22 @@ fn check(s: &mut Ink) {
                         frames,
                     },
                     thumbnails,
+                    gallery,
                 )
             });
             let camera = s.view.camera;
             if let Some(review) = edit(s) {
+                let previous = review.updating.take();
                 match ready {
-                    Ok((ready, thumbnails)) => {
+                    Ok((ready, thumbnails, gallery)) => {
                         // Proposal.area reserves a separate spot for its card on the canvas.
                         // The reviewed pixels cover the actual layers, which may be elsewhere.
                         let fit = review.fit_from.take() == Some(camera);
                         let mut area = ready.pictures.area;
                         review.thumbnails.extend(thumbnails);
+                        if let Some(gallery) = gallery {
+                            review.gallery = Some(gallery);
+                        }
                         if initial {
                             review.locations = ready.pictures.marks.into_iter().collect();
                             if let Some(bounds) = review
@@ -391,12 +511,26 @@ fn check(s: &mut Ink) {
                                 area = *bounds;
                             }
                         } else {
+                            if let Some(before) = previous
+                                && review.show_parts()
+                            {
+                                review.swap = wipe::Swap::new(
+                                    &before,
+                                    area,
+                                    ready.pictures.marks.len() > before.marks.len(),
+                                );
+                            }
                             review.ready = Some(ready);
                         }
                         if fit {
                             let page = review.page.clone();
+                            let compare = review.show_parts() && review.inspecting.is_none();
                             if page == s.page_id {
-                                previews::go_to(s, &page, area, tx);
+                                if compare {
+                                    wipe::fit(s, area, tx);
+                                } else {
+                                    previews::go_to(s, &page, area, tx);
+                                }
                             }
                         }
                     }
@@ -431,6 +565,10 @@ fn commit(s: &mut Ink, tx: &mut Tx) {
     };
     match result {
         Ok(revision) => {
+            let sweep = review
+                .proposal
+                .as_ref()
+                .and_then(|_| Sweep::new(review, ready.pictures.area, revision, tx));
             if let Some(p) = &review.proposal {
                 let id = p.id.clone();
                 let count = ready.token.preview().selected().len();
@@ -440,6 +578,7 @@ fn commit(s: &mut Ink, tx: &mut Tx) {
             }
             close(s, tx);
             s.reload();
+            s.review_sweep = sweep;
         }
         Err(error) => {
             if let Some(review) = edit(s) {

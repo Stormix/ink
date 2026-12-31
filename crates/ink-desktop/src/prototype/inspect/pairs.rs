@@ -26,8 +26,8 @@ const NOTHING: &str = "<nothing>";
 
 struct Found {
     pairs: Vec<Pair>,
-    comes: usize,
-    goes: usize,
+    comes: Vec<String>,
+    goes: Vec<String>,
 }
 
 /// What is known about one revision of the document in a tab.
@@ -82,8 +82,8 @@ fn pair_up(s: &Ink, from: &str, to: &str) -> Option<Found> {
     pairs.retain(|pair| pair.from != from && pair.to != to);
     Some(Found {
         pairs,
-        comes: morph.comes.len(),
-        goes: morph.goes.len(),
+        comes: morph.comes,
+        goes: morph.goes,
     })
 }
 
@@ -160,6 +160,7 @@ fn why(by: PairedBy) -> &'static str {
         PairedBy::Same => "Same layer",
         PairedBy::Component => "Same component",
         PairedBy::Name => "Same name",
+        PairedBy::Content => "Same content",
     })
 }
 
@@ -168,22 +169,23 @@ fn summary(found: &Found) -> String {
         return t("No layer is on both screens, so they fade").into();
     }
     let mut words = vec![tn(found.pairs.len(), "{0} layer moves", "{0} layers move")];
-    if found.comes > 0 {
-        words.push(tn(found.comes, "{0} comes", "{0} come"));
+    if !found.comes.is_empty() {
+        words.push(tn(found.comes.len(), "{0} comes", "{0} come"));
     }
-    if found.goes > 0 {
-        words.push(tn(found.goes, "{0} goes", "{0} go"));
+    if !found.goes.is_empty() {
+        words.push(tn(found.goes.len(), "{0} goes", "{0} go"));
     }
     words.join(", ")
 }
 
 /// What moves when a link goes from one screen to another, and why.
-pub fn controls(s: &Ink, _layer: &mut Vec<El>, from: &str, to: &str) -> Vec<El> {
+pub fn controls(s: &Ink, layer: &mut Vec<El>, from: &str, to: &str, key: &'static str) -> Vec<El> {
     let Some(found) = found(s, from, to) else {
         return vec![];
     };
     let line = summary(&found);
-    if found.pairs.is_empty() {
+    let wet = crate::theme::ink().wet.is_some();
+    if found.pairs.is_empty() && (!wet || (found.comes.is_empty() && found.goes.is_empty())) {
         return vec![note(&line)];
     }
     let k = &*kit();
@@ -227,6 +229,63 @@ pub fn controls(s: &Ink, _layer: &mut Vec<El>, from: &str, to: &str) -> Vec<El> 
     let more = found.pairs.len().saturating_sub(MOST);
     if more > 0 {
         body.push(note(&tn(more, "{0} more layer", "{0} more layers")));
+    }
+    if wet {
+        let names = found
+            .goes
+            .iter()
+            .map(|id| (id, "Fade out"))
+            .chain(found.comes.iter().map(|id| (id, "Fade in")));
+        let mut more = vec![];
+        for (i, (id, label)) in names.enumerate() {
+            let name = name_of(s, id);
+            if i < 3 {
+                let target = id.clone();
+                body.push(
+                    k.interactive(
+                        row()
+                            .key(format!("{key}/{id}"))
+                            .w_full()
+                            .h(24.)
+                            .gap(8.)
+                            .items_center()
+                            .label(tf("Show {0}", &[&name])),
+                    )
+                    .on_press(move |s: &mut Ink| {
+                        s.reveal_layer(&target);
+                    })
+                    .child(
+                        text(name)
+                            .font(k.ty.small)
+                            .color(k.c.text_base)
+                            .truncate()
+                            .grow(1.),
+                    )
+                    .child(text(t(label)).font(k.ty.small).color(k.c.text_muted)),
+                );
+            } else {
+                more.push((id.as_str(), format!("{name}, {}", t(label))));
+            }
+        }
+        if !more.is_empty() {
+            let summary = tn(more.len(), "{0} more fades", "{0} more fade");
+            let options: Vec<_> = std::iter::once(("", summary.as_str()))
+                .chain(more.iter().map(|(id, name)| (*id, name.as_str())))
+                .collect();
+            body.push(select_names(
+                s,
+                layer,
+                key,
+                "Unmatched",
+                &options,
+                Some(""),
+                |s, id, _| {
+                    if !id.is_empty() {
+                        s.reveal_layer(id);
+                    }
+                },
+            ));
+        }
     }
     body.push(note(
         "Select a layer on this screen to choose where it moves.",

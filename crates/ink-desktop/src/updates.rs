@@ -22,8 +22,9 @@ use macos::{Fetched, is_installed};
 #[cfg(windows)]
 use std::fs;
 
+use crate::widgets::Button;
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Progress};
+use rune_kit::{ButtonVariant, Dialog, Progress};
 use rune_update::{model::Checksum, transport::copy_verified, trust::verify_signature_strict};
 use serde::Deserialize;
 

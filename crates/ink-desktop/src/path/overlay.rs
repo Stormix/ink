@@ -4,12 +4,14 @@ use std::collections::BTreeSet;
 
 use ink_model::{Anchor, Contour, PathData, Point};
 use ink_paths::PointRef;
-use rune::{Color, Shape, StrokeStyle};
+use rune::{Color, LineCap, Path, Shape, StrokeStyle};
 
-use super::{Editing, Focus, Hold, REACH, Side, chosen, edited, is_cutting, shows_handles, to_world};
+use super::{
+    Editing, Focus, Hold, Side, chosen, edited, is_cutting, shows_handles, thickness, to_world,
+};
 use crate::{
-    geometry::{corners, distance, from_corners, point},
-    overlay::{curve, handle, line, outline, square, stroke},
+    geometry::{corners, from_corners, point},
+    overlay::{curve, handle, line, outline, square},
     shapes,
     state::Ink,
     theme::ink,
@@ -20,24 +22,19 @@ const CURVE: f32 = 1.5;
 
 /// Draws the path being edited or drawn, and the handles of the selected shape.
 pub fn overlay(s: &Ink, mut shape: Shape) -> Shape {
+    shape = super::pencil::overlay(s, shape);
     if let Some(editing) = &s.editing {
         shape = path(s, editing, shape);
     }
     if let Some(pen) = &s.pen {
         shape = drawing(s, pen, shape);
     }
-    if let Hold::Pencil { samples, .. } = &s.ext.shapes.grip.hold
-        && samples.len() > 1
-    {
-        let points = samples.iter().map(|p| s.view.to_screen(*p)).collect();
-        shape = stroke(shape, points, CURVE, ink().selection);
-    }
     shapes::overlay(s, shape)
 }
 
 fn path(s: &Ink, editing: &Editing, mut shape: Shape) -> Shape {
     let shown = s.shown();
-    let Some(node) = edited(s, shown) else {
+    let Some(ref node) = edited(s, shown) else {
         return shape;
     };
     let ink = ink();
@@ -46,7 +43,16 @@ fn path(s: &Ink, editing: &Editing, mut shape: Shape) -> Shape {
         let [x, y] = screen(p);
         point(x, y)
     });
-    shape = curves(shape, &mapped, CURVE, ink.selection);
+    shape = if ink.wet.is_some() {
+        shape.stroke_path(
+            &Path::from_svg(&ink_paths::to_svg(&mapped)),
+            1.3,
+            LineCap::Butt,
+            Color::WHITE.alpha(0.85),
+        )
+    } else {
+        curves(shape, &mapped, CURVE, ink.selection)
+    };
 
     let lit = match (editing.focus, editing.hover) {
         (Focus::Segment(contour, segment), _) => Some((contour, segment, CURVE * 2.)),
@@ -63,7 +69,16 @@ fn path(s: &Ink, editing: &Editing, mut shape: Shape) -> Shape {
         Focus::Handle(at, side) => Some((at, side)),
         _ => None,
     };
-    shape = anchors(shape, &mapped, &chosen(s), handle);
+    let selected = chosen(s);
+    shape = thickness::draw(shape, thickness::drops(s, shown, node, &selected));
+    shape = anchors(
+        shape,
+        &mapped,
+        &selected,
+        handle,
+        Some(editing.reveal),
+        false,
+    );
 
     if is_cutting(s)
         && let Some(place) = editing.hover
@@ -96,8 +111,7 @@ fn drawing(s: &Ink, pen: &super::Pen, shape: Shape) -> Shape {
     };
     let mut contour = pen.contour.clone();
     if let (Some(hover), false) = (pen.hover, matches!(s.ext.shapes.grip.hold, Hold::Pen)) {
-        let closes = contour.anchors.len() > 1
-            && distance(contour.anchors[0].position, hover) * s.view.camera.zoom <= REACH;
+        let closes = super::pen::closes(&contour.anchors, hover, s.view.camera.zoom);
         if closes {
             contour.closed = true;
         } else {
@@ -114,14 +128,33 @@ fn drawing(s: &Ink, pen: &super::Pen, shape: Shape) -> Shape {
     let ahead = PathData {
         contours: vec![contour],
     };
-    let shape = curves(shape, &map(&ahead, screen), CURVE, ink().selection);
+    let closes = ahead.contours[0].closed;
+    let ahead = map(&ahead, screen);
+    let shape = if let Some(wet) = ink().wet {
+        let path = Path::from_svg(&ink_paths::to_svg(&ahead));
+        let shape = if closes {
+            shape.fill_path(&path, wet.blue.alpha(1. / 3.))
+        } else {
+            shape
+        };
+        shape.stroke_path(&path, 2., LineCap::Butt, wet.line)
+    } else {
+        curves(shape, &ahead, CURVE, ink().selection)
+    };
     let last = pen
         .contour
         .anchors
         .len()
         .checked_sub(1)
         .map(|index| PointRef { contour: 0, index });
-    anchors(shape, &map(&placed, screen), &last.into_iter().collect(), None)
+    anchors(
+        shape,
+        &map(&placed, screen),
+        &last.into_iter().collect(),
+        None,
+        None,
+        closes,
+    )
 }
 
 fn map(path: &PathData, to: impl Fn(Point) -> Point) -> PathData {
@@ -180,6 +213,8 @@ fn anchors(
     path: &PathData,
     chosen: &BTreeSet<PointRef>,
     focus: Option<(PointRef, Side)>,
+    reveal: Option<f32>,
+    closes: bool,
 ) -> Shape {
     let ink = ink();
     let at = |p: Point| [p.x, p.y];
@@ -190,12 +225,37 @@ fn anchors(
                 .enumerate()
                 .map(|(index, anchor)| (PointRef { contour, index }, anchor))
         };
-        for (point, anchor) in points().filter(|(point, _)| shows_handles(data, *point, chosen)) {
+        let show = |point: PointRef| {
+            if ink.wet.is_some() {
+                chosen.contains(&point)
+            } else {
+                shows_handles(data, point, chosen)
+            }
+        };
+        for (point, anchor) in points().filter(|(point, _)| show(*point)) {
             for (side, handle) in [
                 (Side::Incoming, anchor.incoming),
                 (Side::Outgoing, anchor.outgoing),
             ] {
                 let Some(handle) = handle else { continue };
+                if let Some(wet) = ink.wet {
+                    if handle != anchor.position {
+                        let fill = if focus == Some((point, side)) {
+                            wet.blue
+                        } else {
+                            ink.canvas
+                        };
+                        shape = shape.line(
+                            at(anchor.position),
+                            at(handle),
+                            HAIR,
+                            LineCap::Butt,
+                            wet.line,
+                        );
+                        shape = mark(shape, at(handle), 6., false, fill, wet.line);
+                    }
+                    continue;
+                }
                 let fill = if focus == Some((point, side)) {
                     ink.selection
                 } else {
@@ -206,6 +266,27 @@ fn anchors(
             }
         }
         for (point, anchor) in points() {
+            if let Some(wet) = ink.wet {
+                let selected = chosen.contains(&point);
+                let (size, fill, edge) = if let Some(progress) = reveal {
+                    let size =
+                        if anchor.smooth { 10.2 } else { 9. } + if selected { 2. } else { 0. };
+                    let (fill, edge) = if selected {
+                        (wet.blue, Color::WHITE)
+                    } else {
+                        (Color::WHITE, wet.blue)
+                    };
+                    (size * progress, fill, edge)
+                } else if closes && point.index == 0 {
+                    (12., wet.line, wet.line)
+                } else {
+                    (8., Color::WHITE, wet.blue)
+                };
+                if size > 0. {
+                    shape = mark(shape, at(anchor.position), size, anchor.smooth, fill, edge);
+                }
+                continue;
+            }
             let fill = if chosen.contains(&point) {
                 ink.selection
             } else {
@@ -216,6 +297,25 @@ fn anchors(
         }
     }
     shape
+}
+
+pub(super) fn mark(
+    shape: Shape,
+    [x, y]: [f32; 2],
+    size: f32,
+    round: bool,
+    fill: Color,
+    edge: Color,
+) -> Shape {
+    let layer = |shape: Shape, size: f32, color| {
+        let half = size / 2.;
+        shape.rounded_rect(
+            [x - half, y - half, size, size],
+            if round { half } else { 0. },
+            color,
+        )
+    };
+    layer(layer(shape, size + 1.5, edge), (size - 1.5).max(0.), fill)
 }
 
 pub fn dot(shape: Shape, at: [f32; 2], size: f32, fill: Color, edge: Color) -> Shape {

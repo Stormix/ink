@@ -452,6 +452,16 @@ fn shown(s: &Ink) -> Option<&Take> {
     (take.tab == s.tab_id && s.chat.dictates(take.id)).then_some(take)
 }
 
+pub(crate) fn level(s: &Ink) -> f32 {
+    if s.ext.voice.take.is_some()
+        && chat::composer_shown(s)
+        && let Some(Stage::Recording { mic, .. }) = shown(s).map(|take| &take.stage)
+    {
+        return mic.level();
+    }
+    0.
+}
+
 /// Whether the draft on screen still gets text.
 pub fn is_awaited(s: &Ink) -> bool {
     shown(s).is_some_and(Take::is_busy)

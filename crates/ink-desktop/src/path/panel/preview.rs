@@ -65,17 +65,17 @@ fn fit(s: &Ink, node: &Node, held: Option<&Node>, width: f32) -> Option<(PathDat
 pub(super) fn drawing(s: &Ink, node: &Node) -> El {
     let width = right_width(s) - 2. * EDGE;
     let held = if s.grab.is_some() && s.is_previewing() && path::anchor(s).is_some() {
-        s.committed().node(&node.id)
+        path::edited(s, s.committed())
     } else {
         None
     };
     // Keep imported illustrations out of the inspector's per-frame SVG conversion.
     let large =
         |node: &Node| node.path.contours.len() > MOST || every_point(node).nth(MOST).is_some();
-    if large(node) || held.is_some_and(large) {
+    if large(node) || held.as_deref().is_some_and(large) {
         return inspector::note("Edit this detailed path on the canvas.");
     }
-    let Some((mapped, [sx, sy])) = fit(s, node, held, width) else {
+    let Some((mapped, [sx, sy])) = fit(s, node, held.as_deref(), width) else {
         return inspector::note("This path has no anchors.");
     };
     let k = &*kit();
@@ -111,9 +111,25 @@ pub(super) fn drawing(s: &Ink, node: &Node) -> El {
                     .rect([h.x - 2., h.y - 2., 4., 4.], k.c.text_muted);
             }
         }
-        shape = shape.rect([x - 3., y - 3., 6., 6.], theme.selection);
-        if !on {
-            shape = shape.rect([x - 2., y - 2., 4., 4.], cell);
+        if let Some(wet) = theme.wet {
+            let (fill, edge) = if on {
+                (wet.blue, k.c.white)
+            } else {
+                (k.c.white, wet.blue)
+            };
+            shape = path::overlay::mark(
+                shape,
+                [x, y],
+                if on { 8. } else { 6. },
+                a.smooth,
+                fill,
+                edge,
+            );
+        } else {
+            shape = shape.rect([x - 3., y - 3., 6., 6.], theme.selection);
+            if !on {
+                shape = shape.rect([x - 2., y - 2., 4., 4.], cell);
+            }
         }
     }
     let count = targets.len();
@@ -199,7 +215,8 @@ fn choose(s: &mut Ink, index: usize) -> Option<(PointRef, Point)> {
     }
     s.cancel_preview();
     let id = s.single()?.to_owned();
-    let node = s.committed().node(&id)?;
+    let projected = path::edited(s, s.committed());
+    let node = projected.as_deref().or_else(|| s.committed().node(&id))?;
     let (at, _, point) = every_point(node).nth(index.checked_sub(1)?)?;
     let position = point.position;
     path::begin(s, &id);
@@ -231,6 +248,7 @@ fn drag(s: &mut Ink, d: &Drag) {
             },
         },
     }];
+    let commands = path::editing_commands(s, id, commands);
     if d.phase == Phase::Up {
         s.apply_from(grab.base, "Move anchor", commands);
     } else {

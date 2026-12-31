@@ -49,7 +49,7 @@ fn nearest<'a>(s: &'a Ink, id: &'a str, wanted: impl Fn(&'a str) -> bool) -> Opt
 }
 
 /// The layer whose states are listed: the one being shown in a state, or the nearest that has any.
-fn owner<'a>(s: &'a Ink, id: &'a str) -> Option<&'a str> {
+pub(in crate::prototype) fn owner<'a>(s: &'a Ink, id: &'a str) -> Option<&'a str> {
     let shown = s.shown();
     let posed = posing::current(s).map(|posing| posing.owner.as_str());
     nearest(s, id, |id| posed == Some(id))
@@ -97,6 +97,21 @@ fn is_newer(s: &Ink, id: &str) -> bool {
 pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
     let (owner, home) = (owner(s, id), home(s, id));
     let states = owner.map_or_else(BTreeMap::new, |owner| states_of(s, owner));
+    let make = (crate::theme::ink().wet.is_some()
+        && owner.is_none()
+        && crate::prototype::button::insert::can_react(s))
+    .then(|| {
+        button(
+            "prototype-react",
+            if node.kind == Kind::Text || crate::prototype::button::insert::adds_label(node) {
+                "Make it a button"
+            } else {
+                "Let it react"
+            },
+            |button| button,
+            crate::prototype::button::insert::react,
+        )
+    });
     let newer = |id: &str| is_newer(s, id);
     let showing = posing::current(s)
         .filter(|posing| Some(posing.owner.as_str()) == owner)
@@ -129,7 +144,7 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
     if options.len() == 1 {
         return match owner {
             Some(owner) if newer(owner) => vec![note("Its states need a newer Ink.")],
-            _ => vec![],
+            _ => make.into_iter().collect(),
         };
     }
     let named: Vec<(&str, &str)> = options
@@ -159,6 +174,14 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
             }
         },
     )];
+    if let Some(make) = make {
+        body.insert(0, make);
+    }
+    if let Some(owner) = owner
+        && let Some(well) = crate::prototype::button::well(s, owner, &states)
+    {
+        body.insert(0, well);
+    }
     if let Some(owner) = owner.filter(|owner| *owner != id) {
         body.push(note(&tf("States of {0}", &[&name_of(s, owner)])));
     }
@@ -181,6 +204,10 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
     };
     body.push(title(s, owner, name));
     body.extend(trigger(s, layer, owner, name, state));
+    if crate::theme::ink().wet.is_some() && owner == id && state.on.is_some() {
+        body.extend(state_ink(s, id, node));
+        body.extend(state_size(s, id, node));
+    }
     let place = (owner.to_owned(), name.to_owned());
     body.extend(ease(
         s,
@@ -199,6 +226,111 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
         body.extend(changes(id, node, name));
     }
     body
+}
+
+fn state_ink(s: &Ink, id: &str, node: &Node) -> Option<El> {
+    let rest = s.resting_node(id)?;
+    if !matches!(rest.fill, Some(ink_model::Fill::Solid { .. }))
+        || !rest.appearance.fills.is_empty()
+        || s.shown().is_locked(id)
+    {
+        return None;
+    }
+    let ink = crate::edit::solid(crate::prototype::button::insert::BLUE);
+    if rest.fill == ink || (node.fill != rest.fill && node.fill != ink) {
+        return None;
+    }
+    let id = id.to_owned();
+    let name = posing::current(s)?.state.clone();
+    Some(super::checkbox(
+        "Ink fills it",
+        node.fill == ink,
+        move |s, enabled| {
+            if !posing::current(s).is_some_and(|p| p.owner == id && p.state == name)
+                || !s.finish_drafts()
+            {
+                return;
+            }
+            let Some(rest) = s.resting_node(&id) else {
+                return;
+            };
+            let fill = if enabled { &ink } else { &rest.fill };
+            let mut commands = s.set(&id, patch([("fill", json!(fill))]));
+            let white = crate::edit::solid("#FFFFFF");
+            for child in &rest.children {
+                let Some(label) = s.resting_node(child).filter(|n| n.kind == Kind::Text) else {
+                    continue;
+                };
+                if !matches!(label.fill, Some(ink_model::Fill::Solid { .. }))
+                    || !posing::covers(s, child)
+                    || s.shown().is_locked(child)
+                    || !s
+                        .shown()
+                        .node(child)
+                        .is_some_and(|n| n.fill == white || n.fill == label.fill)
+                {
+                    continue;
+                }
+                let fill = if enabled { &white } else { &label.fill };
+                commands.extend(s.set(child, patch([("fill", json!(fill))])));
+            }
+            s.apply("Change state fill", commands);
+        },
+    ))
+}
+
+fn state_size(s: &Ink, id: &str, node: &Node) -> Option<El> {
+    let rest = s.resting_node(id)?;
+    if rest.width <= 0. || node.width <= 0. || s.shown().is_locked(id) {
+        return None;
+    }
+    let percent = (100. * node.width / rest.width).round();
+    let shown = format!("{percent}%");
+    let slider = rune_kit::headless::Slider::new("prototype-state-size", percent.clamp(80., 120.))
+        .range(80. ..=120.)
+        .step(1.)
+        .label(t("Size"))
+        .value_text(shown.clone())
+        .on_change(|s: &mut Ink, value, done| {
+            let Some(posing) = posing::current(s) else {
+                return;
+            };
+            let owner = posing.owner.clone();
+            if s.single() != Some(owner.as_str()) || s.committed().is_locked(&owner) {
+                return;
+            }
+            let Some(current) = s.committed().node(&owner) else {
+                return;
+            };
+            let Some(rest) = s.resting_node(&owner) else {
+                return;
+            };
+            if current.width <= 0. || rest.width <= 0. {
+                return;
+            }
+            let by = rest.width * value / (100. * current.width);
+            let pivot = s.committed().world(&owner).apply(ink_model::Point {
+                x: current.width / 2.,
+                y: current.height / 2.,
+            });
+            let base = crate::inspector::grab(s).base;
+            let commands = crate::canvas_tools::scaled(s, &[owner], by, pivot);
+            if done {
+                s.apply_from(base, "Change state size", commands);
+            } else {
+                s.preview(commands);
+            }
+        });
+    let k = kit();
+    Some(
+        row()
+            .w_full()
+            .gap(8.)
+            .items_center()
+            .child(text(t("Size")).font(k.ty.ui).color(k.c.text_base))
+            .child(crate::widgets::slider(slider).grow(1.))
+            .child(text(shown).font(k.ty.small).color(k.c.text_base)),
+    )
 }
 
 /// The name of a state, and a way to remove it.

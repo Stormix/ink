@@ -30,6 +30,7 @@ pub enum Look {
     /// Ink Dark or Ink Light.
     #[default]
     Standard,
+    Wet,
     Blume,
     /// Ink's original grey when dark. The same as `Standard` when light.
     Classic,
@@ -45,7 +46,7 @@ pub struct Looks {
     pub near_black: bool,
 }
 
-fn rgb(color: Color) -> u32 {
+pub fn code(color: Color) -> u32 {
     let [r, g, b] = roles::bytes(color);
     u32::from_be_bytes([0, r, g, b])
 }
@@ -57,17 +58,22 @@ pub fn brand_colors(dark: bool) -> [Color; 2] {
 
 pub fn standard_swatches() -> [u32; 3] {
     let p = &INPUTS.dark.standard;
-    [p.canvas, p.bar, p.action].map(rgb)
+    [p.canvas, p.bar, p.action].map(code)
+}
+
+pub fn wet_swatches() -> [u32; 3] {
+    let wet = INPUTS.wet.ink;
+    [wet.chosen, wet.blue, wet.pale].map(code)
 }
 
 pub fn blume_swatches() -> [u32; 3] {
     [Role::Canvas, Role::SurfaceOverlay, Role::Accent]
-        .map(|role| rgb(INPUTS.blume.get(role).expect("required Blume role")))
+        .map(|role| code(INPUTS.blume.get(role).expect("required Blume role")))
 }
 
 pub fn classic_swatches() -> [u32; 3] {
     let dark = &INPUTS.dark;
-    [dark.ink.canvas, dark.seed.bg, dark.ink.selection].map(rgb)
+    [dark.ink.canvas, dark.seed.bg, dark.ink.selection].map(code)
 }
 
 struct Current {
@@ -117,7 +123,8 @@ pub fn preview(look: &Look, dark: bool, near_black: bool) -> Arc<Kit> {
     const KEPT: usize = 64;
 
     let mut made = MADE.lock().unwrap();
-    let same = |(of, was_dark, lifted, _): &Made| (of, *was_dark, *lifted) == (look, dark, near_black);
+    let same =
+        |(of, was_dark, lifted, _): &Made| (of, *was_dark, *lifted) == (look, dark, near_black);
     if let Some((.., kit)) = made.iter().find(|entry| same(entry)) {
         return kit.clone();
     }
@@ -152,12 +159,92 @@ pub fn presence(dark: bool) -> [[u32; 2]; ink_owner::SESSION_SLOTS] {
         .appearance(dark)
         .ink
         .presence
-        .map(|pair| pair.map(rgb))
+        .map(|pair| pair.map(code))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Wet {
+    pub deep: Color,
+    pub blue: Color,
+    pub edge: Color,
+    pub line: Color,
+    pub pale: Color,
+    pub chosen: Color,
+    pub claude: [Color; 2],
+    pub codex: [Color; 2],
+    pub other: [Color; 2],
+}
+
+#[derive(Clone, Copy)]
+enum AgentInk {
+    Claude,
+    Codex,
+    Other,
+}
+
+impl AgentInk {
+    fn for_name(name: &str) -> Self {
+        let name = name.as_bytes();
+        if name.windows(6).any(|s| s.eq_ignore_ascii_case(b"claude")) {
+            Self::Claude
+        } else if name.windows(5).any(|s| s.eq_ignore_ascii_case(b"codex")) {
+            Self::Codex
+        } else {
+            Self::Other
+        }
+    }
+
+    fn colors(self, wet: &Wet) -> [Color; 2] {
+        match self {
+            Self::Claude => wet.claude,
+            Self::Codex => wet.codex,
+            Self::Other => wet.other,
+        }
+    }
+}
+
+impl Wet {
+    pub fn ruler_tick(self) -> Color {
+        Color::srgb(0x4a4a4a)
+    }
+
+    pub fn ruler_number(self) -> Color {
+        Color::srgb(0x8a8a8a)
+    }
+
+    pub fn menu_label(self) -> Color {
+        Color::srgb(0xd0d0d0)
+    }
+
+    pub fn menu_icon(self) -> Color {
+        Color::srgb(0x9a9a9a)
+    }
+
+    pub fn menu_key(self) -> Color {
+        Color::srgb(0x808080)
+    }
+
+    pub fn drying_letters(self) -> [Color; 4] {
+        [0x2f7bff, 0x5a98ff, 0x8fbaff, 0xc6dcff].map(Color::srgb)
+    }
+
+    pub fn draft_ground(self) -> Color {
+        Color::srgb(0x111111)
+    }
+
+    pub fn turn_ground(self) -> Color {
+        Color::srgb(0x05060a).alpha(0.72)
+    }
+
+    pub fn agent(&self, name: &str) -> [Color; 2] {
+        AgentInk::for_name(name).colors(self)
+    }
 }
 
 /// Tokens the kit has no role for: the canvas, what is drawn over artwork, and participants.
 #[derive(Clone, Copy, Debug)]
 pub struct Ink {
+    pub wet: Option<Wet>,
     pub canvas: Color,
     /// The canvas grid, as bytes because it is drawn into a tile.
     pub dot: [u8; 3],
@@ -240,6 +327,15 @@ impl Context {
     }
 }
 
+impl Ink {
+    pub fn participant(&self, name: &str, slot: usize) -> [Color; 2] {
+        match self.wet {
+            Some(wet) => wet.agent(name),
+            None => self.presence[slot],
+        }
+    }
+}
+
 impl KitExt for Ink {
     fn derive(kit: &Kit) -> Self {
         INPUTS.ink(kit)
@@ -259,7 +355,7 @@ impl Inputs {
     fn roles(&self, dark: bool, looks: &Looks) -> Option<Roles> {
         let look = if dark { &looks.dark } else { &looks.light };
         let imported = match look {
-            Look::Standard | Look::Classic => return None,
+            Look::Standard | Look::Wet | Look::Classic => return None,
             Look::Blume => None,
             Look::Imported(theme) => theme.roles(dark),
         };
@@ -286,7 +382,8 @@ impl Inputs {
     fn build(&self, dark: bool, looks: &Looks) -> Kits {
         let roles = self.roles(dark, looks);
         let look = if dark { &looks.dark } else { &looks.light };
-        let standard = *look == Look::Standard || (!dark && roles.is_none());
+        let wet = dark && *look == Look::Wet;
+        let standard = *look == Look::Standard || wet || (!dark && roles.is_none());
         let mut kit = Kit::from_palette(match &roles {
             Some(roles) => roles.seed(self.fallback(dark)),
             None if standard => self.appearance(dark).standard.seed(),
@@ -326,21 +423,33 @@ impl Inputs {
         if let Some(roles) = &roles {
             roles.ink(&kit, &mut ink);
         }
-        if standard {
+        if wet {
+            self.wet.paint(&palette.standard, &mut kit, &mut ink);
+        } else if standard {
             palette.standard.paint(&mut kit, &mut ink);
         }
-        control_sizes(&mut kit, palette.ink.title);
+        control_sizes(&mut kit, &ink);
         kit.metrics.segmented = Some(SegmentedMetrics {
             padding_x: self.segmented_padding,
             radius: kit.radius.sm,
             ..SegmentedMetrics::kit(&kit)
         });
-        let switch = rune_kit::SwitchMetrics {
-            track_width: 28.,
-            track_height: 16.,
-            knob_width: 10.,
-            knob_height: 10.,
-            inset: 3.,
+        let switch = if wet {
+            rune_kit::SwitchMetrics {
+                track_width: 44.,
+                track_height: 22.,
+                knob_width: 16.,
+                knob_height: 16.,
+                inset: 3.,
+            }
+        } else {
+            rune_kit::SwitchMetrics {
+                track_width: 28.,
+                track_height: 16.,
+                knob_width: 10.,
+                knob_height: 10.,
+                inset: 3.,
+            }
         };
         kit.metrics.switch = Some(BySize {
             mini: switch,
@@ -371,7 +480,9 @@ impl Inputs {
             }),
             ..Shadow::default()
         }];
-        let tab = if standard {
+        let tab = if wet {
+            self.wet.ink.chosen
+        } else if standard {
             palette.standard.active
         } else {
             ink.field
@@ -395,9 +506,13 @@ impl Inputs {
     fn menu_style(&self, mut kit: Kit, standard: bool) -> Kit {
         let palette = self.appearance(kit.dark);
         let menu = &self.menu;
+        let wet = kit.ext::<Ink>().wet;
+        let (padding, height) = self.menu_size(wet.is_some());
         let c = &mut kit.c;
         let surface = c.layer_01;
-        c.hover = if standard {
+        c.hover = if let Some(wet) = wet {
+            wet.blue
+        } else if standard {
             palette.standard.active
         } else {
             roles::mix(surface, c.border_focus, palette.menu_hover)
@@ -413,14 +528,18 @@ impl Inputs {
         let edge = roles::mix(surface, c.text_base, menu.border_edge);
         kit.radius.md = menu.radius;
         kit.ty.ui_compact = menu.label;
-        kit.ty.small_medium = menu.detail.mono();
+        kit.ty.small_medium = if wet.is_some() {
+            keycap(menu.detail)
+        } else {
+            menu.detail.mono()
+        };
         kit.metrics.popup_row = Some(PopupRowMetrics {
-            height: menu.row,
+            height,
             radius: menu.row_radius,
             ..PopupRowMetrics::kit(&kit)
         });
         kit.metrics.menu = Some(MenuMetrics {
-            padding: menu.padding,
+            padding,
             separator_above: menu.separator_gap,
             separator_below: menu.separator_gap,
             border_width: menu.border_width,
@@ -453,10 +572,26 @@ impl Inputs {
         ];
         kit
     }
+
+    fn menu_size(&self, wet: bool) -> (f32, f32) {
+        if wet {
+            (self.wet.menu_padding, self.wet.menu_row)
+        } else {
+            (self.menu.padding, self.menu.row)
+        }
+    }
+}
+
+fn keycap(style: TextStyle) -> TextStyle {
+    TextStyle {
+        family: rune::Family::Named("Inter"),
+        ..style
+    }
 }
 
 /// One table for every button and field, so that call sites only choose a size.
-fn control_sizes(kit: &mut Kit, title: TextStyle) {
+fn control_sizes(kit: &mut Kit, ink: &Ink) {
+    let (large, extra_large) = space::action_sizes(ink.wet.is_some());
     let r = kit.radius;
     let button = |height, padding_x, radius, icon| ButtonMetrics {
         height,
@@ -468,12 +603,12 @@ fn control_sizes(kit: &mut Kit, title: TextStyle) {
         mini: button(20., space::LABEL, r.xs, 12.),
         small: button(space::SMALL, space::ROW, r.sm, 14.),
         regular: button(space::REGULAR, space::FIELD, r.sm, 16.),
-        large: button(space::LARGE, space::FIELD, r.sm, 16.),
-        extra_large: button(space::EXTRA_LARGE, space::EDGE, r.md, 16.),
+        large: button(large, space::FIELD, r.sm, 16.),
+        extra_large: button(extra_large, space::EDGE, r.md, 16.),
     });
     kit.metrics.icon_button = Some(BySize {
         small: IconButtonMetrics {
-            size: space::MINI,
+            size: space::mini_size(ink.wet.is_some()),
             radius: r.sm,
             icon: 16.,
         },
@@ -490,15 +625,15 @@ fn control_sizes(kit: &mut Kit, title: TextStyle) {
     kit.metrics.dialog = Some(DialogMetrics {
         radius: r.xl,
         padding: space::EDGE,
-        title: Some(title.lh(16.)),
+        title: Some(ink.title.lh(16.)),
         border_width: 1.,
         ..DialogMetrics::kit(kit)
     });
 }
 
 pub fn menu_height(rows: usize, separators: usize) -> f32 {
-    let menu = &INPUTS.menu;
-    2. * menu.padding + rows as f32 * menu.row + separators as f32 * (2. * menu.separator_gap + 1.)
+    let (padding, height) = INPUTS.menu_size(ink().wet.is_some());
+    2. * padding + rows as f32 * height + separators as f32 * (2. * INPUTS.menu.separator_gap + 1.)
 }
 
 /// Keep the style's family and line height while changing its emphasis.
@@ -511,6 +646,11 @@ pub fn kit() -> Arc<Kit> {
 }
 
 pub fn tooltip(k: &Kit) -> rune::HelpLook {
+    let keys = if k.ext::<Ink>().wet.is_some() {
+        keycap(k.ty.small)
+    } else {
+        k.ty.mono
+    };
     rune::HelpLook::system(k.dark)
         .fill(k.c.layer_04)
         .ink(k.c.text_base)
@@ -518,7 +658,7 @@ pub fn tooltip(k: &Kit) -> rune::HelpLook {
         .radius(k.radius.sm)
         .ring(0., Color::TRANSPARENT)
         .padding(8., 5.)
-        .keycaps(Color::TRANSPARENT, k.c.text_muted, k.ty.mono, false)
+        .keycaps(Color::TRANSPARENT, k.c.text_muted, keys, false)
         .keycap_shape(14., 0., k.radius.sm, 4., 8.)
         .delay(0.5)
         .skip_delay(0.3)
@@ -553,6 +693,22 @@ pub fn ink() -> Ink {
         .expect("every kit carries Ink's tokens")
 }
 
+pub fn between(from: Color, to: Color, t: f32) -> Color {
+    roles::mix(from, to, t)
+}
+
+pub fn corner(points: f32) -> f32 {
+    if ink().wet.is_some() { 0. } else { points }
+}
+
+pub fn chosen() -> (Color, Color) {
+    let k = kit();
+    match k.ext::<Ink>().wet {
+        Some(wet) => (wet.chosen, k.c.white),
+        None => (k.c.bg_accent, k.c.submit_fg),
+    }
+}
+
 pub fn opposite(color: Color) -> Color {
     if color.luminance() > 0.18 {
         Color::srgb(0x111111)
@@ -564,7 +720,10 @@ pub fn opposite(color: Color) -> Color {
 pub fn stripe(pair: [Color; 2]) -> El {
     el().size(16., 7.)
         .shrink_by(0.)
-        .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., pair[0]), (0.94, pair[1])])
+        .linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0., pair[0]), (0.94, pair[1])],
+        )
         .mask_fade_x(0.75, 0.)
 }
 
@@ -583,7 +742,7 @@ pub fn unassigned() -> El {
 /// Cache the owner's assignment outside paint, including recently disconnected authors.
 #[derive(Default)]
 pub struct PresenceColors {
-    slots: std::collections::HashMap<String, usize>,
+    slots: std::collections::HashMap<String, (usize, AgentInk)>,
 }
 
 impl PresenceColors {
@@ -592,25 +751,29 @@ impl PresenceColors {
             .retain(|session, _| owner.session_slot(session).is_some());
         for person in people.iter().filter(|p| !p.human) {
             if let Some(slot) = owner.session_slot(&person.session) {
-                self.slots.insert(person.session.clone(), slot);
+                self.slots.insert(
+                    person.session.clone(),
+                    (slot, AgentInk::for_name(&person.name)),
+                );
             }
         }
     }
 
     pub fn slot(&self, session: &str) -> Option<usize> {
-        self.slots.get(session).copied()
-    }
-
-    pub fn index(&self, session: &str) -> usize {
-        self.slot(session)
-            .unwrap_or_else(|| ink_owner::fallback_slot(session))
+        self.slots.get(session).map(|&(slot, _)| slot)
     }
 
     pub fn pair(&self, session: &str) -> [Color; 2] {
-        ink().presence[self.index(session)]
+        self.assigned(session)
+            .unwrap_or_else(|| ink().presence[ink_owner::fallback_slot(session)])
     }
 
     pub fn assigned(&self, session: &str) -> Option<[Color; 2]> {
-        self.slot(session).map(|slot| ink().presence[slot])
+        let &(slot, agent) = self.slots.get(session)?;
+        let ink = ink();
+        Some(match ink.wet {
+            Some(wet) => agent.colors(&wet),
+            None => ink.presence[slot],
+        })
     }
 }

@@ -1,10 +1,11 @@
 //! Join the undo window to the local activity log. Revisions alone aren't identities.
 use std::{rc::Rc, sync::Arc};
 
+use crate::widgets::Button;
 use ink_engine::Entry;
 use ink_owner::activity::{Action, Event, Log};
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::{
     ROW, TASK, actions, day_heading, event_row, fill_change, headline, label, open_checkpoints,

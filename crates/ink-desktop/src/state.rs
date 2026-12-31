@@ -65,6 +65,7 @@ pub enum Open {
     Tab([f32; 2], u64),
     Design([f32; 2], ink_owner::Place),
     Context([f32; 2]),
+    LayerActions([f32; 2]),
     Select(&'static str),
 }
 
@@ -78,6 +79,8 @@ pub struct Notice {
     /// A recorded test that stopped working, as the frame it starts from and its name.
     pub watch: Option<(String, String)>,
     pub offer: Option<Offer>,
+    pub declined: Option<ink_agent::DeclinedProposal>,
+    pub hovered: bool,
     until: Option<f64>,
 }
 
@@ -374,6 +377,8 @@ state! {
         pub gesture: Gesture,
         pub hover: Hover,
         pub guides: Vec<(Point, Point)>,
+        pub canvas_ink: crate::canvas::feedback::Feedback,
+        pub(crate) review_sweep: Option<crate::requests::changes::Sweep>,
         pub pen: Option<Pen>,
         pub editing: Option<Editing>,
         pub writing: Option<Writing>,
@@ -471,6 +476,8 @@ impl Session {
             gesture: Gesture::Idle,
             hover: Hover::default(),
             guides: vec![],
+            canvas_ink: Default::default(),
+            review_sweep: None,
             pen: None,
             editing: None,
             writing: None,
@@ -999,6 +1006,8 @@ impl Ink {
             import: None,
             watch: None,
             offer: None,
+            declined: None,
+            hovered: false,
             until: None,
         });
         false
@@ -1222,6 +1231,8 @@ impl Ink {
             import: None,
             watch: None,
             offer: None,
+            declined: None,
+            hovered: false,
             until: None,
         });
     }
@@ -1242,6 +1253,8 @@ impl Ink {
             import: None,
             watch: None,
             offer: None,
+            declined: None,
+            hovered: false,
             until: None,
         });
     }
@@ -1272,6 +1285,7 @@ impl Ink {
 
     fn window(&self, expanded: bool) -> place::Window {
         place::Window {
+            wet: crate::theme::ink().wet.is_some(),
             size: self.view.size,
             left: (self.layers_open && !self.at_home).then(crate::settings::layers_width),
             right: self.right_panel(),
@@ -1480,7 +1494,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::tabs::watch(s);
     crate::tabs::dev::poll(s);
     changed |= crate::extensions::poll(s, now, tx);
-    changed |= crate::requests::changes::poll(s);
+    changed |= crate::requests::changes::poll(s, now, tx);
     changed |= crate::chat::previews::reveal_reply(s, tx);
     tx.wake_after_key(PRESENCE, PRESENCE_POLL);
 
@@ -1515,17 +1529,23 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         let lasts = notice.error
             || notice.import.is_some()
             || notice.watch.is_some()
+            || notice.declined.is_some()
             || notice.offer.is_some();
         let seconds = match notice.offer {
             Some(Offer::Figma(_)) => crate::figma_sync::ASKS_FOR.as_secs_f64(),
             _ if lasts => 12.,
+            _ if crate::theme::ink().wet.is_some() => 4.2,
             _ => 4.,
         };
-        let until = *notice.until.get_or_insert(now + seconds);
-        if now >= until {
+        if !matches!(notice.offer, Some(Offer::Figma(_)))
+            && crate::theme::ink().wet.is_some()
+            && (notice.hovered || tx.focus_within("notice"))
+        {
+            notice.until = None;
+        } else if now >= *notice.until.get_or_insert(now + seconds) {
             s.notice = None;
             changed = true;
-        } else {
+        } else if let Some(until) = notice.until {
             tx.wake_at(until);
         }
     }

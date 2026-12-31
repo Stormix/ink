@@ -1,10 +1,15 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
 mod access;
+mod actions;
+mod document;
+mod zoom;
 pub(crate) use access::{GrantClock, open_agents};
 
+use crate::wet::Pours;
+use crate::widgets::Button;
 use rune::{Cx, El, Key, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, TextInput};
 use serde_json::json;
 
 use crate::{
@@ -27,6 +32,8 @@ pub const CONTENT_TOP: f32 = 64.;
 const DISK_ART: f32 = 96.;
 
 pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
+    crate::wet::frame();
+    crate::wet::forget_splits();
     let native = cx.chrome_insets();
     s.window_controls.set([native.leading, native.trailing]);
     cx.help_look(crate::theme::tooltip(&kit()));
@@ -57,7 +64,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     s.window_labels
         .set([tabs::strip_width(s), tabs_pages::button_width(s)]);
     let at = s.place();
-    let strip = tabs::strip(s, cx, document_menu(s, &mut layer));
+    let strip = (!settings::with_tabs(s)).then(|| tabs::strip(s, cx, document_menu(s, &mut layer)));
     let drag = el()
         .key("window-drag")
         .hit()
@@ -77,7 +84,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             .on_layout(|s: &mut Ink, [_, _, w, h]| s.view.size = [w, h])
             .child(tabs_home::view(s, &mut layer))
             .child(drag)
-            .child(strip)
+            .children(strip)
             .child(bottom([0.; 2], gutter).children(notice(s)));
         return finish(s, base, layer);
     }
@@ -103,9 +110,13 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     base = base
         .children(crate::browser::panel::build(s, &mut layer))
         .children(crate::browser::bars(s, &mut layer))
-        .child(strip)
+        .children(strip)
         .child(actions)
-        .children(crate::chat::card(s, &mut layer));
+        .children(
+            (!settings::with_composer(s))
+                .then(|| crate::chat::card(s, &mut layer))
+                .flatten(),
+        );
     let expanded = crate::browser::panel::is_expanded(s);
     if !expanded {
         base = base
@@ -126,7 +137,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                 foot.tools.bounds,
             ))
             .child(pin(tabs_pages::button(s, &mut layer), foot.page).fill(ink.context.glass))
-            .children(extensions::history_strip(s, foot))
+            .children(extensions::history_strip(s, foot, &mut layer))
             .child(pin(zoom_bar(s, &mut layer), foot.zoom).fill(ink.context.glass));
     }
     let ([left, right], above) = messages_area(s);
@@ -155,7 +166,9 @@ fn canvas_region(s: &Ink) -> El {
     let region = &s.ext.settings.regions.canvas;
     region
         .view("canvas-region", |s: &Ink, _: &mut Cx<Ink>| {
-            crate::overlay::build(s)
+            crate::wet::within("canvas", || {
+                extensions::history_canvas(s).unwrap_or_else(|| crate::overlay::build(s))
+            })
         })
         .pin(Some(0.), Some(0.), Some(0.), Some(0.))
 }
@@ -189,6 +202,7 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
         confirm(s, &mut layer);
     } else {
         extensions::overlay(s, &mut layer);
+        layer.extend(settings::workspace_wash(s));
         if s.open == Some(Open::Activity) && !extensions::permissions_open(s) {
             access::activity_list(s, &mut layer);
         }
@@ -205,12 +219,14 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
                 .modal_exempt(true)
         }));
     }
-    rune_kit::root(base, layer)
+    rune_kit::root(base.children(onboarding::leaving(s)), layer)
 }
 
 fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let open = s.open == Some(Open::Main);
+    let more = s.open == Some(Open::Select(document::MORE));
+    let open = s.open == Some(Open::Main) || more;
+    let compact = ink().wet.is_some() && !s.at_home && !more;
     let brand = k
         .overlay_state(row().key("brand"), rune_kit::State::Rest, open, true)
         .size(34., 32.)
@@ -227,16 +243,21 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         .label(t("Menu"))
         .open(open)
         .trigger(keyboard_button(brand))
-        .gutter(16.)
-        .min_width(264.)
-        .on_toggle(|s: &mut Ink| {
-            s.open = if s.open == Some(Open::Main) {
-                None
-            } else {
-                Some(Open::Main)
-            }
+        .gutter(if ink().wet.is_some() { 6. } else { 16. })
+        .on_toggle(move |s: &mut Ink| {
+            s.open = (!open).then_some(Open::Main);
         })
-        .on_close(|s: &mut Ink| s.open = None)
+        .on_close(|s: &mut Ink| s.open = None);
+    if compact {
+        return document::primary(s, menu).pour(&menu_kit(), layer);
+    }
+    let menu = if more {
+        document::additional(s, menu)
+    } else {
+        menu
+    };
+    let menu = menu
+        .min_width(264.)
         .item(command(&icons::HOME, "Home", "home", tabs::home))
         .separator()
         .item(command(&icons::NEW_DESIGN, "New design", "new", tabs::new))
@@ -322,7 +343,7 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         settings::open(s, Panel::Settings(Section::About), tx)
     }));
 
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 pub fn panel_top() -> f32 {
@@ -343,8 +364,18 @@ pub fn has_dialog(s: &Ink) -> bool {
 /// How far messages stay from the left, right and bottom edges of the window, so they cover neither
 /// the browser nor the tools and the chat above them.
 fn messages_area(s: &Ink) -> ([f32; 2], f32) {
-    let [left, _, right, bottom] = s.place().insets;
-    ([left, right], bottom + 12.)
+    let place = s.place();
+    let [left, _, right, bottom] = place.insets;
+    let above = if ink().wet.is_some() && s.notice.is_some() {
+        if place.timeline.is_some() {
+            bottom + 72.
+        } else {
+            (bottom + 12.).max(62.)
+        }
+    } else {
+        bottom + 12.
+    };
+    ([left, right], above)
 }
 
 pub fn right_header_space(s: &Ink) -> f32 {
@@ -430,9 +461,13 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let at = s.place();
     let shell = bar("window-actions-bar")
+        .h(at.actions.h)
         .role("toolbar")
         .label(t("Window actions"));
     let compact = at.actions.w == place::TOOL;
+    if !compact && ink().wet.is_some() {
+        return actions::bar(s, layer, shell, at.actions.w);
+    }
     let play = Action::find("play-prototype").unwrap();
     let chatting = crate::chat::conversation_shown(s);
     let chat_label = if chatting { "Hide chat" } else { "Show chat" };
@@ -514,7 +549,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 metrics.separator_below = 2.;
             }
         }
-        shell.child(menu.item(export).build(&style, layer))
+        shell.child(menu.item(export).pour(&style, layer))
     } else {
         let review = at.right_panel.is_none() && requests::has_assignments(s);
         let button_width = if review {
@@ -561,6 +596,12 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .help(label)
             .on_press(open_agents)
             .child(indicator);
+        let activity = crate::wet::quiet(
+            "activity-button",
+            crate::wet::From::Foot,
+            ink().context.glass,
+            activity,
+        );
         {
             let export = k
                 .interactive(row().key("export"))
@@ -570,6 +611,12 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .label(t("Export"))
                 .help(t("Export"))
                 .child(icon(&icons::EXPORT, 16.).color(k.c.icon_base));
+            let export = crate::wet::quiet(
+                "export",
+                crate::wet::From::Foot,
+                ink().context.glass,
+                export,
+            );
             let chat = tool_button(
                 "chat-button",
                 &icons::MESSAGE,
@@ -627,9 +674,11 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
 fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let zoom = s.open == Some(Open::Zoom);
+    let wet = ink().wet.is_some();
+    let width = if wet { 52. } else { 48. };
     let percent = k
         .overlay_state(row().key("zoom"), rune_kit::State::Rest, zoom, true)
-        .size(48., 32.)
+        .size(width, if wet { 28. } else { 32. })
         .items_center()
         .radius(k.radius.sm)
         .role("button")
@@ -640,9 +689,12 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .regions
                 .zoom
                 .view("zoom-level", |s: &Ink, _: &mut Cx<Ink>| zoom_level(s))
-                .size(48., 28.)
+                .size(width, 28.)
                 .shrink_by(0.),
         );
+    if wet {
+        return zoom::bar(s, layer, keyboard_button(percent));
+    }
     let menu = Menu::new("zoom-menu")
         .label(t("Zoom"))
         .open(zoom)
@@ -693,7 +745,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     crate::widgets::pass_wheel(
         bar("zoom-bar")
             .child(step("zoom-out", &icons::MINUS, "Zoom out", 0.8))
-            .child(menu.build(&menu_kit(), layer))
+            .child(menu.pour_up(&menu_kit(), layer))
             .child(step("zoom-in", &icons::PLUS, "Zoom in", 1.25)),
     )
 }
@@ -857,6 +909,25 @@ fn notice(s: &Ink) -> Option<El> {
         .role(if notice.error { "alert" } else { "status" })
         .child(icon(symbol, 16.).color(k.c.text_base))
         .child(words);
+    if ink().wet.is_some() {
+        out = out
+            .fill(k.c.bg_button_neutral)
+            .min_h(38.)
+            .pl(16.)
+            .pr(5.)
+            .py(5.)
+            .on_hover_change(|s: &mut Ink, inside, _| {
+                if let Some(notice) = &mut s.notice {
+                    notice.hovered = inside;
+                }
+            });
+        if !settings::reduced_motion() {
+            let ease = rune::Curve::tween(0.25, rune::Easing::cubic(0.23, 1., 0.32, 1.));
+            out = out
+                .transition(rune::Transition::offset(0., 12.).combined(rune::Transition::opacity()))
+                .transition_motion(ease, ease);
+        }
+    }
     if notice
         .retry
         .as_ref()
@@ -882,6 +953,19 @@ fn notice(s: &Ink) -> Option<El> {
                     crate::prototype::watch(s, tx, &start, &name);
                 })
                 .build(k),
+        );
+    }
+    if let Some(declined) = &notice.declined {
+        let version = declined.version();
+        out = out.child(
+            Button::new(t("Undo"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    crate::chat::previews::undo_decline(s, version, tx);
+                })
+                .build(k)
+                .key("notice/offer")
+                .description(t("Return the proposal to review")),
         );
     }
     if let Some(offer) = notice.offer {
@@ -939,6 +1023,12 @@ fn dismiss(s: &mut Ink) {
 fn confirm(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let Some(action) = &s.confirm else { return };
+    if let Confirm::CloseTab(id) = action
+        && ink().wet.is_some()
+    {
+        close_dialog(s, *id, layer);
+        return;
+    }
     let cancel = crate::widgets::soft_button(t("Cancel"))
         .on_press(dismiss)
         .build(k)
@@ -1111,6 +1201,113 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         .fit()
         .on_close(dismiss)
         .footer(footer)
+        .build(k, layer);
+}
+
+fn close_dialog(s: &Ink, id: u64, layer: &mut Vec<El>) {
+    let k = &*kit();
+    let title = t("Close without saving?");
+    let actions = row()
+        .w_full()
+        .gap(space::LABEL)
+        .child(
+            rune_kit::Button::new(t("Close anyway"))
+                .variant(ButtonVariant::GhostMuted)
+                .on_press(|s: &mut Ink| {
+                    if let Some(Confirm::CloseTab(id)) = s.confirm.take() {
+                        tabs::discard(s, id);
+                    }
+                })
+                .build(k)
+                .h(space::LARGE)
+                .key("confirm/discard"),
+        )
+        .child(el().grow(1.))
+        .child(
+            rune_kit::Button::new(t("Go back"))
+                .on_press(dismiss)
+                .build(k)
+                .h(space::LARGE)
+                .px(15.)
+                .key("confirm/cancel")
+                .autofocus(),
+        )
+        .child(
+            Button::new(t("Save and close"))
+                .variant(ButtonVariant::Contrast)
+                .skin_with(|skin| skin.sheen(None))
+                .on_press(accept)
+                .build(k)
+                .h(space::LARGE)
+                .px(space::EDGE)
+                .default_button(),
+        );
+    let events = tabs::owner_in(s, id)
+        .map(|owner| owner.unsaved_activity(4))
+        .unwrap_or_default();
+    let rows = events.into_iter().rev().map(|(event, label)| {
+        let label = label.map_or_else(
+            || extensions::history::summary(&event),
+            |label| t(&label).to_owned(),
+        );
+        let who = if event.slot.is_some() {
+            &event.author[..]
+        } else {
+            t("You")
+        };
+        let color = extensions::history::pair(&event).map_or(k.c.text_base, |pair| pair[0]);
+        row()
+            .w_full()
+            .h(25.)
+            .gap(10.)
+            .items_center()
+            .child(el().size(7., 7.).fill(color).shrink_by(0.))
+            .child(
+                text(label)
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .shrink()
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(
+                text(who.to_owned())
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted)
+                    .max_w(112.)
+                    .truncate(),
+            )
+    });
+    let heading = rune::TextStyle {
+        size: k.text_size(15.),
+        ..k.ty.ui_medium
+    };
+    let body = col()
+        .w_full()
+        .padding(20.)
+        .child(text(title).font(heading.lh(19.)).color(k.c.text_base))
+        .child(
+            text(t("These are not in the file yet."))
+                .font(
+                    rune::TextStyle {
+                        size: k.text_size(13.),
+                        ..k.ty.ui
+                    }
+                    .lh(17.),
+                )
+                .color(k.c.text_muted)
+                .mt(space::LABEL),
+        )
+        .child(col().w_full().mt(10.).children(rows))
+        .child(actions.mt(14.));
+    Dialog::new("confirm", title)
+        .open(true)
+        .header(false)
+        .body_padded(false)
+        .width(380.)
+        .fit()
+        .on_close(dismiss)
+        .child(body)
         .build(k, layer);
 }
 

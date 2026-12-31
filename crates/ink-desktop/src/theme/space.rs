@@ -24,6 +24,11 @@ pub const GROUP: f32 = 24.;
 /// An icon button in a panel, and a button inside a line of text.
 pub const MINI: f32 = 22.;
 pub const SMALL: f32 = 24.;
+
+pub fn mini_size(wet: bool) -> f32 {
+    if wet { SMALL } else { MINI }
+}
+
 /// Buttons in dialogs, cards and toolbars.
 pub const REGULAR: f32 = 28.;
 /// Controls in the title bar.
@@ -32,6 +37,14 @@ pub const BAR: f32 = 32.;
 pub const LARGE: f32 = 34.;
 /// The main actions on Home and in setup.
 pub const EXTRA_LARGE: f32 = 38.;
+
+pub(super) fn action_sizes(wet: bool) -> (f32, f32) {
+    if wet {
+        (36., 40.)
+    } else {
+        (LARGE, EXTRA_LARGE)
+    }
+}
 
 /// A question, or one or two fields.
 pub const DIALOG_SMALL: f32 = 420.;

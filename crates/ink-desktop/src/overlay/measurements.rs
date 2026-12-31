@@ -1,5 +1,5 @@
 use ink_model::{Point, Rect};
-use rune::{Color, El, Shape, el, row, text};
+use rune::{Color, El, LineCap, Shape, el, row, text};
 
 use super::{line, number};
 use crate::{
@@ -13,7 +13,7 @@ pub fn build(s: &Ink) -> Vec<El> {
     let mut out = vec![];
     let area = s.bounds(&s.selection);
     let mut shape = Shape::new();
-    if settings::prefs().rulers {
+    if settings::prefs().show_rulers() {
         shape = rulers(s, area, shape, &mut out);
     }
     if s.hover.measuring
@@ -25,7 +25,12 @@ pub fn build(s: &Ink) -> Vec<El> {
         && let Some(id) = s.hover.id.as_ref().filter(|id| !s.selection.contains(id))
         && let Some(item) = s.shown().item(id)
     {
-        for (from, to) in measure::distances(area, item.bounds) {
+        let distances = if ink().wet.is_some() {
+            measure::gaps(area, item.bounds)
+        } else {
+            measure::distances(area, item.bounds)
+        };
+        for (from, to) in distances {
             shape = distance(s, shape, &mut out, area, item.bounds, from, to);
         }
     }
@@ -49,8 +54,17 @@ fn distance(
     a: Point,
     b: Point,
 ) -> Shape {
-    let mark = ink().selection;
+    let ink = ink();
+    let mark = ink.wet.map_or(ink.selection, |wet| wet.line);
     let [mut from, mut to] = [a, b].map(|p| s.view.to_screen(p));
+    if let Some(wet) = ink.wet {
+        out.push(super::feedback::distance_tag(
+            crate::geometry::distance(a, b),
+            [(from[0] + to[0]) / 2., (from[1] + to[1]) / 2.],
+            wet,
+        ));
+        return shape.line(from, to, 2., LineCap::Butt, wet.line);
+    }
     let vertical = a.x == b.x;
     let (dx, dy) = if vertical { (4., 0.) } else { (0., 4.) };
     let label = number(crate::geometry::distance(a, b));
@@ -84,14 +98,15 @@ fn distance(
         shape = line(shape, [x - dx, y - dy], [x + dx, y + dy], 1., mark);
     }
     let k = &*kit();
+    let (fill, fg) = (k.c.layer_01, k.c.text_base);
     out.push(
         row()
             .absolute(x, y)
             .size(width, 18.)
             .center()
-            .fill(k.c.layer_01)
-            .outline(1., 0., opposite(k.c.layer_01))
-            .child(text(label).font(k.ty.mono).color(k.c.text_base)),
+            .fill(fill)
+            .outline(1., 0., opposite(fill))
+            .child(text(label).font(k.ty.mono).color(fg)),
     );
     shape
 }
@@ -102,11 +117,15 @@ fn rulers(s: &Ink, area: Option<Rect>, mut shape: Shape, out: &mut Vec<El>) -> S
     let [width, height] = s.view.size;
     let origin = s.view.to_screen(Point::default());
     let bounds = area.map(|area| s.view.rect(area));
-    let extent = [
-        [left + 14., (width - place.right_width).min(place.caption.x)],
-        [14., height],
-    ];
     let ink = ink();
+    let inset = if ink.wet.is_some() { 0. } else { 14. };
+    let extent = [
+        [
+            left + inset,
+            (width - place.right_width).min(place.caption.x),
+        ],
+        [inset, height],
+    ];
     let zoom = s.view.camera.zoom;
     for axis in 0..2 {
         let [lo, hi] = extent[axis];
@@ -141,32 +160,64 @@ fn rulers(s: &Ink, area: Option<Rect>, mut shape: Shape, out: &mut Vec<El>) -> S
             }
         };
         let selected = bounds.map(|[x, y, w, h]| [[x, x + w], [y, y + h]][axis]);
-        for (pos, value, tick) in measure::ticks(origin[axis], zoom, lo, hi) {
-            let len = match tick {
-                0 => 10.,
-                5 => 6.,
-                _ => 3.,
-            };
-            shape = line(
-                shape,
-                screen(pos, 0.),
-                screen(pos, len),
-                1.,
-                ink.context.tick,
-            );
-            if tick == 0
-                && selected.is_none_or(|[start, end]| {
-                    (pos - start).abs() >= 48. && (pos - end).abs() >= 48.
-                })
-                && pos + 48. < hi
-                && pos - 48. > lo
-            {
-                out.push(label(pos, value, ink.context.tick));
+        if let Some(wet) = ink.wet {
+            for (pos, value, tick) in measure::ruler_ticks(origin[axis], zoom, lo, hi) {
+                let pos = pos.round() + 0.5;
+                let len = if tick == 0 { 9. } else { 4. };
+                shape = shape.line(
+                    screen(pos, 0.),
+                    screen(pos, len),
+                    1.,
+                    LineCap::Butt,
+                    wet.ruler_tick(),
+                );
+                if axis == 0 && tick == 0 {
+                    out.push(
+                        text(number(value))
+                            .absolute(pos + 4., 1.)
+                            .font(kit().ty.mono)
+                            .color(wet.ruler_number())
+                            .inert(),
+                    );
+                }
+            }
+        } else {
+            for (pos, value, tick) in measure::ticks(origin[axis], zoom, lo, hi) {
+                let len = match tick {
+                    0 => 10.,
+                    5 => 6.,
+                    _ => 3.,
+                };
+                shape = line(
+                    shape,
+                    screen(pos, 0.),
+                    screen(pos, len),
+                    1.,
+                    ink.context.tick,
+                );
+                if tick == 0
+                    && selected.is_none_or(|[start, end]| {
+                        (pos - start).abs() >= 48. && (pos - end).abs() >= 48.
+                    })
+                    && pos + 48. < hi
+                    && pos - 48. > lo
+                {
+                    out.push(label(pos, value, ink.context.tick));
+                }
             }
         }
-        let range = |shape, a: f32, b: f32, depth, color| {
+        let range = |shape: Shape, a: f32, b: f32, depth, color| {
             if a.max(lo) >= b.min(hi) {
                 return shape;
+            }
+            if ink.wet.is_some() {
+                return shape.line(
+                    screen(a.max(lo), depth),
+                    screen(b.min(hi), depth),
+                    2.,
+                    LineCap::Butt,
+                    color,
+                );
             }
             line(
                 shape,
@@ -189,14 +240,22 @@ fn rulers(s: &Ink, area: Option<Rect>, mut shape: Shape, out: &mut Vec<El>) -> S
         let (Some(area), Some([start, end])) = (area, selected) else {
             continue;
         };
-        shape = range(shape, start, end, 1., ink.selection);
+        let selection = if ink.wet.is_some() {
+            Color::WHITE
+        } else {
+            ink.selection
+        };
+        shape = range(shape, start, end, 1., selection);
+        if ink.wet.is_some() {
+            continue;
+        }
         let edges = [
             [area.x, area.x + area.width],
             [area.y, area.y + area.height],
         ][axis];
         for (i, pos) in [start, end].into_iter().enumerate() {
             if pos > lo + 45. && pos < hi - 45. && (i == 0 || end - start >= 48.) {
-                out.push(label(pos, edges[i], ink.selection));
+                out.push(label(pos, edges[i], selection));
             }
         }
     }

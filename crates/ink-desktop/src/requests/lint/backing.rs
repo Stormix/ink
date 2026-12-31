@@ -1,4 +1,5 @@
 use super::{detail, edit, label, recheck, run};
+use crate::widgets::Button;
 use crate::{
     link,
     settings::{t, tf, tn},
@@ -12,7 +13,7 @@ use ink_review::{
 };
 use ink_scene::film::{Cancel, checks::Level};
 use rune::{El, Pixels, SurfaceFit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
+use rune_kit::{ButtonVariant, Checkbox, ControlSize};
 use std::sync::Arc;
 
 pub(super) struct Preview {

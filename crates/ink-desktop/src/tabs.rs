@@ -48,7 +48,11 @@ pub const ACTIONS: &[Action] = &[
         id: "new",
         title: "New design",
         group: Group::File,
-        keys: if MAC { "Ctrl+Shift+N" } else { "Ctrl+N" },
+        keys: if MAC {
+            "Ctrl+Shift+N"
+        } else {
+            "Ctrl+N Ctrl+Shift+N"
+        },
         words: "create draft untitled document",
         ready: ready::always,
         run: new,
@@ -103,7 +107,7 @@ pub const ACTIONS: &[Action] = &[
         keys: if MAC {
             "Ctrl+Shift+] Control+Tab"
         } else {
-            "Ctrl+Tab"
+            "Ctrl+Tab Ctrl+Shift+]"
         },
         words: "switch",
         ready: any,
@@ -116,51 +120,52 @@ pub const ACTIONS: &[Action] = &[
         keys: if MAC {
             "Ctrl+Shift+[ Control+Shift+Tab"
         } else {
-            "Ctrl+Shift+Tab"
+            "Ctrl+Shift+Tab Ctrl+Shift+["
         },
         words: "switch back",
         ready: any,
         run: previous,
     },
+    Action {
+        id: "tab-left",
+        title: "Move tab left",
+        group: Group::Tabs,
+        keys: if MAC {
+            "Control+Shift+PageUp"
+        } else {
+            "Ctrl+Shift+PageUp"
+        },
+        words: "reorder",
+        ready: ready::document,
+        run: |s, _| move_active(s, -1),
+    },
+    Action {
+        id: "tab-right",
+        title: "Move tab right",
+        group: Group::Tabs,
+        keys: if MAC {
+            "Control+Shift+PageDown"
+        } else {
+            "Ctrl+Shift+PageDown"
+        },
+        words: "reorder",
+        ready: ready::document,
+        run: |s, _| move_active(s, 1),
+    },
+    Action {
+        id: "tab-last",
+        title: "Show last tab",
+        group: Group::Tabs,
+        keys: "Ctrl+9",
+        words: "switch",
+        ready: any,
+        run: |s, _| {
+            if let Some(tab) = s.tabs.list.last() {
+                activate(s, tab.id);
+            }
+        },
+    },
 ];
-
-pub const MAC_ACTIONS: &[Action] = if MAC {
-    &[
-        Action {
-            id: "tab-left",
-            title: "Move tab left",
-            group: Group::Tabs,
-            keys: "Control+Shift+PageUp",
-            words: "reorder",
-            ready: ready::document,
-            run: |s, _| move_active(s, -1),
-        },
-        Action {
-            id: "tab-right",
-            title: "Move tab right",
-            group: Group::Tabs,
-            keys: "Control+Shift+PageDown",
-            words: "reorder",
-            ready: ready::document,
-            run: |s, _| move_active(s, 1),
-        },
-        Action {
-            id: "tab-last",
-            title: "Show last tab",
-            group: Group::Tabs,
-            keys: "Ctrl+9",
-            words: "switch",
-            ready: any,
-            run: |s, _| {
-                if let Some(tab) = s.tabs.list.last() {
-                    activate(s, tab.id);
-                }
-            },
-        },
-    ]
-} else {
-    &[]
-};
 
 fn any(s: &Ink) -> Result<(), &'static str> {
     if s.tabs.list.is_empty() {
@@ -307,6 +312,10 @@ pub fn owners(s: &Ink) -> impl Iterator<Item = &Owner> {
         .iter()
         .filter(|tab| !tab.closing)
         .map(|tab| owner(s, tab))
+}
+
+pub fn owner_in(s: &Ink, id: u64) -> Option<&Owner> {
+    Some(owner(s, &s.tabs.list[s.tabs.at(id)?]))
 }
 
 /// Open designs that are kept somewhere, by tab.
@@ -1176,6 +1185,28 @@ const TAB: f32 = 160.;
 const MIN_TAB: f32 = 32.;
 const NAMING_TAB: f32 = 150.;
 const TAB_GAP: f32 = 6.;
+const WET_GAP: f32 = 1.;
+const WET_TOOL: f32 = 38.;
+
+fn tab_width(title: &str, extra: bool) -> f32 {
+    let label = rune::text::measure(title, &[], ink().tab_label, None).0;
+    let inset = if extra { 69. } else { 43. };
+    (label + inset).clamp(60., TAB)
+}
+
+fn tab_status(s: &Ink, tab: &Tab) -> Option<TabItemStatus> {
+    let [saving, trouble] = tab.marks;
+    if tab.status.external.is_some() {
+        Some(TabItemStatus::Attention)
+    } else if trouble || tab.status.error.is_some() {
+        Some(TabItemStatus::Failed)
+    } else if saving || tab.closing || s.tabs.quitting {
+        Some(TabItemStatus::Busy)
+    } else {
+        let draft = matches!(tab.status.place, Some(Place::Draft(_)));
+        (tab.status.dirty && tab.revision > 0 && !draft).then_some(TabItemStatus::Unread)
+    }
+}
 
 pub fn strip_width(s: &Ink) -> f32 {
     let font = ink().tab_label;
@@ -1188,10 +1219,19 @@ pub fn strip_width(s: &Ink) -> f32 {
     } else {
         2.
     };
-    let mut total = buttons * TOOL;
+    let wet = ink().wet.is_some();
+    let mut total = if wet {
+        6. + buttons * (WET_TOOL + WET_GAP)
+    } else {
+        buttons * TOOL
+    };
     for tab in &s.tabs.list {
         total += if s.tabs.naming.as_ref().is_some_and(|n| n.tab == tab.id) {
-            NAMING_TAB + TAB_GAP
+            NAMING_TAB + if wet { WET_GAP } else { TAB_GAP }
+        } else if wet {
+            let chat = tab.waiting.as_ref().map_or(&s.chat, |tab| &tab.chat);
+            let extra = tab_status(s, tab).is_some() || chat.tab_agent().is_some();
+            tab_width(&tab.title, extra) + WET_GAP
         } else {
             width(&tab.title)
         };
@@ -1203,17 +1243,38 @@ pub fn strip_width(s: &Ink) -> f32 {
         + s.tabs
             .opening
             .iter()
-            .map(|tab| width(&tab.name))
+            .map(|tab| {
+                if wet {
+                    tab_width(&tab.name, true) + WET_GAP
+                } else {
+                    width(&tab.name)
+                }
+            })
             .sum::<f32>())
     .ceil()
 }
 
 pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
+    window_strip(s, Some(menu))
+}
+
+pub fn settings_strip(s: &Ink) -> El {
+    window_strip(s, None)
+}
+
+fn window_strip(s: &Ink, menu: Option<El>) -> El {
     let k = &*kit();
     let at = s.place();
+    let in_settings = menu.is_none();
+    let wet = ink().wet.is_some();
+    let leave_settings = move |s: &mut Ink| {
+        if in_settings {
+            settings::close(s);
+        }
+    };
     let mut tabs = at.tabs;
     let mut corner = at.corner;
-    let home_layout = s.at_home.then(|| tabs_home::placement(s));
+    let home_layout = (s.at_home && !in_settings).then(|| tabs_home::placement(s));
     if let Some(layout) = home_layout {
         let [leading, trailing] = s.window_controls.get();
         (tabs.x, tabs.w) = layout.tab_bounds(
@@ -1228,7 +1289,13 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     }
     let renaming = s.tabs.naming.is_some();
     let update = updates::badge_label(s).filter(|_| !renaming || tabs.w >= 3. * TOOL + 66.);
-    let room = tabs.w - (if update.is_some() { 3. } else { 2. }) * TOOL;
+    let (tool, height, pad, gap) = if wet {
+        (WET_TOOL, 28., 3., WET_GAP)
+    } else {
+        (TOOL, BAR, 0., 0.)
+    };
+    let room =
+        (tabs.w - 2. * pad - (if update.is_some() { 3. } else { 2. }) * (tool + gap)).max(0.);
     let active = s.tab_id.to_string();
     let words = TabWords {
         close: t("Close tab"),
@@ -1246,16 +1313,7 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     let items = s.tabs.list.iter().map(|tab| {
         let id = tab.id;
         let draft = matches!(tab.status.place, Some(Place::Draft(_)));
-        let [saving, trouble] = tab.marks;
-        let status = if tab.status.external.is_some() {
-            Some(TabItemStatus::Attention)
-        } else if trouble || tab.status.error.is_some() {
-            Some(TabItemStatus::Failed)
-        } else if saving || tab.closing || s.tabs.quitting {
-            Some(TabItemStatus::Busy)
-        } else {
-            (tab.status.dirty && tab.revision > 0 && !draft).then_some(TabItemStatus::Unread)
-        };
+        let status = tab_status(s, tab);
         let mut help = match &tab.status.place {
             Some(Place::File(path)) => files::display(path),
             Some(Place::Draft(_)) => t("Draft").to_owned(),
@@ -1265,21 +1323,44 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         let agent = chat.tab_agent().map(|(name, slot)| {
             help.push('\n');
             help.push_str(name);
-            slot.map_or_else(crate::theme::unassigned, |i| {
-                crate::theme::stripe(ink().presence[i])
-            })
+            let stripe = slot.map_or_else(crate::theme::unassigned, |i| {
+                crate::theme::stripe(ink().participant(name, i))
+            });
+            (ink().wet.map(|colors| colors.agent(name)), stripe)
         });
         let naming = s.tabs.naming.as_ref().filter(|naming| naming.tab == id);
-        let selected = !s.at_home && s.tab_id == id;
-        let item = TabItem::new(id.to_string(), tab.title.as_str())
+        let selected = !in_settings && !s.at_home && s.tab_id == id;
+        let mut item = TabItem::new(id.to_string(), tab.title.as_str());
+        if wet {
+            item = item.width(if naming.is_some() {
+                NAMING_TAB
+            } else {
+                tab_width(&tab.title, status.is_some() || agent.is_some())
+            });
+        }
+        let item = item
             .decorate(move |slot, density| {
+                let slot = match ink().wet {
+                    Some(wet) if naming.is_none() => crate::wet::quiet(
+                        format!("tab/{id}"),
+                        crate::wet::From::Foot,
+                        if selected {
+                            wet.chosen
+                        } else {
+                            ink().context.glass
+                        },
+                        slot,
+                    ),
+                    _ => slot,
+                };
                 let full = matches!(density, rune_kit::shell::TabDensity::Full);
                 let mark = match agent {
-                    Some(stripe) if status.is_some() || !full || naming.is_some() => {
+                    Some((_, stripe)) if status.is_some() || !full || naming.is_some() => {
                         return slot.child(stripe.pin(Some(6.), None, None, Some(0.)).h(3.));
                     }
-                    Some(stripe) => stripe.h(6.),
-                    None if selected && full && status.is_none() && naming.is_none() => {
+                    Some((Some(pair), _)) => crate::chat::agent_drop(pair, 22.),
+                    Some((None, stripe)) => stripe.h(6.),
+                    None if !wet && selected && full && status.is_none() && naming.is_none() => {
                         icons::icon(&icons::CLOSE, 12.).color(k.c.icon_muted)
                     }
                     None => return slot,
@@ -1298,11 +1379,12 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
             .help_detail(help)
             .marked(matches!(s.open, Some(Open::Tab(_, open)) if open == id))
             .on_secondary_press(move |s: &mut Ink, at, _| {
+                leave_settings(s);
                 s.open = Some(Open::Tab([at.x, at.y], id));
             });
         let item = match &tab.cover {
             Some(picture) => item.avatar(
-                el().size(12., 16.)
+                el().size(if wet { 14. } else { 12. }, if wet { 19. } else { 16. })
                     .pixels_fit(picture, rune::SurfaceFit::Fit),
             ),
             None => item.icon(if draft { &icons::PEN } else { &FILE }),
@@ -1313,17 +1395,23 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         }
     });
     let opening = s.tabs.opening.iter().map(|opening| {
-        TabItem::new(opening.id.to_string(), opening.name.as_str())
+        let item = TabItem::new(opening.id.to_string(), opening.name.as_str())
             .icon(&FILE)
             .status(Some(TabItemStatus::Busy))
-            .help_detail(t("Opening"))
+            .help_detail(t("Opening"));
+        if wet {
+            item.width(tab_width(&opening.name, true))
+        } else {
+            item
+        }
     });
     let items = items.chain(opening);
     let id = |id: &str| id.parse().unwrap_or(NONE);
+    let tab_gap = if wet { WET_GAP } else { TAB_GAP };
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .label(t("Open designs"))
-        .row_height(26.)
-        .gap(TAB_GAP)
+        .row_height(if wet { 28. } else { 26. })
+        .gap(tab_gap)
         .tab_radius(k.radius.md)
         .intrinsic_widths(true)
         .overflow(TabOverflow::ShrinkThenScroll {
@@ -1334,14 +1422,16 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         })
         .words(words)
         .tabs(items)
-        .active((!s.at_home).then_some(active.as_str()))
+        .active((!s.at_home && !in_settings).then_some(active.as_str()))
         .viewport_width(Some(room))
         .fill(ink().context.glass)
         .drag_state(&s.tabs.drag, |s: &mut Ink| &mut s.tabs.drag)
         .on_select(move |s: &mut Ink, tab, _| {
+            leave_settings(s);
             activate(s, id(tab));
         })
         .on_close(move |s: &mut Ink, tab, _| {
+            leave_settings(s);
             if end(s, id(tab)) {
                 report(s);
             } else {
@@ -1349,6 +1439,7 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
             }
         })
         .on_double_click(move |s: &mut Ink, tab, tx| {
+            leave_settings(s);
             if activate(s, id(tab)) {
                 rename_design(s, tx);
             }
@@ -1362,17 +1453,20 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         })
         .build(&crate::theme::tab_kit());
     let count = s.tabs.list.len() + s.tabs.opening.len();
-    let scrolls = count as f32 * least + count.saturating_sub(1) as f32 * TAB_GAP > room;
+    let scrolls = count as f32 * least + count.saturating_sub(1) as f32 * tab_gap > room;
     let strip = if scrolls { strip } else { pass_wheel(strip) };
     let mut go_home = tool_button(
         "home",
         &icons::HOME,
         "Home",
         &Action::find("home").unwrap().caps(),
-        s.at_home,
-        home,
+        s.at_home && !in_settings,
+        move |s, tx| {
+            leave_settings(s);
+            home(s, tx);
+        },
     )
-    .size(TOOL, BAR)
+    .size(tool, height)
     .wheel_passes_below();
     if !s.at_home && tabs_home::has_recovered(s) {
         go_home = go_home
@@ -1392,8 +1486,8 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         .pin(Some(tabs.x), Some(tabs.y), None, None)
         .size(tabs.w, tabs.h)
         .fill(ink().context.glass)
-        .px(0.)
-        .gap(0.)
+        .px(pad)
+        .gap(gap)
         .wheel_passes_below()
         .child(go_home)
         .children(update.map(|label| {
@@ -1405,7 +1499,7 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
                 false,
                 updates::show,
             )
-            .size(TOOL, BAR)
+            .size(tool, height)
             .no_window_drag()
             .wheel_passes_below()
         }))
@@ -1426,11 +1520,19 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
                 "New design",
                 &Action::find("new").unwrap().caps(),
                 false,
-                new,
+                move |s, tx| {
+                    leave_settings(s);
+                    if wet {
+                        tabs_home::create_sheet(s, [390., 844.]);
+                    } else {
+                        new(s, tx);
+                    }
+                },
             )
-            .size(TOOL, BAR)
+            .size(tool, height)
             .wheel_passes_below(),
         );
+    let Some(menu) = menu else { return designs };
     let window = if s.at_home || s.layers_visible() {
         row().key("window-corner").items_center()
     } else {
@@ -1469,37 +1571,96 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
         .child(designs)
 }
 
+fn duplicate_design(s: &mut Ink, _: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let mut copy = (*s.owner.snapshot().document).clone();
+    copy.id = ink_model::fresh_id();
+    copy.name = tf("{0} copy", &[&copy.name]);
+    copy.revision = 0;
+    // Agent requests and their pending variations belong to the original owner.
+    for comment in &mut copy.comments {
+        comment.request_to = None;
+        comment.variation = None;
+    }
+    files::add_document(s, copy, vec![], |_, _| {});
+}
+
 pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
     let Some(Open::Tab([x, y], id)) = s.open else {
         return;
     };
-    let item = |label: &str, action: &str, run: fn(&mut Ink, &mut Tx)| {
-        Action::hint(MenuItem::new(t(label)), action).on_select_tx(move |s: &mut Ink, tx| {
+    let item = |entry: MenuItem, run: fn(&mut Ink, &mut Tx)| {
+        entry.on_select_tx(move |s: &mut Ink, tx| {
             if activate(s, id) {
                 run(s, tx);
             }
         })
     };
-    Menu::new("tab-menu")
+    let close_tab = move |s: &mut Ink| {
+        s.open = None;
+        close(s, id);
+    };
+    let menu = Menu::new("tab-menu")
         .label(t("Tab actions"))
         .open(true)
         .at(x, y)
+        .on_close(|s: &mut Ink| s.open = None);
+    if ink().wet.is_some() {
+        let file = s
+            .tabs
+            .at(id)
+            .and_then(|at| match &s.tabs.list[at].status.place {
+                Some(Place::File(path)) => Some(path.clone()),
+                _ => None,
+            });
+        let reveal = if MAC {
+            "Show in Finder"
+        } else {
+            "Show in folder"
+        };
+        let menu = menu
+            .min_width(196.)
+            .item(item(
+                MenuItem::new(t("Rename")).icon(&icons::TEXT),
+                rename_design,
+            ))
+            .item(item(
+                MenuItem::new(t("Duplicate")).icon(&icons::COPY),
+                duplicate_design,
+            ))
+            .item(
+                MenuItem::new(t(reveal))
+                    .icon(&icons::SEARCH)
+                    .aria_disabled(file.is_none())
+                    .on_select_tx(move |s: &mut Ink, tx| {
+                        s.open = None;
+                        if let Some(path) = &file
+                            && tx.reveal_path(path).is_err()
+                        {
+                            s.fail(t("The file couldn’t be shown"), files::display(path));
+                        }
+                    }),
+            )
+            .item(
+                Action::hint(MenuItem::new(t("Close")).icon(&icons::CLOSE), "tab-close")
+                    .on_select(close_tab),
+            );
+        return crate::wet::pour_overlay(menu, &menu_kit(), layer);
+    }
+    let action = |label: &str, id: &str| Action::hint(MenuItem::new(t(label)), id);
+    let menu = menu
         .min_width(240.)
-        .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Rename…", "design-rename", rename_design))
-        .item(item("Save", "save", |s, tx| files::save(s, tx, |_, _| {})))
-        .item(item("Save as…", "save-as", |s, tx| {
+        .item(item(action("Rename…", "design-rename"), rename_design))
+        .item(item(action("Save", "save"), |s, tx| {
+            files::save(s, tx, |_, _| {})
+        }))
+        .item(item(action("Save as…", "save-as"), |s, tx| {
             files::save_as(s, tx, |_, _| {})
         }))
         .separator()
-        .item(
-            Action::hint(MenuItem::new(t("Close tab")), "tab-close").on_select(
-                move |s: &mut Ink| {
-                    s.open = None;
-                    close(s, id);
-                },
-            ),
-        )
+        .item(action("Close tab", "tab-close").on_select(close_tab))
         .item(
             Action::hint(MenuItem::new(t("Reopen closed tab")), "tab-reopen")
                 .aria_disabled(s.tabs.closed.is_empty())
@@ -1507,8 +1668,8 @@ pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
                     s.open = None;
                     reopen(s, tx);
                 }),
-        )
-        .build_overlay(&menu_kit(), layer);
+        );
+    crate::wet::pour_overlay(menu, &menu_kit(), layer);
 }
 
 /// Asks about edits that closing would lose.

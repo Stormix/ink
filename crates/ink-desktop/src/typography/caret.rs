@@ -1,11 +1,15 @@
 //! The caret and selection over styled text. Rune's own field sets everything in one style, so
 //! over text with several it only takes the typing, and these follow the glyphs the scene draws.
 
-use std::ops::Range;
+use std::{
+    cell::RefCell,
+    ops::Range,
+    sync::{Arc, Weak},
+};
 
 use ink_model::{Node, Point, Rect};
-use ink_scene::text::{Carets, Fonts};
-use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, el};
+use ink_scene::text::{Block, Carets, Fonts};
+use rune::{Area, Color, Cursor, Drag, El, FillRule, Key, KeyEvent, Path, Phase, Shape, Tx, el};
 
 use super::parts;
 use crate::{
@@ -25,13 +29,14 @@ pub struct State {
     /// The caret as last seen, and when it got there.
     since: Option<(usize, f64)>,
     hidden: bool,
+    glyphs: RefCell<Option<(Weak<Block>, f32, Area)>>,
 }
 
 /// Where the caret can go in a layer, if the field can't tell.
 fn carets(s: &Ink, id: &str) -> Option<(Carets, f32)> {
     let shown = s.shown();
     let node: &Node = shown.node(id)?;
-    if !node.typography.is_rich() {
+    if !node.typography.is_rich() && ink().wet.is_none() {
         return None;
     }
     let carets = Fonts::of(&shown.document).carets(node, shown.local(id)?)?;
@@ -40,8 +45,61 @@ fn carets(s: &Ink, id: &str) -> Option<(Carets, f32)> {
 
 /// Whether the layer being typed in gets its caret from here.
 pub fn draws(s: &Ink) -> bool {
+    if ink().wet.is_some() && s.canvas_ink.caret.is_some() {
+        return true;
+    }
     let id = s.writing.as_ref().map(|writing| writing.id.as_str());
     id.is_some_and(|id| carets(s, id).is_some())
+}
+
+/// Paint only the ink inside the scene's shaped glyphs, retaining kerning and wrapping.
+fn letters(s: &Ink, id: &str, width: f32, height: f32, out: &mut Vec<El>) -> Option<()> {
+    let wet = ink().wet?;
+    let runs = &s.canvas_ink.letters;
+    let (start, end) = s.writing.as_ref()?.edit.range();
+    if runs.is_empty() && start == end {
+        return None;
+    }
+    let shown = s.shown();
+    let source = shown.item(id)?.text.as_ref()?;
+    if source.outline.as_ref()?.len() > 4096 {
+        return None;
+    }
+    let zoom = s.view.camera.zoom;
+    let mut cached = s.ext.typography.caret.glyphs.borrow_mut();
+    if !cached
+        .as_ref()
+        .is_some_and(|(block, z, _)| block.as_ptr() == Arc::as_ptr(source) && *z == zoom)
+    {
+        let glyphs = Area::new(&Path::from_svg(&source.outline_svg()?), FillRule::NonZero)
+            .transformed([zoom, 0., 0., zoom, 0., 0.]);
+        *cached = Some((Arc::downgrade(source), zoom, glyphs));
+    }
+    let (_, _, glyphs) = cached.as_ref()?;
+    let carets = Fonts::of(&shown.document).carets(shown.node(id)?, shown.local(id)?)?;
+    let palette = wet.drying_letters();
+    let fresh = runs
+        .iter()
+        .map(|run| (run.range.clone(), palette[run.step], Color::TRANSPARENT));
+    let selected = (start < end).then_some((start..end, Color::WHITE, wet.blue));
+    for (range, color, background) in fresh.chain(selected) {
+        for r in carets.cover(&range) {
+            let (x, y) = (r.x * zoom, r.y * zoom);
+            out.push(
+                el().absolute(x, y)
+                    .size(r.width * zoom, r.height * zoom)
+                    .fill(background)
+                    .clip_soft(0.)
+                    .inert()
+                    .child(
+                        el().absolute(-x, -y)
+                            .size(width, height)
+                            .shape(Shape::new().fill_area(glyphs, color)),
+                    ),
+            );
+        }
+    }
+    Some(())
 }
 
 fn covers(carets: &Carets, part: &Range<usize>, zoom: f32) -> impl Iterator<Item = El> {
@@ -71,20 +129,37 @@ pub fn over(s: &Ink, [width, height]: [f32; 2]) -> Vec<El> {
     let Some(writing) = &s.writing else {
         return vec![];
     };
+    let mut out = vec![];
+    let ink = ink();
+    let colored = ink.wet.is_some() && letters(s, &writing.id, width, height, &mut out).is_some();
+    if let Some(wet) = ink.wet
+        && let Some(edges) = s.canvas_ink.caret
+    {
+        let [left, top, right, bottom] = edges.map(|edge| edge.at);
+        out.push(
+            el().key("text-caret")
+                .absolute(left, top)
+                .size((right - left).max(1.5), (bottom - top).max(1.5))
+                .fill(wet.line)
+                .inert(),
+        );
+    }
     let Some((carets, size)) = carets(s, &writing.id) else {
-        return vec![];
+        return out;
     };
     let zoom = s.view.camera.zoom;
     let (start, end) = writing.edit.range();
-    let mut out: Vec<El> = covers(&carets, &(start..end), zoom).collect();
-    if start == end && !s.ext.typography.caret.hidden {
+    if !colored {
+        out.extend(covers(&carets, &(start..end), zoom));
+    }
+    if start == end && !s.ext.typography.caret.hidden && s.canvas_ink.caret.is_none() {
         let at = carets.at(end, size);
         out.push(
             el().key("text-caret")
                 .absolute(at.x * zoom - WIDTH / 2., at.y * zoom)
                 .size(WIDTH, at.height * zoom)
-                .fill(ink().selection)
-                .outline(1., 0., opposite(ink().selection)),
+                .fill(ink.selection)
+                .outline(1., 0., opposite(ink.selection)),
         );
     }
     out.push(
@@ -235,6 +310,6 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
         _ => now,
     };
     state.since = Some((focus, since));
-    let hidden = ((now - since) / BLINK) as u64 % 2 == 1;
+    let hidden = ink().wet.is_none() && ((now - since) / BLINK) as u64 % 2 == 1;
     std::mem::replace(&mut state.hidden, hidden) != hidden && draws(s)
 }

@@ -93,6 +93,18 @@ fn only_recorded_times_in_the_last_half_hour_are_plotted(age: u32, slot: u8) {
 }
 
 #[tear_pbt::test]
+fn history_scrubbing_reaches_each_step_and_stops_at_both_ends(n: u16, at: u16) {
+    let count = usize::from(n) + 1;
+    let index = usize::from(at) % count;
+    let x = marks::ruler_x(index, count);
+    prop_assert!((0.0..=marks::RULER).contains(&x));
+    prop_assert_eq!(marks::ruler_step(x, count), index);
+    prop_assert_eq!(marks::ruler_step(-100., count), 0);
+    prop_assert_eq!(marks::ruler_step(marks::RULER + 100., count), count - 1);
+    prop_assert_eq!(marks::ruler_x(0, 1), marks::RULER);
+}
+
+#[tear_pbt::test]
 fn the_strip_reserves_space_for_ask_and_zoom(page: u8, window: u16, ask: u16) {
     let page_end = 12. + f32::from(page);
     let zoom_start = 640. + f32::from(window);

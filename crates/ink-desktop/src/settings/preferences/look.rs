@@ -39,6 +39,15 @@ pub(in crate::settings) fn look(s: &Ink, small: bool, popups: &mut Vec<El>) -> E
     let columns = if width >= 948. { 3 } else { 2 };
     let cell = (width - space::GROUP * (columns - 1) as f32) / columns as f32;
     let scheme = themes::appearances(width, reset);
+    if ink().wet.is_some() {
+        return col()
+            .w_full()
+            .child(scheme.mb(16.))
+            .child(compact())
+            .child(panel_sizes(142.))
+            .child(wide_color())
+            .child(motion);
+    }
     let canvas = row()
         .w_full()
         .h(28.)

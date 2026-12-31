@@ -1,7 +1,8 @@
+use crate::widgets::Button;
 use ink_model::ThemedValue;
 use ink_owner::token_sync::Conflict;
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
+use rune_kit::{ButtonVariant, Dialog, SegmentedControl};
 
 use crate::{
     files::{TokenReview, TokenSource, resolve_tokens},

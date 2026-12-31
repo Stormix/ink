@@ -1603,6 +1603,28 @@ impl Clients {
         let declined = stage(&mut client, "decline")?;
         declined.decline().map_err(transport)?;
         expect_eq!("declined", declined.apply().is_err(), true);
+        let kept = stage(&mut client, "keep-mine")?;
+        let old = kept.review(&picked).map_err(transport)?;
+        let undo = kept.decline_with_undo().map_err(transport)?;
+        expect_eq!("keep-mine-not-pending", kept.valid(), false);
+        expect_eq!(
+            "keep-mine-cannot-review",
+            kept.review(&picked).is_err(),
+            true
+        );
+        expect_eq!("keep-mine-no-write", owner.revision(), last);
+        let reopened = undo.restore().map_err(transport)?;
+        expect_eq!("undo-decline-same-proposal", reopened.id, kept.id);
+        expect_eq!("undo-decline-pending", reopened.valid(), true);
+        expect_eq!("undo-decline-no-write", owner.revision(), last);
+        expect_eq!("undo-decline-old-handle", kept.apply().is_err(), true);
+        expect_eq!(
+            "undo-decline-old-approval",
+            reopened.apply_review(&old).is_err(),
+            true
+        );
+        reopened.review(&picked).map_err(transport)?;
+        let revoked_undo = reopened.decline_with_undo().map_err(transport)?;
         let revoked = stage(&mut client, "revoke")?;
         let approval = revoked.review(&picked).map_err(transport)?;
         self.access.set_level(grant.session(), Level::Review);
@@ -1623,6 +1645,11 @@ impl Clients {
         );
         self.access.set_override(grant.session(), None);
         expect_eq!(
+            "undo-decline-revoked",
+            revoked_undo.restore().is_err(),
+            true
+        );
+        expect_eq!(
             "inherited-chat-reports-proposals",
             client.call("get_document", json!({}))?["you_can"]
                 .as_str()
@@ -1636,7 +1663,15 @@ impl Clients {
             true
         );
         let stopped = stage(&mut client, "stop")?;
+        let stopped_undo = stage(&mut client, "stop-undo")?
+            .decline_with_undo()
+            .map_err(transport)?;
         grant.revoke();
+        expect_eq!(
+            "undo-decline-stopped",
+            stopped_undo.restore().is_err(),
+            true
+        );
         expect_eq!("stop-pending", stopped.apply().is_err(), true);
         expect_eq!(
             "late-write",

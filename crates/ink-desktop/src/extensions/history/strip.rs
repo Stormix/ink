@@ -1,6 +1,8 @@
 //! A local half-hour of edits. Only the owner can reconstruct the event behind a mark.
 
 mod marks;
+pub(crate) mod ruler;
+pub(crate) use ruler::canvas;
 
 use std::{borrow::Cow, rc::Rc, sync::Arc};
 
@@ -106,10 +108,14 @@ fn activate(s: &mut Ink, tx: &mut Tx) {
         .press_point()
         .map_or(state.selected, |p| state.plot.nearest(p.x, p.y));
     state.selected = None;
-    match selected
+    let mark = selected
         .and_then(|i| state.plot.spots.get(i))
-        .map(|spot| spot.mark.clone())
-    {
+        .map(|spot| spot.mark.clone());
+    activate_mark(s, tx, mark);
+}
+
+fn activate_mark(s: &mut Ink, tx: &mut Tx, mark: Option<Mark>) {
+    match mark {
         Some(Mark::Edit(event))
             if s.owner.activity_stamp() == Some((event.revision, event.lineage)) =>
         {
@@ -126,7 +132,7 @@ fn activate(s: &mut Ink, tx: &mut Tx) {
 }
 
 pub(crate) fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if e.mods.alt || e.mods.cmd || tx.focused() != Some("history-track") {
+    if ink().wet.is_some() || e.mods.alt || e.mods.cmd || tx.focused() != Some("history-track") {
         return false;
     }
     let state = &mut s.ext.strip;
@@ -149,13 +155,19 @@ pub(crate) fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn fits(s: &Ink, foot: Foot) -> bool {
+    if ink().wet.is_some() {
+        return ruler::fits(s, foot);
+    }
     let ask = s.place().ask.map(|r| (r.x, r.end()));
     marks::fits(foot.page.end(), foot.zoom.x, ask)
 }
 
-pub(crate) fn view(s: &Ink, foot: Foot) -> Option<El> {
+pub(crate) fn view(s: &Ink, foot: Foot, layer: &mut Vec<El>) -> Option<El> {
     if !fits(s, foot) {
         return None;
+    }
+    if ink().wet.is_some() {
+        return Some(ruler::view(s, foot, layer));
     }
     let state = &s.ext.strip;
     let current = state.selected.and_then(|i| state.plot.spots.get(i));
@@ -318,9 +330,8 @@ fn drawing(plot: &Plot, selected: Option<usize>, undated: bool) -> El {
     )
 }
 
-fn tooltip(s: &Ink, mark: &Mark) -> El {
-    let k = &*kit();
-    let (name, revision, description) = match mark {
+fn details<'a>(s: &Ink, mark: &'a Mark) -> (&'a str, u64, String) {
+    match mark {
         Mark::Edit(event) => {
             let entry = s
                 .history
@@ -332,7 +343,12 @@ fn tooltip(s: &Ink, mark: &Mark) -> El {
             (event.author.as_str(), event.revision, label)
         }
         Mark::Checkpoint { name, revision, .. } => (t("Checkpoint"), *revision, name.clone()),
-    };
+    }
+}
+
+fn tooltip(s: &Ink, mark: &Mark) -> El {
+    let k = &*kit();
+    let (name, revision, description) = details(s, mark);
     let title = row()
         .w_full()
         .h(16.)

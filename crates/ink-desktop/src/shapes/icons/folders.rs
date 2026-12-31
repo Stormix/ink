@@ -1,7 +1,8 @@
+use crate::widgets::Button;
 use ink_owner::icons::Store;
 use ink_pen::svg::{IconFolder, icon_folder};
 use rune::{El, FileDialogOptions, ScrollSpec, Shape, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use super::{Picker, refresh};
 use crate::{

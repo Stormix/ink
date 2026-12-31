@@ -11,7 +11,7 @@ use ink_model::{Document, Motion};
 use ink_scene::play::{Morph, Move, View};
 use rune::Pixels;
 
-use super::{ratio, spot};
+use super::{Player, Viewport, trail};
 use crate::link::Link;
 
 /// Milliseconds between two pictures when drawing keeps up.
@@ -78,7 +78,12 @@ impl Course {
         if elapsed >= self.length() {
             return end;
         }
-        start + (end - start) * self.step.progress(elapsed / self.part())
+        let u = if self.step.transition.kind == Motion::Ink {
+            elapsed / self.length()
+        } else {
+            self.step.progress(elapsed / self.part())
+        };
+        start + (end - start) * u
     }
 }
 
@@ -94,10 +99,10 @@ pub struct Still {
 }
 
 /// Where a picture between two sizes begins on the stage, and the points per unit.
-pub fn between(stage: [f32; 2], display: f32, sizes: [[f32; 2]; 2], along: f32) -> ([f32; 2], f32) {
+pub(super) fn between(viewport: Viewport, sizes: [[f32; 2]; 2], along: f32) -> ([f32; 2], f32) {
     let mix = |from: f32, to: f32| from + (to - from) * along;
-    let [from, to] = sizes.map(|size| spot(stage, display, size));
-    let [first, last] = sizes.map(|size| ratio(stage, size));
+    let [from, to] = sizes.map(|size| viewport.spot(size));
+    let [first, last] = sizes.map(|size| viewport.ratio(size));
     let place = [0, 1].map(|axis| mix(from[axis], to[axis]));
     (place, mix(first, last))
 }
@@ -197,9 +202,9 @@ struct Film {
     views: [Arc<View>; 2],
     /// Finding the pairs takes a moment, so the first thread does it.
     morph: OnceLock<Morph>,
+    sweeps: Option<OnceLock<Vec<trail::Sweep>>>,
     backwards: bool,
-    stage: [f32; 2],
-    display: f32,
+    viewport: Viewport,
     desk: Mutex<Desk>,
 }
 
@@ -213,8 +218,14 @@ impl Film {
         let [from, to] = &self.views;
         let sizes = self.views.each_ref().map(|view| size(view));
         // As large as it shows, so that it is as sharp as the screens at both ends.
-        let (_, ratio) = between(self.stage, self.display, sizes, along);
-        let picture = morph.frame(&self.document, from, to, along, ratio * self.display)?;
+        let (_, ratio) = between(self.viewport, sizes, along);
+        let picture = morph.frame(
+            &self.document,
+            from,
+            to,
+            along,
+            ratio * self.viewport.display,
+        )?;
         Ok(Still {
             pixels: Pixels::from_shared(picture.width, picture.height, picture.rgba),
             size: Morph::size(from, to, along),
@@ -228,6 +239,9 @@ impl Film {
         let morph = self
             .morph
             .get_or_init(|| Morph::new(&self.document, from, to));
+        if let Some(sweeps) = &self.sweeps {
+            sweeps.get_or_init(|| trail::prepare(morph, from, to));
+        }
         let began = Instant::now();
         let still = self.picture(morph, at);
         let took = began.elapsed().as_secs_f32() * 1000.;
@@ -266,27 +280,30 @@ fn threads() -> usize {
 pub struct Reel {
     film: Arc<Film>,
     showing: Option<Cel>,
+    behind: f32,
     /// The time of the window when it last changed, and when that was.
     clock: (f64, Instant),
 }
 
 impl Reel {
     /// `views` are what the course leaves and where it goes.
-    pub fn new(
+    pub(super) fn new(
         document: Arc<Document>,
         views: [Arc<View>; 2],
         course: Course,
-        stage: [f32; 2],
-        display: f32,
+        viewport: Viewport,
         now: f64,
     ) -> Self {
         let backwards = course.step.reversed;
+        let trails = course.step.from != course.step.to
+            && crate::theme::ink().wet.is_some()
+            && !crate::settings::reduced_motion();
         let mut views = views;
         if backwards {
             views.reverse();
         }
         let [first, last] = views.each_ref().map(|view| size(view));
-        let scale = ratio(stage, first).max(ratio(stage, last)) * display;
+        let scale = viewport.ratio(first).max(viewport.ratio(last)) * viewport.display;
         let area = first[0].max(last[0]) * first[1].max(last[1]);
         let bytes = area * scale * scale * 4.;
         let room = (MOST_BYTES / bytes.max(1.)) as usize;
@@ -295,9 +312,9 @@ impl Reel {
                 document,
                 views,
                 morph: OnceLock::new(),
+                sweeps: trails.then(OnceLock::new),
                 backwards,
-                stage,
-                display,
+                viewport,
                 desk: Mutex::new(Desk {
                     course,
                     elapsed: None,
@@ -310,6 +327,7 @@ impl Reel {
                 }),
             }),
             showing: None,
+            behind: 0.,
             clock: (now, Instant::now()),
         }
     }
@@ -321,6 +339,15 @@ impl Reel {
     /// The progress of the picture on show.
     pub fn progress(&self) -> Option<f32> {
         self.showing.as_ref().map(|cel| cel.at)
+    }
+
+    pub(super) fn trail(&self, player: &Player) -> Option<rune::El> {
+        let sweeps = self.film.sweeps.as_ref()?.get()?;
+        let phase = |at| if self.film.backwards { 1. - at } else { at };
+        let at = phase(self.progress()?);
+        let sizes = self.film.views.each_ref().map(|view| size(view));
+        let (origin, scale) = between(player.viewport(), sizes, at);
+        trail::draw(sweeps, origin, scale, at, phase(self.behind))
     }
 
     /// Plays another part of the same transition with the pictures that are there.
@@ -366,6 +393,11 @@ impl Reel {
         });
         let newer = newer.cloned();
         let changed = newer.is_some();
+        if changed && self.film.sweeps.is_some() {
+            self.behind = desk
+                .course
+                .at((elapsed - 0.13 * desk.course.length()).max(0.));
+        }
         self.showing = newer.or(self.showing.take());
         if let Some(showing) = &self.showing {
             desk.trim(showing.at);

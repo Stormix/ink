@@ -373,7 +373,7 @@ impl Library {
         Ok(entries)
     }
 
-    fn activity_paths(&self, place: &Place) -> Option<(PathBuf, PathBuf)> {
+    pub(super) fn activity_paths(&self, place: &Place) -> Option<(PathBuf, PathBuf)> {
         let design = match place {
             Place::File(path) => path.clone(),
             Place::Draft(id) => self.draft(id).ok()?,

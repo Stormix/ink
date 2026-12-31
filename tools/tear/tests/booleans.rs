@@ -202,6 +202,84 @@ fn the_outline_follows_the_shapes(shapes: Shapes, picks: [u8; 2], to: [u8; 2]) {
     prop_assert_eq!(&engine.document().roots, &before.roots);
 }
 
+/// A point move on a primitive is one undo step, retaining the original layer and its siblings.
+#[tear_pbt::test]
+fn first_point_edit_keeps_the_layer(shapes: Shapes) {
+    let (before, ids) = page(&shapes.list);
+    let mut engine = Engine::new(before.clone()).unwrap();
+    let id = ids[0].clone();
+    let layer = &before.nodes[&id];
+    let mut position = ink_paths::outline(layer).unwrap().contours[0].anchors[0].position;
+    position.x += 3.;
+    let edit = ink_model::PathEdit::Move {
+        contour: 0,
+        index: 0,
+        position,
+    };
+    apply(
+        &mut engine,
+        "move point",
+        vec![
+            Command::Flatten { id: id.clone() },
+            Command::EditPath {
+                id: id.clone(),
+                edit,
+            },
+        ],
+    )
+    .unwrap();
+    let changed = engine.document();
+    prop_assert_eq!(&changed.roots, &before.roots);
+    prop_assert_eq!(changed.nodes[&id].kind, Kind::Path);
+    prop_assert_eq!(&changed.nodes[&id].fill, &layer.fill);
+    prop_assert_eq!(changed.revision, before.revision + 1);
+    engine.undo("agent", "undo", None, true).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &before.nodes);
+    prop_assert_eq!(&engine.document().roots, &before.roots);
+}
+
+/// Converting a shape keeps the corner that a variable gives it.
+#[tear_pbt::test]
+fn converting_keeps_a_variable_corner(own: u8, shared: u8) {
+    let mut node = Node {
+        id: "card".into(),
+        name: "Card".into(),
+        kind: Kind::Rectangle,
+        width: 80.,
+        height: 60.,
+        radius: (own % 20 + 1).into(),
+        ..Node::default()
+    };
+    node.design
+        .bindings
+        .insert("radius".into(), "corner".into());
+    let mut drawn = node.clone();
+    let shared = f32::from(shared % 20 + 1);
+    drawn.radius = shared;
+    let mut document = Document {
+        roots: vec!["card".into()],
+        nodes: [("card".into(), node)].into(),
+        ..Document::default()
+    };
+    document.design.variables.insert(
+        "corner".into(),
+        ink_model::Variable::new(
+            ink_model::VariableKind::Number,
+            ink_model::Term::Number(shared.into()),
+        ),
+    );
+    let mut engine = Engine::new(document).unwrap();
+    apply(
+        &mut engine,
+        "convert",
+        vec![Command::Flatten { id: "card".into() }],
+    )
+    .unwrap();
+    let path = &engine.document().nodes["card"];
+    prop_assert_eq!(&path.path, &ink_paths::outline(&drawn).unwrap());
+    prop_assert!(path.design.bindings.is_empty());
+}
+
 /// Flattening draws the same picture, also with a gradient, which depends on the box.
 #[tear_pbt::test]
 fn flattening_keeps_the_picture(shapes: Shapes, pick: u8, is_gradient: bool, turn: u8) {

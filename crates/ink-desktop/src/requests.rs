@@ -13,9 +13,10 @@ pub use panel::{ReviewPanel, has_assignments, review_open, review_panel, set_rev
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::widgets::Button;
 use ink_model::{Command, Comment, Point, Presence};
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, TextArea};
+use rune_kit::{ButtonVariant, TextArea};
 use serde_json::json;
 
 use crate::{

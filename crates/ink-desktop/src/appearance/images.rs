@@ -642,8 +642,7 @@ fn load_address(s: &mut Ink, spot: Spot) {
 // Clipboard
 
 /// Places an image from the clipboard on the canvas. False when it holds none.
-pub fn take_pixels(s: &mut Ink, content: &ClipboardContent) -> bool {
-    let at = s.view.to_world(s.view.size.map(|side| side / 2.));
+pub fn take_pixels(s: &mut Ink, content: &ClipboardContent, at: ink_model::Point) -> bool {
     if let Some(image) = content.image() {
         let picture = match asset(image.png()) {
             Ok(picture) => picture,

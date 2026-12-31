@@ -183,3 +183,55 @@ fn ruler_major_ticks_stay_on_the_grid(pan: i16, width: u16) {
         prop_assert!((count as f32 - end / pitch).abs() <= 1.);
     }
 }
+
+#[test]
+fn wet_rulers_have_five_divisions_and_use_the_visible_world_origin() {
+    let ticks: Vec<_> = measure::ruler_ticks(-30., 1.2, 0., 96.).collect();
+    assert_eq!(ticks.len(), 8);
+    for (i, (pos, value, minor)) in ticks.into_iter().enumerate() {
+        let index = i as i32 + 3;
+        assert_eq!(minor, index % 5);
+        assert_eq!(value, index as f32 * 10.);
+        assert!((pos - (value * 1.2 - 30.)).abs() < 0.001);
+    }
+}
+
+#[test]
+fn wet_resize_wins_inside_the_larger_rotation_target() {
+    let area = Rect {
+        x: 30.,
+        y: 30.,
+        width: 100.,
+        height: 100.,
+    };
+    let handles = Handles::new(View::new([0., 0.]), Transform::IDENTITY, area);
+    assert_eq!(handles.wet_hit([24., 24.]), Some(Grip::Bracket([-1., -1.])));
+    assert_eq!(handles.wet_hit([80., 22.]), Some(Grip::Resize([0., -1.])));
+    assert_eq!(handles.wet_hit([148., 148.]), Some(Grip::Rotate));
+    assert_eq!(handles.wet_hit([156., 156.]), None);
+    assert_eq!(handles.wet_hit([80., 80.]), None);
+}
+
+#[test]
+fn wet_distances_follow_the_selected_center_and_include_touching_edges() {
+    let layer = Rect {
+        x: 0.,
+        y: 0.,
+        width: 100.,
+        height: 100.,
+    };
+    let other = Rect {
+        x: 100.,
+        y: 150.,
+        width: 20.,
+        height: 20.,
+    };
+    assert_eq!(
+        measure::gaps(layer, other),
+        vec![
+            (point(100., 150.), point(100., 150.)),
+            (point(100., 100.), point(100., 150.)),
+        ]
+    );
+    assert!(measure::gaps(layer, layer).is_empty());
+}

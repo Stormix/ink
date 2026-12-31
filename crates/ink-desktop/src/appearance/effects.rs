@@ -19,7 +19,7 @@ use crate::{
     settings::t,
     state::Ink,
     theme::kit,
-    widgets::{CONTROL, is_tight, keyboard_button, mini, pair, section, select, word_pair},
+    widgets::{CONTROL, is_tight, keyboard_button, mini, pair, section, word_pair},
 };
 
 const KINDS: [(&str, &str); 6] = [
@@ -44,6 +44,9 @@ fn name(kind: &EffectKind) -> &'static str {
 
 /// Another kind of effect that keeps what both have in common.
 fn convert(old: &EffectKind, kind: &str) -> EffectKind {
+    if kind == name(old) {
+        return old.clone();
+    }
     let shadow = match old {
         EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => shadow.clone(),
         _ => ShadowEffect::default(),
@@ -53,6 +56,16 @@ fn convert(old: &EffectKind, kind: &str) -> EffectKind {
         _ => BlurEffect::default(),
     };
     match kind {
+        "glow" => EffectKind::DropShadow(ShadowEffect {
+            x: 0.,
+            y: 0.,
+            blur: 16.,
+            spread: 2.,
+            color: "#0A3BFF".into(),
+            opacity: 0.8,
+            ..ShadowEffect::default()
+        }),
+        "gray" | "sharpen" | "invert" => filter(kind),
         "inner_shadow" => EffectKind::InnerShadow(shadow),
         "layer_blur" => EffectKind::LayerBlur(blur),
         "backdrop_blur" => EffectKind::BackdropBlur(blur),
@@ -60,6 +73,28 @@ fn convert(old: &EffectKind, kind: &str) -> EffectKind {
         "glass" => EffectKind::Glass(Glass::default()),
         _ => EffectKind::DropShadow(shadow),
     }
+}
+
+fn filter(kind: &str) -> EffectKind {
+    let formula = match kind {
+        "gray" => "vec3(dot(src.rgb, vec3(0.2126, 0.7152, 0.0722)))",
+        "invert" => "vec3(1.0) - src.rgb",
+        _ => {
+            "clamp(5.0 * src.rgb
+            - texture(uLayer, uv + vec2(px.x, 0.0)).rgb
+            - texture(uLayer, uv - vec2(px.x, 0.0)).rgb
+            - texture(uLayer, uv + vec2(0.0, px.y)).rgb
+            - texture(uLayer, uv - vec2(0.0, px.y)).rgb, 0.0, 1.0)"
+        }
+    };
+    EffectKind::Shader(ink_model::Shader::from_glsl(&format!(
+        "void mainImage(out vec4 color, in vec2 point) {{
+            vec2 px = vec2(1.0) / iResolution.xy;
+            vec2 uv = point * px;
+            vec4 src = texture(uLayer, uv);
+            color = vec4({formula}, src.a);
+        }}"
+    )))
 }
 
 fn change(s: &mut Ink, label: &str, edit: impl Fn(&mut Vec<Effect>) -> bool) {
@@ -91,7 +126,12 @@ pub fn build_section(s: &Ink, layer: &mut Vec<El>) -> El {
         let first = s.selection.first().and_then(|id| s.shown().node(id));
         s.ext.appearance.effect = first.and_then(|node| node.effect_list().len().checked_sub(1));
     });
-    let shown = s.shown();
+    // Keep the trigger in place while the canvas previews differently sized effect sections.
+    let shown = if matches!(s.ext.appearance.tile, Some(("effect-kind", _))) {
+        s.committed()
+    } else {
+        s.shown()
+    };
     let nodes = s.selection.iter().filter_map(|id| shown.node(id));
     let mut all = nodes.map(ink_model::Node::effect_list);
     let first = all.next().unwrap_or_default();
@@ -232,16 +272,17 @@ fn swap(s: &mut Ink, a: usize, b: usize) {
 }
 
 fn blend_picker(s: &Ink, layer: &mut Vec<El>, index: usize, current: ink_model::Blend) -> El {
-    select(
+    super::tiles::choose(
         s,
         layer,
         "effect-blend",
         "",
         &BLENDS,
         Some(current.css()),
-        move |s, name, _| {
+        "Change effect",
+        move |s, ids, name| {
             let blend = blend(name);
-            change(s, "Change effect", |effects| {
+            edit_effects(s, ids, |effects| {
                 effects.get_mut(index).is_some_and(|effect| {
                     match &mut effect.kind {
                         EffectKind::DropShadow(e) | EffectKind::InnerShadow(e) => e.blend = blend,
@@ -250,7 +291,7 @@ fn blend_picker(s: &Ink, layer: &mut Vec<El>, index: usize, current: ink_model::
                     }
                     true
                 })
-            });
+            })
         },
     )
 }
@@ -284,20 +325,21 @@ fn progressive(index: usize, on: bool) -> El {
 
 fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: usize) -> El {
     let k = &*kit();
-    let kinds = select(
+    let kinds = super::tiles::choose(
         s,
         layer,
         "effect-kind",
         "",
         &KINDS,
         Some(name(&effect.kind)),
-        move |s, kind, _| {
-            change(s, "Change effect", |effects| {
+        "Change effect",
+        move |s, ids, kind| {
+            edit_effects(s, ids, |effects| {
                 effects.get_mut(index).is_some_and(|effect| {
                     effect.kind = convert(&effect.kind, kind);
                     true
                 })
-            });
+            })
         },
     );
     let dial = |layer: &mut Vec<El>, dial, label, help| {

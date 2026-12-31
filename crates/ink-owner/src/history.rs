@@ -111,7 +111,7 @@ pub(crate) fn load(path: &Path, design: &Document, expected: Contents) -> Past {
     )
 }
 
-fn read(path: &Path, design: &Document, expected: Contents) -> Option<Saved> {
+pub(super) fn read(path: &Path, design: &Document, expected: Contents) -> Option<Saved> {
     let file = File::open(path).ok()?;
     if file.metadata().ok()?.len() > LIMIT {
         return None;

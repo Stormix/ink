@@ -7,6 +7,7 @@ mod reach;
 mod reactions;
 mod replay;
 mod run;
+pub(crate) mod template;
 mod view;
 
 pub use morph::{Morph, Pair, PairedBy};
@@ -1421,7 +1422,9 @@ impl Move {
         };
         let away = side.map(|side| side * (1. - along));
         match self.transition.kind {
-            Motion::Instant | Motion::Dissolve | Motion::Morph => ([[0.; 2]; 2], along),
+            Motion::Instant | Motion::Dissolve | Motion::Morph | Motion::Ink => {
+                ([[0.; 2]; 2], along)
+            }
             Motion::Push => ([side.map(|side| -side * along), away], 1.),
             Motion::Slide => ([[0.; 2], away], 1.),
         }

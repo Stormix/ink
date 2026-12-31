@@ -544,58 +544,26 @@ pub fn outline(s: &mut Ink) {
         return;
     };
     let shown = s.shown();
-    // The new layer takes the looks in states along, so the rest of it comes from the one at rest.
     let Some(node) = s
         .resting_node(&id)
         .filter(|_| !is_virtual(&id) && !shown.is_instance(&id))
     else {
         return;
     };
-    if node.is_boolean() {
+    if node.is_boolean() || matches!(node.kind, Kind::Rectangle | Kind::Ellipse) {
         if s.apply("Convert to path", vec![Command::Flatten { id: id.clone() }]) {
             s.select(vec![id.clone()]);
             s.editing = Some(Editing::new(id));
         }
         return;
     }
-    let Some(path) = ink_paths::outline(node) else {
+    if node.kind == Kind::Path {
+        s.editing = Some(Editing::new(id));
+    } else {
         s.say(
             "This layer has no outline",
             "Rectangles, ellipses and paths can be edited as paths",
         );
-        return;
-    };
-    let mut copy = node.clone();
-    copy.id = new_id("path");
-    // Paths centre their stroke unless told otherwise, which would move the border.
-    copy.appearance.stroke.align = Some(node.stroke_align());
-    copy.kind = Kind::Path;
-    copy.shape = ink_model::ShapeStyle {
-        icon: copy.shape.icon.take(),
-        ..Default::default()
-    };
-    copy.even_odd = false;
-    copy.view_box = None;
-    copy.radius = 0.;
-    copy.path = path;
-    copy.children = vec![];
-    let parent = shown.parent(&id).map(str::to_owned);
-    let index = shown
-        .siblings(&id)
-        .iter()
-        .position(|sibling| *sibling == id);
-    let new = copy.id.clone();
-    let commands = vec![
-        Command::Delete { id },
-        Command::Create {
-            node: copy,
-            parent,
-            index,
-        },
-    ];
-    if s.apply("Convert to path", commands) {
-        s.select(vec![new.clone()]);
-        s.editing = Some(Editing::new(new));
     }
 }
 
@@ -684,13 +652,22 @@ pub fn cut(s: &mut Ink, tx: &mut Tx) {
 }
 
 pub fn paste(s: &mut Ink, content: &ClipboardContent, tx: &mut Tx) {
-    if !interchange::take_paste(s, content, tx, paste_layers) {
-        paste_layers(s, content);
+    paste_at(s, content, tx, None);
+}
+
+pub fn paste_at(s: &mut Ink, content: &ClipboardContent, tx: &mut Tx, at: Option<Point>) {
+    let paste = move |s: &mut Ink, content: &ClipboardContent| paste_layers(s, content, at);
+    if !interchange::take_paste(s, content, tx, paste) {
+        paste(s, content);
     }
 }
 
 pub(crate) fn paste_text(s: &mut Ink, text: &str) {
     let at = s.view.to_world(s.view.size.map(|side| side / 2.));
+    paste_text_at(s, text, at);
+}
+
+fn paste_text_at(s: &mut Ink, text: &str, at: Point) {
     let node = Node {
         text: text.into(),
         x: whole(at.x),
@@ -700,12 +677,13 @@ pub(crate) fn paste_text(s: &mut Ink, text: &str) {
     create(s, node, vec![]);
 }
 
-fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
+fn paste_layers(s: &mut Ink, content: &ClipboardContent, at: Option<Point>) {
     let text = content.text();
     let Ok(mut clip) = serde_json::from_str::<Clip>(text) else {
-        if !appearance::take_pixels(s, content) && !text.trim().is_empty() {
+        let target = at.unwrap_or_else(|| s.view.to_world(s.view.size.map(|side| side / 2.)));
+        if !appearance::take_pixels(s, content, target) && !text.trim().is_empty() {
             if !crate::browser::offer(s, text) {
-                paste_text(s, text);
+                paste_text_at(s, text, target);
             }
         }
         return;
@@ -716,8 +694,11 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
         return;
     };
     let mut commands = assets;
+    let offset = at
+        .and_then(|target| clip.bounds().map(|area| sub(target, center(area))))
+        .unwrap_or_else(|| point(16., 16.));
     let (roots, copies) = clip.copies(None, |node| {
-        node.move_to(point(node.x + 16., node.y + 16.));
+        node.move_to(point(node.x + offset.x, node.y + offset.y));
     });
     commands.extend(copies);
     if s.apply("Paste", commands) {
@@ -776,13 +757,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
         .into_iter()
         .filter(|id| !s.shown().is_locked(id))
         .collect();
-    let corners = clip.roots.iter().filter_map(|id| clip.nodes.get(id));
-    let Some(area) = union(corners.map(|n| Rect {
-        x: n.x,
-        y: n.y,
-        width: n.width,
-        height: n.height,
-    })) else {
+    let Some(area) = clip.bounds() else {
         return;
     };
     let Some(mut commands) = missing_assets(s, &clip) else {
@@ -837,6 +812,16 @@ fn missing_assets(s: &mut Ink, clip: &Clip) -> Option<Vec<Command>> {
 }
 
 impl Clip {
+    fn bounds(&self) -> Option<Rect> {
+        let corners = self.roots.iter().filter_map(|id| self.nodes.get(id));
+        union(corners.map(|n| Rect {
+            x: n.x,
+            y: n.y,
+            width: n.width,
+            height: n.height,
+        }))
+    }
+
     /// Drops links to variables and styles this document doesn't have. The layers carry the values
     /// those had. From another document, links to screens left behind go too. Returns how many.
     fn forget_missing(&mut self, s: &Ink) -> usize {
@@ -915,7 +900,10 @@ impl Clip {
                 index,
             });
         }
-        let roots = self.roots.iter().filter_map(|id| ids.get(id.as_str()).cloned());
+        let roots = self
+            .roots
+            .iter()
+            .filter_map(|id| ids.get(id.as_str()).cloned());
         (roots.collect(), commands)
     }
 }

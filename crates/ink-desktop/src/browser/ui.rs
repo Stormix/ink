@@ -1,4 +1,6 @@
 use super::*;
+use crate::wet::Pours;
+use crate::widgets::Button;
 use crate::{
     icons,
     icons::icon,
@@ -9,7 +11,7 @@ use crate::{
 use hand::Chrome;
 use parts::{Nav, Press};
 use rune::{El, SurfaceFit, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog as Modal, MenuItem, TextInput};
+use rune_kit::{ButtonVariant, Dialog as Modal, MenuItem, TextInput};
 
 fn button(id: &str, title: &str, press: Press) -> El {
     Button::new(title.to_owned())
@@ -574,7 +576,7 @@ fn width_menu(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
             tx.focus_when_shown("browser/custom", true);
         }),
     )
-    .build(&menu_kit(), layer)
+    .pour(&menu_kit(), layer)
 }
 
 fn more_menu(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
@@ -625,7 +627,7 @@ fn more_menu(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
     }
     menu.separator()
         .item(item("Close page", &icons::CLOSE, close_asking))
-        .build(&menu_kit(), layer)
+        .pour(&menu_kit(), layer)
 }
 
 fn capture_tool(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {

@@ -1,3 +1,5 @@
+use crate::wet::Pours;
+use crate::widgets::Button;
 use crate::{
     icons::{self, icon},
     settings::back,
@@ -8,7 +10,7 @@ use ink_agent::Level;
 use ink_connect::{Kind, Plan, State, Status};
 use rune::{Align, El, Orientation, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
+    ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
 };
 
 use super::{CLIENTS, Client, Ink, Setup, choose, copy, files, ink, kit, locate, t, tf};
@@ -216,7 +218,7 @@ fn compact_picker(s: &Ink, popups: &mut Vec<El>) -> El {
                 choose(s, *client);
             }
         })
-        .build(&crate::theme::menu_kit(), popups)
+        .pour(&crate::theme::menu_kit(), popups)
 }
 
 fn details(s: &Ink, compact: bool) -> El {
@@ -259,7 +261,10 @@ pub(crate) fn default_access(s: &Ink, key: &'static str) -> El {
     let k = &*kit();
     let label = t("Default access for agents");
     let (width, hint) = if key == "permissions/access" {
-        (196., "Only for new agents. Connected agents keep their access.")
+        (
+            196.,
+            "Only for new agents. Connected agents keep their access.",
+        )
     } else {
         (188., "Applies to new agents in this window.")
     };

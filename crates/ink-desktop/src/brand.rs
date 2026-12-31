@@ -66,10 +66,10 @@ pub fn pointer([start, end]: [Color; 2]) -> El {
     )
 }
 
-fn corners(w: f32, h: f32, color: Color) -> El {
+pub(crate) fn corners(w: f32, h: f32, arm: f32, color: Color) -> El {
     let mut shape = Shape::new();
-    for (x, dx) in [(0., 8.), (w, -8.)] {
-        for (y, dy) in [(0., 8.), (h, -8.)] {
+    for (x, dx) in [(0., arm), (w, -arm)] {
+        for (y, dy) in [(0., arm), (h, -arm)] {
             shape = shape
                 .line([x, y], [x + dx, y], 1.5, LineCap::Butt, color)
                 .line([x, y], [x, y + dy], 1.5, LineCap::Butt, color);
@@ -97,13 +97,13 @@ pub(crate) fn access_thumbnail(pair: [Color; 2], level: ink_agent::Level, select
         );
     if level == ink_agent::Level::Edit {
         thumbnail = thumbnail
-            .child(corners(40., 52., pair[1]).absolute(32., 6.))
+            .child(corners(40., 52., 8., pair[1]).absolute(32., 6.))
             .child(pointer(pair).absolute(54., 32.));
     } else {
         thumbnail = thumbnail.child(el().absolute(63., 14.).size(10., 10.).fill(pair[1]));
     }
     if selected {
-        thumbnail = thumbnail.child(corners(102., 62., k.c.text_base).absolute(1., 1.));
+        thumbnail = thumbnail.child(corners(102., 62., 8., k.c.text_base).absolute(1., 1.));
     }
     thumbnail
 }
@@ -183,8 +183,13 @@ fn on_surface(svg: &str, dark: bool) -> String {
     use std::fmt::Write;
 
     let paper = theme::brand_colors(dark)[0].hex();
+    let tip = if ink().wet.is_some() {
+        ink().tip.hex()
+    } else {
+        paper.clone()
+    };
     let mut result = svg
-        .replace("#998cfc", &paper[..7])
+        .replace("#998cfc", &tip[..7])
         .replace("#f4f4f7", &paper[..7]);
     if !dark {
         for &(from, to) in ON_LIGHT {
@@ -217,7 +222,7 @@ pub fn frame(cx: &Cx<Ink>) {
 
 /// An illustration at the exact pixels it covers. The last drawing of each is kept.
 pub fn picture(art: Art, width: f32) -> El {
-    type Drawn = (u32, bool, Pixels);
+    type Drawn = (u32, (bool, bool), Pixels);
     static DRAWN: Mutex<Option<HashMap<Art, Drawn>>> = Mutex::new(None);
 
     let (svg, [w, h]) = art.source();
@@ -225,18 +230,19 @@ pub fn picture(art: Art, width: f32) -> El {
     let scale = *SCALE.lock().unwrap();
     let side = (size[0].max(size[1]) * scale).round() as u32;
     let dark = kit().dark;
+    let look = (dark, ink().wet.is_some());
     let mut drawn = DRAWN.lock().unwrap();
     let drawn = drawn.get_or_insert_default();
     let kept = drawn
         .get(&art)
-        .filter(|(at, was_dark, _)| (*at, *was_dark) == (side, dark));
+        .filter(|(at, was, _)| (*at, *was) == (side, look));
     let pixels = match kept {
         Some((.., pixels)) => pixels.clone(),
         None => {
             let (w, h, rgba) = rune::image::svg_rgba(on_surface(svg, dark).as_bytes(), side)
                 .expect("Ink's own illustrations are valid");
             let pixels = Pixels::from_rgba(w, h, rgba);
-            drawn.insert(art, (side, dark, pixels.clone()));
+            drawn.insert(art, (side, look, pixels.clone()));
             pixels
         }
     };

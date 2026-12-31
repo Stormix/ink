@@ -7,6 +7,8 @@ description: Design or change web and mobile screens, layouts, components, poste
 
 Read `design_guidance` in `get_state` or `get_document` alongside directions. Apply approved guidance only to its page or layer. Decisions in resolved comments are background unless approved. Never infer approval from a conversation.
 
+If Ink reports that agent access is paused, stop work on that design. Wait for the user to resume access. Read the current document and check your permissions before continuing.
+
 When `lint` reports `component.repeated`, inspect the groups in `component.occurrences` and preserve the differences in `component.varying_text`. Point the designer to **Review → Page → Create component**. A finding alone doesn’t authorize conversion.
 
 If asked to name yourself, send `set_presence` with just the document ID and `name`. In Code Mode use `After("set_presence", {name: "Typography"})`. The designer can override or disable your choice.

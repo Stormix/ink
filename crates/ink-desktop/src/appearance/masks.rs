@@ -1,6 +1,7 @@
 //! The Mask section: which layer masks the ones above it, and by what. The reference is
 //! `design/Layer masks.ink`.
 
+use crate::wet::Pours;
 use ink_model::{Command, Direction, MaskMode, Node};
 use rune::El;
 use rune_kit::{Menu, MenuItem, Placement};
@@ -250,5 +251,5 @@ fn add_menu(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
             act(s, "Add mask", |s, _| set(s, &id, Some(MaskMode::Shape)));
         }));
     }
-    Some(menu.build(&menu_kit(), layer))
+    Some(menu.pour(&menu_kit(), layer))
 }

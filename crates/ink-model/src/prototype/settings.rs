@@ -229,6 +229,7 @@ pub enum Pin {
 pub const SETTINGS: &[&str] = &[
     "start",
     "scroll",
+    "fold",
     "pin",
     "values",
     "input",
@@ -253,6 +254,12 @@ impl NodeDesign {
 
     pub fn scroll(&self) -> Option<Scroll> {
         self.setting("scroll")
+    }
+
+    /// The authored viewport height of a vertically scrolling screen, in design units.
+    pub fn fold(&self) -> Option<f32> {
+        self.setting::<f32>("fold")
+            .filter(|h| h.is_finite() && *h >= 1.)
     }
 
     pub fn pin(&self) -> Option<Pin> {
@@ -354,6 +361,13 @@ pub(super) fn check_setting(name: &str, value: &Value) -> Result<(), String> {
     let checked = match name {
         "start" => read::<Start>(value).and_then(|start| check_name(&start.name)),
         "scroll" => read::<Scroll>(value).map(drop),
+        "fold" => read::<f32>(value).and_then(|height| {
+            if height.is_finite() && height >= 1. {
+                Ok(())
+            } else {
+                Err("the fold must be at least one unit below the top".into())
+            }
+        }),
         "pin" => read::<Pin>(value).map(drop),
         "values" => read::<BTreeMap<String, Scalar>>(value).and_then(|values| {
             values.iter().try_for_each(|(name, first)| {

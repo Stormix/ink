@@ -1,7 +1,13 @@
 //! Pinned canvas actions and the complete tool picker share the command registry.
 
+mod morph;
+mod picker;
+mod pictures;
+pub(crate) use morph::Morph;
+pub use morph::poll;
+
 use rune::{El, Icon, Key, ScrollSpec, Side, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Placement, Popover};
+use rune_kit::{ButtonVariant, Placement, Popover};
 
 use super::{
     Action, SEARCH, change,
@@ -9,12 +15,13 @@ use super::{
     prefs, shortcut_label, t, tf,
 };
 use crate::{
-    chat::place::{Dock, TOOL},
+    chat::place::{self, Dock, TOOL},
     icons,
     icons::icon,
     state::{Ink, Open, Tool},
     theme::kit,
-    widgets::separator,
+    wet::{self, Pours as _},
+    widgets::{Button, separator},
 };
 
 type Entry = (&'static str, &'static Icon, Option<Tool>);
@@ -26,6 +33,8 @@ const ELLIPSE: Entry = ("tool-ellipse", &icons::ELLIPSE, Some(Tool::Ellipse));
 const POLY: Entry = ("polygon", &POLYGON, Some(Tool::Polygon));
 const PEN: Entry = ("tool-pen", &icons::PEN, Some(Tool::Pen));
 const PENCIL: Entry = ("tool-pencil", &icons::PENCIL, Some(Tool::Pencil));
+const NOTE_TOOL: Entry = ("note", &NOTE, Some(Tool::Note));
+const PICTURE: Entry = ("place-image", &icons::IMAGE, None);
 
 const DEFAULTS: &[Entry] = &[
     SELECT,
@@ -36,8 +45,8 @@ const DEFAULTS: &[Entry] = &[
     POLY,
     PEN,
     ("tool-text", &icons::TEXT, Some(Tool::Text)),
-    ("note", &NOTE, Some(Tool::Note)),
-    ("place-image", &icons::IMAGE, None),
+    NOTE_TOOL,
+    PICTURE,
     ("comment", &icons::COMMENT, None),
     ("browser", &icons::BROWSER, None),
 ];
@@ -66,12 +75,38 @@ pub(super) fn defaults() -> Vec<String> {
     DEFAULTS.iter().map(|(id, ..)| (*id).into()).collect()
 }
 
+fn compact_pins(pins: &[String]) -> bool {
+    crate::theme::ink().wet.is_some()
+        && pins
+            .iter()
+            .map(String::as_str)
+            .eq(DEFAULTS.iter().map(|entry| entry.0))
+}
+
+fn pinned(id: &str, pins: &[String], compact: bool) -> bool {
+    if compact {
+        return matches!(
+            id,
+            "tool-select"
+                | "tool-hand"
+                | "tool-frame"
+                | "tool-rectangle"
+                | "tool-pen"
+                | "tool-text"
+                | "place-image"
+                | "note"
+        );
+    }
+    pins.iter().any(|pin| pin == id)
+}
+
 pub fn pinned_count() -> usize {
     let pins = &prefs().toolbar;
+    let compact = compact_pins(pins);
     DEFAULTS
         .iter()
         .chain(EXTRA)
-        .filter(|entry| pins.iter().any(|pin| pin == entry.0))
+        .filter(|entry| pinned(entry.0, pins, compact))
         .count()
 }
 
@@ -95,18 +130,34 @@ fn active(s: &Ink, id: &str, tool: Option<Tool>) -> bool {
 
 fn tile(glyph: &'static Icon, selected: bool) -> El {
     let k = &*kit();
+    let wet = crate::theme::ink().wet.is_some();
+    let (width, height) = if wet {
+        (32., place::WET_TOOL_HEIGHT)
+    } else {
+        (28., 28.)
+    };
     let face = row()
-        .size(28., 28.)
+        .size(width, height)
         .center()
         .group_press()
         .press_fill(k.c.pressed);
     let (face, color) = if selected {
-        (face.fill(k.c.layer_04), k.c.text_base)
+        (
+            face.fill(
+                crate::theme::ink()
+                    .wet
+                    .map_or(k.c.layer_04, |ink| ink.chosen),
+            ),
+            k.c.text_base,
+        )
     } else {
         (face.group_fill(k.c.surface_raised_hover), k.c.icon_base)
     };
     button()
-        .size(TOOL, TOOL)
+        .size(
+            if wet { width } else { TOOL },
+            if wet { height } else { TOOL },
+        )
         .shrink_by(0.)
         .center()
         .hover_group()
@@ -118,6 +169,8 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let prefs = prefs();
     let pins = &prefs.toolbar;
+    let compact = compact_pins(pins);
+    let wet = crate::theme::ink().wet.is_some();
     let mut out = col()
         .key("tools")
         .size(dock.bounds.w, dock.bounds.h)
@@ -130,14 +183,35 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
         .focus_group()
         .focus_group_memory(true)
         .label(t("Tools"));
+    if wet {
+        out = out.px(3.).py(3.).gap(1.);
+    }
+    let slot = |tile: El, index: usize| {
+        if wet {
+            tile.size(32., place::WET_TOOL_HEIGHT)
+                .mt(if place::rail_break(index) { 8. } else { 0. })
+        } else {
+            tile
+        }
+    };
     let mut shown = 0;
+    let mut selected = None;
     let mut overflow = 0;
     let mut hidden = None;
-    for &(id, glyph, tool) in DEFAULTS.iter().chain(EXTRA) {
-        let active = active(s, id, tool);
-        let pinned = pins.iter().any(|pin| pin == id);
+    for &entry in DEFAULTS.iter().chain(EXTRA) {
+        let (id, glyph, tool) = match (wet, entry.0) {
+            (true, "note") => PICTURE,
+            (true, "place-image") => NOTE_TOOL,
+            _ => entry,
+        };
+        let grouped =
+            wet && id == RECTANGLE.0 && picker::has_shape(s) && !crate::requests::commenting(s);
+        let active = active(s, id, tool) || grouped;
+        let pinned = pinned(id, pins, compact);
         let glyph = if id == SELECT.0 && s.ext.canvas_tools.scaling {
             SCALE.1
+        } else if wet && id == RECTANGLE.0 {
+            picker::current_icon(s)
         } else {
             glyph
         };
@@ -145,7 +219,7 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
             if pinned {
                 overflow += 1;
             }
-            if active && id != "prototype-links" {
+            if active && id != "prototype-links" && !(compact && picker::has_shape(s)) {
                 hidden = Some(glyph);
             }
             continue;
@@ -153,13 +227,17 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
         let Some(action) = Action::find(id) else {
             continue;
         };
+        let family_menu =
+            wet && (id == PICTURE.0 || matches!(tool, Some(Tool::Rectangle | Tool::Frame)));
         let mut button = tile(glyph, active)
             .wheel_passes_below()
             .label(t(action.title))
             .help(t(action.title))
             .help_side(Side::Right)
-            .help_keys(action.caps())
-            .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx));
+            .help_keys(action.caps());
+        if !family_menu {
+            button = button.on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx));
+        }
         // The panel bodies already use their action IDs as keys.
         button = match id {
             "design-system" | "fonts" | "scripts" | "interchange" => {
@@ -171,6 +249,8 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
             button = button.a11y_selected(active);
         }
         let button = match tool {
+            _ if wet && id == PICTURE.0 => pictures::menu(s, button, layer),
+            _ if family_menu => picker::menu(s, button, id, layer),
             Some(Tool::Select) => family(s, button, id, &[SELECT, SCALE], layer),
             Some(Tool::Pen | Tool::Pencil) => family(s, button, id, &[PEN, PENCIL], layer),
             Some(Tool::Rectangle | Tool::Ellipse | Tool::Polygon) => {
@@ -178,11 +258,18 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
             }
             _ => button,
         };
-        out = out.child(button);
+        if active {
+            selected = Some(shown);
+        }
+        out = out.child(slot(button, shown));
         shown += 1;
     }
+    if hidden.is_some() || s.open == Some(Open::MoreTools) {
+        selected = Some(shown);
+    }
+    let out = out.child(slot(more(s, dock, hidden, overflow, layer), shown));
     k.elevate(
-        out.child(more(s, dock, hidden, overflow, layer)),
+        wet::segments("tools", true, selected, out),
         &k.elevation.floating,
     )
 }
@@ -201,7 +288,11 @@ fn family(s: &Ink, button: El, id: &'static str, entries: &[Entry], layer: &mut 
         tx.focus(format!("tools/family/{id}"), tx.by_keys());
     };
     let trigger = button
-        .child(icon(&CORNER, 4.).absolute(25., 25.).color(k.c.icon_faint))
+        .child(if crate::theme::ink().wet.is_some() {
+            crate::widgets::dot(k.c.icon_faint, 3.).absolute(26., 25.)
+        } else {
+            icon(&CORNER, 4.).absolute(25., 25.).color(k.c.icon_faint)
+        })
         .help_row(t("Hold or press Right Arrow for related tools"))
         .on_long_press(move |s: &mut Ink, _, tx| show(s, tx))
         .on_secondary_press(move |s: &mut Ink, _, tx| show(s, tx))
@@ -225,12 +316,16 @@ fn family(s: &Ink, button: El, id: &'static str, entries: &[Entry], layer: &mut 
         .on_close(|s: &mut Ink| s.open = None);
     if open {
         let mut group = row().role("toolbar").focus_group();
+        let mut current = None;
         for &(name, glyph, tool) in entries {
             let Some(action) = Action::find(name) else {
                 continue;
             };
             let selected =
                 active(s, name, tool) && !(name == SELECT.0 && s.ext.canvas_tools.scaling);
+            if selected {
+                current = Some(group.children.len());
+            }
             group = group.child(
                 tile(glyph, selected)
                     .key(format!("tools/family/{name}"))
@@ -241,9 +336,9 @@ fn family(s: &Ink, button: El, id: &'static str, entries: &[Entry], layer: &mut 
                     .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx)),
             );
         }
-        popover = popover.child(group);
+        popover = popover.child(wet::segments(id, false, current, group));
     }
-    popover.build(k, layer).wheel_passes_below()
+    popover.pour_right(k, layer).wheel_passes_below()
 }
 
 fn more(
@@ -260,18 +355,37 @@ fn more(
     const GAP: f32 = 8.;
     // Rune fits the popup beside its anchor and leaves 8 points at the window edge.
     let narrow = s.view.size[0] - dock.bounds.end() < WIDE + GAP + 8.;
+    let search = crate::theme::ink().wet.is_some() && overflow == 0 && hidden.is_none();
+    let toggle = move |s: &mut Ink, tx: &mut Tx| {
+        s.open = (!open).then_some(Open::MoreTools);
+        if !open {
+            tx.focus("tools/run/tool-select", tx.by_keys());
+        }
+    };
     let trigger = tile(hidden.unwrap_or(&icons::MORE), hidden.is_some() || open)
         .key("more-tools")
         .wheel_passes_below()
         .label(label)
         .help(t("More tools and toolbar pins"))
-        .help_side(Side::Right)
-        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-            s.open = (!open).then_some(Open::MoreTools);
-            if !open {
-                tx.focus("tools/run/tool-select", tx.by_keys());
-            }
-        });
+        .help_side(Side::Right);
+    let trigger = if search {
+        trigger
+            .label(t("Search commands"))
+            .help(t("Search commands"))
+            .help_row(t("Hold or press Right Arrow for related tools"))
+            .on_press(|s: &mut Ink, tx: &mut Tx| Action::find("palette").unwrap().perform(s, tx))
+            .on_secondary_press(move |s: &mut Ink, _, tx| toggle(s, tx))
+            .on_long_press(move |s: &mut Ink, _, tx| toggle(s, tx))
+            .on_key_preview(move |s: &mut Ink, e, tx| {
+                if e.key != Key::Right {
+                    return false;
+                }
+                toggle(s, tx);
+                true
+            })
+    } else {
+        trigger.on_press(toggle)
+    };
     let mut picker = Popover::new("tools-menu")
         .label(label)
         .open(open)
@@ -286,19 +400,20 @@ fn more(
     if open {
         picker = picker.child(choices(s, overflow, narrow));
     }
-    picker.build(k, layer).wheel_passes_below()
+    picker.pour_right(k, layer).wheel_passes_below()
 }
 
 fn choices(s: &Ink, overflow: usize, narrow: bool) -> El {
     let k = &*kit();
     let prefs = prefs();
     let mut columns = [Vec::new(), Vec::new()];
+    let compact = compact_pins(&prefs.toolbar);
     let rows = (DEFAULTS.len() + EXTRA.len()).div_ceil(2);
     for (i, &(id, glyph, tool)) in DEFAULTS.iter().chain(EXTRA).enumerate() {
         let Some(action) = Action::find(id) else {
             continue;
         };
-        let pinned = prefs.toolbar.iter().any(|pin| pin == id);
+        let pinned = pinned(id, &prefs.toolbar, compact);
         let selected = active(s, id, tool);
         let color = if selected {
             k.c.text_accent
@@ -335,7 +450,7 @@ fn choices(s: &Ink, overflow: usize, narrow: bool) -> El {
             .shrink_by(0.)
             .items_center()
             .gap(2.)
-            .child(choice)
+            .child(wet::row(id, k.c.bg_base, color, choice))
             .child(pin(action, pinned));
         columns[i / rows].push(item);
     }
@@ -411,7 +526,8 @@ fn pin(action: &'static Action, pinned: bool) -> El {
     } else {
         k.c.icon_muted
     };
-    k.interactive(button)
+    let button = k
+        .interactive(button)
         .key(format!("tools/pin/{id}"))
         .label(tf(label, &[t(action.title)]))
         .help(t(if pinned {
@@ -422,6 +538,9 @@ fn pin(action: &'static Action, pinned: bool) -> El {
         .a11y_selected(pinned)
         .on_press(move |_: &mut Ink| {
             change(|p| {
+                if compact_pins(&p.toolbar) {
+                    p.toolbar.retain(|pin| self::pinned(pin, &[], true));
+                }
                 if pinned {
                     p.toolbar.retain(|pin| pin != id);
                 } else {
@@ -429,5 +548,6 @@ fn pin(action: &'static Action, pinned: bool) -> El {
                 }
             })
         })
-        .child(icon(&PIN, 16.).color(color))
+        .child(icon(&PIN, 16.).color(color));
+    wet::wet(id, wet::From::Foot, k.c.bg_base, color, button)
 }

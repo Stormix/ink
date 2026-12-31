@@ -1,5 +1,6 @@
 //! Compare the two editor pictures without changing Ink's process-wide theme.
 
+use crate::wet::Pours;
 use rune::{Color, Cursor, Drag, El, Key, Phase, Tx, el, row, text};
 use rune_kit::{ButtonVariant, Menu, MenuItem};
 
@@ -196,6 +197,7 @@ fn colors(s: &Ink, layer: &mut Vec<El>) -> El {
     let current = settings::dark_look();
     for (name, look) in [
         ("Ink Dark", Look::Standard),
+        ("Wet ink", Look::Wet),
         ("Blume Soft", Look::Blume),
         ("Ink Classic", Look::Classic),
     ] {
@@ -209,5 +211,5 @@ fn colors(s: &Ink, layer: &mut Vec<El>) -> El {
                 }),
         );
     }
-    menu.build(&theme::menu_kit(), layer)
+    menu.pour(&theme::menu_kit(), layer)
 }

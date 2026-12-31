@@ -5,6 +5,7 @@ use super::{
     picker::{self, Page, Picker},
     team,
 };
+use crate::widgets::Button;
 use crate::{
     icons,
     settings::{self, Panel, Section, prefs, t, tf},
@@ -14,7 +15,7 @@ use crate::{
 };
 use ink_provider::{Driver, Provider};
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, TextArea, TextAreaMetrics};
+use rune_kit::{ButtonVariant, TextArea, TextAreaMetrics};
 
 const FIELD: &str = "chat/handoff-summary";
 

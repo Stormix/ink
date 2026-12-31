@@ -6,6 +6,7 @@ use rune::Tx;
 use serde_json::{Value, json};
 
 use crate::{
+    canvas_tools::PolygonTool,
     edit, path,
     settings::{Action, Group, ready},
     state::{Ink, Tool, new_id, patch},
@@ -34,6 +35,7 @@ const SIDES: u32 = 5;
 pub struct State {
     /// The press this module or `path` is following.
     pub grip: path::Grip,
+    pub drying: Option<path::Drying>,
     icons: icons::Picker,
     /// Color of the next note, as an index into `notes::COLORS`.
     note_color: usize,
@@ -304,22 +306,102 @@ fn change(s: &mut Ink, label: &str, fields: impl Fn(&Node) -> Option<Patch>) {
 
 // Drawing
 
+pub fn polygon_outline(s: &Ink, width: f32, height: f32) -> Vec<ink_model::Point> {
+    let style = s.ext.canvas_tools.polygon;
+    if style == PolygonTool::Line {
+        let (a, b) = if s.ext.canvas_tools.line_descends {
+            (0., height)
+        } else {
+            (height, 0.)
+        };
+        return vec![
+            crate::geometry::point(0., a),
+            crate::geometry::point(width, b),
+        ];
+    }
+    let count = match style {
+        PolygonTool::Triangle => 3,
+        PolygonTool::Star => 10,
+        _ => SIDES,
+    };
+    let mut points: Vec<_> = (0..count)
+        .map(|i| {
+            let angle = std::f32::consts::TAU * i as f32 / count as f32;
+            let radius = if style == PolygonTool::Star && i % 2 == 1 {
+                0.42
+            } else {
+                1.
+            };
+            crate::geometry::point(angle.sin() * radius, -angle.cos() * radius)
+        })
+        .collect();
+    let extent = points
+        .iter()
+        .fold([0_f32; 2], |[x, y], p| [x.max(p.x), y.max(p.y)]);
+    for p in &mut points {
+        p.x = width * (p.x / extent[0] + 1.) / 2.;
+        p.y = height * (p.y + 1.) / (1. + extent[1]);
+    }
+    points
+}
+
+fn drawn_shape(s: &Ink, mut area: Rect, clicked: bool) -> Option<Node> {
+    let style = s.ext.canvas_tools.polygon;
+    if matches!(style, PolygonTool::Line | PolygonTool::Star) {
+        let line = style == PolygonTool::Line;
+        if line && clicked {
+            area.x -= 60.;
+            area.width = 120.;
+            area.height = 0.;
+        }
+        let anchors = polygon_outline(s, area.width, area.height)
+            .into_iter()
+            .map(|mut position| {
+                position.x += area.x;
+                position.y += area.y;
+                ink_model::Anchor {
+                    position,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let mut node = edit::path_node(ink_model::PathData {
+            contours: vec![ink_model::Contour {
+                anchors,
+                closed: !line,
+            }],
+        })?;
+        node.name = if line { "Line" } else { "Star" }.into();
+        if let Some(stroke) = &mut node.stroke {
+            stroke.width = 3.;
+            stroke.color = "#F2F2F2".into();
+        }
+        return Some(node);
+    }
+    let triangle = style == PolygonTool::Triangle;
+    let mut node = Node {
+        id: new_id("polygon"),
+        name: if triangle { "Triangle" } else { "Polygon" }.into(),
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+        fill: edit::solid("#D4D4D8"),
+        ..Node::default()
+    };
+    node.shape.polygon = Some(Polygon {
+        sides: if triangle { 3 } else { SIDES },
+    });
+    Some(node)
+}
+
 /// Creates what the polygon and note tools draw. False for any other tool.
 pub fn draw(s: &mut Ink, tool: Tool, area: Rect, clicked: bool, tx: &mut Tx) -> bool {
     match tool {
         Tool::Polygon => {
-            let mut node = Node {
-                id: new_id("polygon"),
-                name: "Polygon".into(),
-                x: area.x,
-                y: area.y,
-                width: area.width,
-                height: area.height,
-                fill: edit::solid("#D4D4D8"),
-                ..Node::default()
-            };
-            node.shape.polygon = Some(Polygon { sides: SIDES });
-            edit::create(s, node, vec![]);
+            if let Some(node) = drawn_shape(s, area, clicked) {
+                edit::create(s, node, vec![]);
+            }
         }
         Tool::Note => notes::create(s, area, clicked, tx),
         _ => return false,

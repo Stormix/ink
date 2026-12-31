@@ -1,8 +1,10 @@
 //! The voice input settings and the dictionary.
 
+use crate::wet::Pours;
+use crate::widgets::Button;
 use ink_voice::words::{LONGEST, MOST, MOST_HEARD, Word};
 use rune::{AudioInputDevice, El, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Progress, Select, SelectAppearance, SelectOption};
+use rune_kit::{ButtonVariant, Dialog, Progress, Select, SelectAppearance, SelectOption};
 
 use super::{
     Action, change,
@@ -145,7 +147,7 @@ fn microphone(s: &Ink, saved: Option<&Microphone>, popups: &mut Vec<El>) -> El {
                 change(|p| p.microphone = chosen);
             }
         })
-        .build(&menu_kit(), popups);
+        .pour(&menu_kit(), popups);
     let missing = gone.is_some() && !page.microphones.is_empty();
     let detail = if missing {
         "It isn’t connected, so Ink uses the system default."
@@ -341,6 +343,10 @@ pub(super) fn rows(s: &Ink, popups: &mut Vec<El>) -> Vec<El> {
         },
         None,
     )];
+    let wet = crate::theme::ink().wet.is_some();
+    if wet {
+        rows.insert(0, super::show::voice(s, super::window::content_width(s)));
+    }
     if p.voice {
         let hint = match p.shortcut {
             Shortcut::Auto => "Tap to start and stop, or hold to talk.",
@@ -352,19 +358,25 @@ pub(super) fn rows(s: &Ink, popups: &mut Vec<El>) -> Vec<El> {
         } else {
             "Removes only ums for now. Ink gets the rest the next time you dictate."
         };
+        let mode = choice(
+            &shortcut_label(Action::binding("dictate")),
+            hint,
+            &[
+                (Shortcut::Auto, "Auto"),
+                (Shortcut::Hold, "Hold"),
+                (Shortcut::Toggle, "Toggle"),
+            ],
+            |p| p.shortcut,
+            |p, shortcut| p.shortcut = shortcut,
+        );
+        let input = microphone(s, p.microphone.as_ref(), popups).mt(6.);
+        if wet {
+            rows.insert(1, mode.min_h(32.).py(0.).mt(11.).mb(26.));
+            rows.push(input);
+        } else {
+            rows.extend([input, mode.mt(6.)]);
+        }
         rows.extend([
-            microphone(s, p.microphone.as_ref(), popups).mt(6.),
-            choice(
-                &shortcut_label(Action::binding("dictate")),
-                hint,
-                &[
-                    (Shortcut::Auto, "Auto"),
-                    (Shortcut::Hold, "Hold"),
-                    (Shortcut::Toggle, "Toggle"),
-                ],
-                |p| p.shortcut,
-                |p, shortcut| p.shortcut = shortcut,
-            ).mt(6.),
             heading("Cleanup").pt(32.),
             switch(
                 "Smart cleanup",

@@ -1,8 +1,8 @@
 //! What agents just read or changed, shown on the canvas for a moment.
 //!
-//! Reading sends a soft band over the layers once. Content
-//! that lands is outlined as if with a pen. Both follow a finished read or a commit, and only this
-//! overlay draws them, so captures and exports never have them.
+//! These marks follow a finished read or a commit. They never enter the document or its exports.
+
+mod arrival;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -12,14 +12,16 @@ use std::{
 
 use ink_model::{Document, Point};
 use ink_owner::Reading;
-use rune::{Color, Easing, LineCap, LineJoin, LiveShape, Shape, ShapeGradient, StrokeStyle, Tx};
+use rune::{
+    Color, Easing, El, LineCap, LineJoin, LiveShape, Shape, ShapeGradient, StrokeStyle, Tx,
+};
 
 use super::{layer_corners, line};
 use crate::{
     canvas::beside,
     settings::{self, t},
     state::{HUMAN, Ink},
-    theme::opposite,
+    theme::{ink, opposite},
 };
 
 // Seconds.
@@ -90,8 +92,19 @@ struct Edit {
     /// New layers, in reading order.
     landed: Vec<String>,
     changed: Vec<String>,
+    arrivals: Vec<arrival::Arrival>,
     from: f64,
     until: f64,
+}
+
+impl Edit {
+    fn settled(&self, fallback: f64) -> f64 {
+        self.arrivals
+            .iter()
+            .map(arrival::Arrival::end)
+            .reduce(f64::max)
+            .unwrap_or(self.from + fallback)
+    }
 }
 
 /// Fades in after `from` and out before `until`.
@@ -158,6 +171,8 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
         s.renderer.discard(known);
     }
     let looks = looks(s, &readings, seen);
+    let wet = ink().wet.is_some();
+    let still = wet && settings::reduced_motion();
     let activity = &mut s.ext.activity;
     for edit in edits {
         for old in activity
@@ -177,9 +192,14 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
         activity.edits.push(edit);
     }
     for look in looks {
-        activity.look(look, now);
+        activity.look(look, now, still);
     }
     activity.edits.retain(|edit| now < edit.until);
+    for edit in &mut activity.edits {
+        if !wet || still || edit.page != s.page_id {
+            edit.arrivals.clear();
+        }
+    }
     activity
         .looks
         .retain(|look| now < look.until.max(look.swept + QUIET));
@@ -191,11 +211,20 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
 }
 
 impl Activity {
-    fn look(&mut self, mut look: Look, now: f64) {
+    pub fn row(&self, id: &str, width: f32, height: f32) -> Option<El> {
+        self.edits
+            .iter()
+            .rev()
+            .flat_map(|edit| &edit.arrivals)
+            .find(|arrival| arrival.id == id)
+            .map(|arrival| arrival.row(width, height))
+    }
+
+    fn look(&mut self, mut look: Look, now: f64, still: bool) {
         let edits = self.edits.iter();
         let landed = edits
-            .filter(|edit| edit.session == look.session && edit.until > now + FADE_OUT)
-            .map(|edit| edit.from + LANDING);
+            .filter(|edit| !still && edit.session == look.session && edit.until > now + FADE_OUT)
+            .map(|edit| edit.settled(LANDING));
         let start = landed.fold(now, f64::max);
         let again = self.looks.iter().position(|old| {
             old.session == look.session
@@ -270,6 +299,15 @@ impl Activity {
 
     /// When the marks next look different. `now` while something moves.
     fn next(&self, now: f64) -> f64 {
+        if ink().wet.is_some() && settings::reduced_motion() {
+            let looks = self.looks.iter().map(|look| (look.from, look.until));
+            let edits = self.edits.iter().map(|edit| (edit.from, edit.until));
+            return looks
+                .chain(edits)
+                .flat_map(|(from, until)| [from, until - FADE_OUT, until])
+                .filter(|at| *at > now)
+                .fold(f64::INFINITY, f64::min);
+        }
         let looks = self.looks.iter().flat_map(|look| {
             [
                 (look.from, look.from + FADE_IN),
@@ -278,8 +316,9 @@ impl Activity {
             ]
         });
         let edits = self.edits.iter().flat_map(|edit| {
+            let end = edit.settled(LANDING.max(WASH + FADE_IN));
             [
-                (edit.from, edit.from + LANDING.max(WASH + FADE_IN)),
+                (edit.from, end.min(edit.until)),
                 (edit.until - FADE_OUT, edit.until),
             ]
         });
@@ -330,12 +369,19 @@ fn edits(s: &Ink, seen: u64, known: Option<&Document>, now: f64) -> Vec<Edit> {
             let mut changed = outermost(s, &old);
             changed.retain(|id| !around.contains(id.as_str()));
             changed.truncate(EDIT_LAYERS);
+            let arrivals = if !new.is_empty() && ink().wet.is_some() && !settings::reduced_motion()
+            {
+                arrival::sequence(s, &new, s.colors.pair(&change.author), now)
+            } else {
+                vec![]
+            };
             Edit {
                 session: change.author.clone(),
                 label: change.label.clone(),
                 page: change.page_id.clone(),
                 landed,
                 changed,
+                arrivals,
                 from: now,
                 until: now + EDIT_SHOWN,
             }
@@ -424,6 +470,7 @@ pub fn paint(s: &Ink, now: f64, tx: &mut Tx) {
 
 fn marks(s: &Ink, now: f64) -> Shape {
     let still = settings::reduced_motion();
+    let wet = ink().wet.is_some();
     let activity = &s.ext.activity;
     let mut shape = Shape::new();
 
@@ -463,10 +510,22 @@ fn marks(s: &Ink, now: f64) -> Shape {
         let landing = activity.edits.iter().any(|edit| {
             edit.session == other.session && edit.page == s.page_id && now < edit.from + LANDING
         });
-        if !landing {
+        if wet || !landing {
             for id in outermost(s, &other.selection) {
+                if wet
+                    && root == Some(id.as_str())
+                    && shown.node(&id).is_some_and(crate::edit::is_open_frame)
+                {
+                    continue;
+                }
                 if let Some(points) = on_screen(s, &id) {
-                    shape = frame(shape, points, 1.5, pair, 1.);
+                    if wet {
+                        let [a, b, c, d] = brackets(points, 4.);
+                        shape = sides(shape, [a.to_vec(), b.to_vec()], 2., pair, 1.);
+                        shape = sides(shape, [d.to_vec(), c.to_vec()], 2., pair, 1.);
+                    } else {
+                        shape = frame(shape, points, 1.5, pair, 1.);
+                    }
                 }
             }
         }
@@ -477,22 +536,38 @@ fn marks(s: &Ink, now: f64) -> Shape {
         .iter()
         .filter(|look| look.page == s.page_id && look.from <= now && now < look.until)
     {
-        shape = read(s, shape, look, now, still);
+        shape = read(s, shape, look, now, still, wet);
     }
 
     for edit in activity.edits.iter().filter(|edit| edit.page == s.page_id) {
         let pair = s.colors.pair(&edit.session);
-        let shown = strength(edit.from, edit.until, now);
+        let shown = if wet && still {
+            1.
+        } else {
+            strength(edit.from, edit.until, now)
+        };
         for id in &edit.changed {
             if let Some(points) = on_screen(s, id) {
                 shape = shape.stroke_styled(points, true, 6., style(), pair[0].alpha(HALO * shown));
-                shape = frame(shape, points, 1.5, pair, shown);
+                shape = if wet {
+                    arrival::outline(shape, points, pair, shown)
+                } else {
+                    frame(shape, points, 1.5, pair, shown)
+                };
             }
+        }
+        if !edit.arrivals.is_empty() && wet && !still {
+            shape = arrival::paint(s, shape, edit, now);
+            continue;
         }
         for (index, id) in edit.landed.iter().enumerate() {
             let Some(points) = on_screen(s, id) else {
                 continue;
             };
+            if wet && still {
+                shape = arrival::outline(shape, points, pair, 1.);
+                continue;
+            }
             let step = if still { 0 } else { index.min(STAGGERED) };
             let from = edit.from + STAGGER * step as f64;
             shape = land(shape, points, pair, [from, edit.until, now], still);
@@ -546,9 +621,13 @@ fn sides(
     shape
 }
 
-fn read(s: &Ink, mut shape: Shape, look: &Look, now: f64, still: bool) -> Shape {
+fn read(s: &Ink, mut shape: Shape, look: &Look, now: f64, still: bool, wet: bool) -> Shape {
     let [color, end] = s.colors.pair(&look.session);
-    let shown = strength(look.from, look.until, now);
+    let shown = if wet && still {
+        1.
+    } else {
+        strength(look.from, look.until, now)
+    };
     let quads: Vec<_> = look
         .layers
         .iter()
@@ -585,6 +664,10 @@ fn read(s: &Ink, mut shape: Shape, look: &Look, now: f64, still: bool) -> Shape 
 
     for quad in quads {
         shape = shape.fill(quad.to_vec(), color.alpha(TINT * 0.3 * shown));
+        if wet {
+            let dotted = style().with_dash_array([2., 6.]);
+            shape = shape.stroke_styled(quad, true, 1.5, dotted, color.alpha(shown));
+        }
     }
     shape
 }

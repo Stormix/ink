@@ -1,4 +1,5 @@
 //! Ready marks and proof history for the selected frame.
+use crate::widgets::Button;
 use crate::{
     link,
     settings::{self, Action, Group, Panel, ready, t, tf},
@@ -14,7 +15,7 @@ use ink_owner::{
 use ink_review::handoff::Content;
 use ink_scene::screenshot::{Patch, Settings};
 use rune::{El, FileDialogOptions, ScrollSpec, TextEdit, Tx, col, row, text, text_input};
-use rune_kit::{Button, ControlSize, Dialog, Spinner};
+use rune_kit::{ControlSize, Dialog, Spinner};
 
 pub const ACTIONS: &[Action] = &[
     Action {

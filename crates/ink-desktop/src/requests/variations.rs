@@ -1,4 +1,5 @@
 use super::*;
+use crate::wet::Pours;
 mod review;
 
 use crate::settings::Panel;
@@ -574,7 +575,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         ..Shadow::default()
     };
     menu.elevation.floating.insert(0, edge);
-    picker.build(&menu, popups)
+    picker.pour(&menu, popups)
 }
 
 fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {

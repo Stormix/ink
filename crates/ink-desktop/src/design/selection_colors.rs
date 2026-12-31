@@ -2,13 +2,14 @@
 
 use std::collections::BTreeSet;
 
+use crate::widgets::Button;
 use ink_model::{VariableKind, convert_code};
 use ink_review::{
     lint::tokens::{PaintUse, paints},
     paints::{Preview, Replacement, Sample},
 };
 use rune::{El, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
+use rune_kit::{ButtonVariant, Checkbox, ControlSize};
 
 use super::{note, search_input};
 use crate::{

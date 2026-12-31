@@ -2,6 +2,7 @@ use super::{
     change::{Change, Decision},
     timeline::Actor,
 };
+use crate::widgets::Button;
 use crate::{
     icons,
     requests::changes,
@@ -13,8 +14,7 @@ use crate::{
 use ink_agent::{LivePreview, Proposal};
 use ink_model::Rect;
 use rune::{El, Image, ImageCache, SurfaceFit, Tx, el, row, text};
-use rune_kit::{Button, ButtonVariant};
-use std::sync::Arc;
+use rune_kit::ButtonVariant;
 
 /// A picture of what a program does so far, while the agent is still writing it.
 pub(super) struct Live {
@@ -89,7 +89,7 @@ pub(crate) fn pending_version(s: &Ink, proposal: &Proposal) -> bool {
         .any(|c| {
             matches!(c.decision, Decision::Pending)
                 && c.proposal.id == proposal.id
-                && Arc::ptr_eq(&c.proposal.proposed, &proposal.proposed)
+                && c.proposal.version == proposal.version
         })
 }
 
@@ -286,13 +286,65 @@ pub(crate) fn accepted(
 
 pub(crate) fn decline(s: &mut Ink, id: &str) {
     if let Some(change) = pending_mut(s, id) {
-        change.decision = match change.proposal.decline() {
-            Ok(()) => Decision::Declined,
-            Err(error) => Decision::Failed(error.to_string()),
-        };
+        match change.proposal.decline_with_undo() {
+            Ok(declined) => {
+                change.decision = Decision::Declined;
+                s.say(t("Your design stays as it is"), "");
+                if let Some(notice) = &mut s.notice {
+                    notice.declined = Some(declined);
+                }
+            }
+            Err(error) => change.decision = Decision::Failed(error.to_string()),
+        }
     }
     for turn in s.chat.threads.iter_mut().flat_map(|t| &mut t.turns) {
         turn.reconcile(id);
+    }
+}
+
+pub(crate) fn undo_decline(s: &mut Ink, version: uuid::Uuid, tx: &mut Tx) {
+    let Some(notice) = s.notice.as_mut() else {
+        return;
+    };
+    if notice
+        .declined
+        .as_ref()
+        .is_none_or(|d| d.version() != version)
+    {
+        return;
+    }
+    let Some(declined) = notice.declined.take() else {
+        return;
+    };
+    s.notice = None;
+    let Some((turn, index)) = s
+        .chat
+        .threads
+        .iter_mut()
+        .flat_map(|thread| &mut thread.turns)
+        .find_map(|turn| {
+            let index = turn.changes.iter().position(|c| {
+                c.proposal.version == version && matches!(c.decision, Decision::Declined)
+            })?;
+            Some((turn, index))
+        })
+    else {
+        s.fail(
+            t("Can’t restore the proposal"),
+            t("The conversation is no longer available."),
+        );
+        return;
+    };
+    match declined.restore() {
+        Ok(proposal) => {
+            let id = proposal.id.clone();
+            turn.recovery.stage(&proposal);
+            let change = &mut turn.changes[index];
+            change.proposal = proposal;
+            change.decision = Decision::Pending;
+            review(s, &id, tx);
+        }
+        Err(error) => s.fail(t("Can’t restore the proposal"), error.to_string()),
     }
 }
 
@@ -357,6 +409,7 @@ fn picture(
 pub fn build(s: &Ink) -> Vec<El> {
     let k = &*kit();
     let mut elements = Vec::new();
+    elements.extend(changes::sweep(s));
     for (thread, Live { preview: p, image }) in writing(s) {
         let actor = thread.actor(s);
         let title = if p.label.is_empty() {

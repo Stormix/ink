@@ -83,7 +83,8 @@ impl Before {
     /// The bar of a browser page is part of the window and follows its page.
     fn region(self, s: &Ink, tx: &mut Tx) -> Option<RegionToken> {
         let Regions { canvas, zoom, .. } = &s.ext.settings.regions;
-        let whole = self.following || s.browser.has_bar();
+        let whole =
+            self.following || s.browser.has_bar() || s.open == Some(crate::state::Open::Zoom);
         if whole || !canvas.is_mounted() || !zoom.is_mounted() {
             return None;
         }
@@ -242,11 +243,20 @@ pub fn step(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         Glide::Travel {
             from, to, since, ..
         } => {
-            let left = 1. - ((now - since) / TRAVEL).clamp(0., 1.) as f32;
-            let camera = between(from, to, 1. - left.powi(3));
+            let age = (now - since).max(0.);
+            let part = if crate::theme::ink().wet.is_some() {
+                // Unit step response of a 190 / 27 spring.
+                let omega = (190_f64 - 13.5 * 13.5).sqrt();
+                let (sin, cos) = (age * omega).sin_cos();
+                let left = (-13.5 * age).exp() * (cos + sin * 13.5 / omega);
+                if left < 0.0001 { 1. } else { 1. - left as f32 }
+            } else {
+                1. - (1. - (age / TRAVEL).min(1.) as f32).powi(3)
+            };
+            let camera = between(from, to, part);
             let before = Before::of(s);
             s.set_camera(camera);
-            s.ext.settings.glide = if left <= 0. {
+            s.ext.settings.glide = if part >= 1. {
                 Glide::Rest
             } else {
                 tx.wake_at(now);

@@ -1,9 +1,10 @@
 //! Canvas comments are copied into an editable draft only on request.
 use std::{borrow::Cow, fmt::Write};
 
+use crate::widgets::Button;
 use ink_model::Comment;
 use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
+use rune_kit::{ButtonVariant, ControlSize, Placement, Popover};
 
 use crate::{
     overlay::number,
@@ -139,7 +140,7 @@ pub(super) fn menu(s: &Ink, layer: &mut Vec<El>) {
         return;
     }
     let k = &*kit();
-    Popover::new("chat/comments")
+    let popup = Popover::new("chat/comments")
         .label(t("Canvas comments"))
         .open(true)
         .anchor_key("chat/composer")
@@ -158,8 +159,8 @@ pub(super) fn menu(s: &Ink, layer: &mut Vec<El>) {
             }
             true
         })
-        .child(list(s))
-        .build_overlay(k, layer)
+        .child(list(s));
+    crate::wet::pour_popover(popup, crate::wet::Spout::Foot, k, layer)
 }
 
 fn close(s: &mut Ink, tx: &mut Tx) {

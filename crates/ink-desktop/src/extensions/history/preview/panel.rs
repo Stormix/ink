@@ -1,7 +1,8 @@
 use std::{borrow::Cow, sync::Arc};
 
+use crate::widgets::Button;
 use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog};
+use rune_kit::{ButtonVariant, Dialog};
 
 use super::{Preview, Step, time};
 use crate::{

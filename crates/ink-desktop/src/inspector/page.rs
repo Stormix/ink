@@ -49,9 +49,14 @@ pub(super) fn properties(s: &Ink, layer: &mut Vec<El>) -> El {
                 .truncate(),
         )
         .child(map(s, count).mt(space::GROUP))
-        .children(
-            (count == 0).then(|| super::note("Press F and drag to draw a frame.").mt(space::EDGE)),
-        );
+        .children((count == 0).then(|| {
+            let hint = if ink().wet.is_some() {
+                "Press F and drag to draw a sheet."
+            } else {
+                "Press F and drag to draw a frame."
+            };
+            super::note(hint).mt(space::EDGE)
+        }));
     col()
         .key("page-properties")
         .w_full()

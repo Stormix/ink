@@ -9,7 +9,7 @@ use crate::{
     Item, Scene,
     export::label,
     html::{Live, live_layer},
-    play::{self, Shot, View},
+    play::{self, Shot, View, template},
     svg::{escape, n},
 };
 use ink_model::{
@@ -222,6 +222,17 @@ impl<'a> Pages<'a> {
             if item.node.kind == Kind::Text && item.visible {
                 let first = ink_model::families(&item.node.font_family).next();
                 self.families.extend(first.map(str::to_owned));
+                if template::may_read(&item.node) {
+                    self.need(&stage.scene, index);
+                    for (_, formula) in template::formulas(&item.node.text) {
+                        self.used.insert(formula.raw.trim().to_owned());
+                        for token in formula.tokens {
+                            if let template::Token::Name { value } = token {
+                                self.used.insert(value);
+                            }
+                        }
+                    }
+                }
             }
             if let Some(shown) = design.text_value()
                 && let Some(text) = text_in(&stage.scene, index)
@@ -539,6 +550,18 @@ impl Live for Pages<'_> {
     }
 
     fn text(&self, item: &Item) -> Option<String> {
+        if !self.bound.contains_key(&item.node.id) && template::may_read(&item.node) {
+            let formulas: Vec<_> = template::formulas(&item.node.text)
+                .map(|(_, formula)| formula)
+                .collect();
+            if !formulas.is_empty() {
+                let data = json!([item.node.text, formulas]).to_string();
+                return Some(format!(
+                    " data-text=\"\" data-formulas=\"{}\"",
+                    escape(&data)
+                ));
+            }
+        }
         let value = self.bound.get(&item.node.id)?;
         Some(format!(" data-text=\"{}\"", escape(value)))
     }

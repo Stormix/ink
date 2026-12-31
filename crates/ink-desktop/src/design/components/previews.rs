@@ -98,7 +98,8 @@ pub(super) fn request(s: &mut Ink, display: f32) {
     if cache.busy {
         return;
     }
-    if !state.gallery && state.active.is_none() {
+    let gallery = state.gallery();
+    if !gallery && state.active.is_none() {
         return;
     }
     let hover = state
@@ -107,7 +108,7 @@ pub(super) fn request(s: &mut Ink, display: f32) {
         .filter(|id| state.pictures.large(id).is_none())
         .map(|id| (id.clone(), true));
     let tiles = visible(state)
-        .filter(|hit| state.gallery && !state.pictures.tiles.contains_key(&hit.id))
+        .filter(|hit| gallery && !state.pictures.tiles.contains_key(&hit.id))
         .map(|hit| (hit.id.clone(), false));
     let jobs: Vec<_> = hover.chain(tiles).take(6).collect();
     if jobs.is_empty() {
@@ -193,7 +194,33 @@ fn artwork(picture: Option<&Option<Image>>, width: f32, height: f32, back: Color
 
 pub(super) fn tile(s: &Ink, id: &str) -> El {
     let picture = s.ext.design.components.pictures.tiles.get(id);
-    artwork(picture, s.layers_width() - 50., 66., ink().field)
+    if ink().wet.is_some() {
+        artwork(picture, s.layers_width() - 32., 64., ink().canvas)
+    } else {
+        artwork(picture, s.layers_width() - 50., 66., ink().field)
+    }
+}
+
+pub(super) fn drag(s: &Ink, id: &str, name: &str) -> El {
+    let cache = &s.ext.design.components.pictures;
+    let image = cache.large(id).or_else(|| cache.tiles.get(id));
+    let Some(Some(image)) = image else {
+        return text(name)
+            .font(kit().ty.ui)
+            .color(kit().c.text_base)
+            .padding(8.)
+            .fill(ink().field);
+    };
+    let [width, height] = image.original;
+    let scale = s
+        .view
+        .camera
+        .zoom
+        .min(s.view.size[0] / width.max(1.))
+        .min(s.view.size[1] / height.max(1.));
+    el().size((width * scale).max(1.), (height * scale).max(1.))
+        .pixels(&image.pixels)
+        .opacity(0.9)
 }
 
 pub(super) fn overlay(s: &Ink, layer: &mut Vec<El>) {

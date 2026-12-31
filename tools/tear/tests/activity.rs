@@ -180,6 +180,34 @@ fn home_reads_only_the_saved_log_and_clear_invalidates_it_without_a_design_chang
 }
 
 #[test]
+fn home_can_scrub_saved_edits_without_opening_or_changing_the_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::at(temp.path()).unwrap();
+    let owner = library.create(Document::default()).unwrap();
+    owner.apply(edit(&owner, "agent", "first")).unwrap();
+    owner.apply(edit(&owner, "human", "second")).unwrap();
+    let path = temp.path().join("board.ink");
+    owner.save_as(&path).unwrap();
+    let place = Place::file(&path).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let entries = library.entries().unwrap();
+    let events = library.saved_activity(&place).unwrap().events;
+    for (event, name) in events.iter().zip(["first", "second"]) {
+        let image = library.saved_preview(&place, event).unwrap();
+        assert_eq!(image.document.revision, event.revision);
+        assert_eq!(image.document.pages[0].name, name);
+        assert!(image.presence.is_empty());
+        assert!(image.history.is_empty());
+    }
+    assert_eq!(events.len(), 2);
+    assert_eq!(library.entries().unwrap(), entries);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    owner.clear_activity().unwrap();
+    assert!(library.saved_preview(&place, &events[0]).is_none());
+    assert!(library.saved_preview(&place, &events[1]).is_none());
+}
+
+#[test]
 fn home_rejects_replaced_designs_and_damaged_activity() {
     let temp = tempfile::tempdir().unwrap();
     let library = Library::at(temp.path()).unwrap();
@@ -189,12 +217,14 @@ fn home_rejects_replaced_designs_and_damaged_activity() {
     owner.save_as(&path).unwrap();
     drop(owner);
     let place = Place::file(&path).unwrap();
+    let events = library.saved_activity(&place).unwrap().events;
     let original = fs::read_to_string(&path).unwrap();
     let replacement = original.replace("first", "other");
     assert_ne!(replacement, original);
     assert_eq!(replacement.len(), original.len());
     fs::write(&path, replacement).unwrap();
     assert!(library.saved_activity(&place).is_none());
+    assert!(library.saved_preview(&place, &events[0]).is_none());
 
     fs::write(&path, original).unwrap();
     assert_eq!(library.saved_activity(&place).unwrap().events.len(), 1);

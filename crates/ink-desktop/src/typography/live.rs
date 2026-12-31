@@ -71,7 +71,11 @@ pub fn shortcut(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn press(s: &mut Ink, e: &KeyEvent, tx: &Tx) -> bool {
-    let key = if crate::settings::MAC && e.mods.alt {
+    let key = if e.mods.alt {
+        // On layouts with AltGr, Ctrl+Alt can insert a character.
+        if !crate::settings::MAC && matches!(e.key, Key::Text(_)) {
+            return false;
+        }
         let Some(key) = ['l', 't', 'r', 'j'].into_iter().find(|&key| {
             Chord::new(ChordKey::Char(key))
                 .with(ChordMod::Primary)
@@ -81,9 +85,7 @@ fn press(s: &mut Ink, e: &KeyEvent, tx: &Tx) -> bool {
             return false;
         };
         key
-    } else if let Key::Command(key) = e.key
-        && !e.mods.alt
-    {
+    } else if let Key::Command(key) = e.key {
         key
     } else {
         return false;

@@ -5,6 +5,7 @@ mod trace;
 mod usage;
 
 use super::{Run, Thread, Turn, images, selection, team};
+use crate::widgets::Button;
 use crate::{
     icons,
     icons::icon,
@@ -13,7 +14,7 @@ use crate::{
     theme::{self, ink, kit},
 };
 use rune::{Color, El, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
+use rune_kit::{ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::{context as usage_percent, usage_details};
 
 #[derive(Clone, Copy)]
@@ -29,7 +30,7 @@ impl<'a> Actor<'a> {
                 .and_then(|id| s.names.get(id))
                 .map_or(fallback, String::as_str),
             pair: slot
-                .map(|index| ink().presence[index])
+                .map(|index| ink().participant(fallback, index))
                 .or_else(|| session.and_then(|id| s.colors.assigned(id))),
         }
     }
@@ -39,6 +40,10 @@ impl<'a> Actor<'a> {
     }
 
     pub(super) fn mark(self) -> El {
+        if let Some(wet) = ink().wet {
+            return super::agent_drop(self.pair.unwrap_or_else(|| wet.agent(self.name)), 20.)
+                .help(self.name);
+        }
         self.pair
             .map_or_else(theme::unassigned, |pair| theme::stripe(pair).size(20., 8.))
             .shrink_by(0.)
@@ -46,6 +51,9 @@ impl<'a> Actor<'a> {
     }
 
     pub(super) fn working(self) -> El {
+        if ink().wet.is_some() {
+            return self.mark();
+        }
         let Some(pair) = self.pair else {
             return self.mark();
         };
@@ -74,6 +82,9 @@ impl Turn {
 }
 
 pub(super) fn primary(label: &str) -> Button {
+    if ink().wet.is_some() {
+        return Button::new(label).variant(ButtonVariant::Contrast);
+    }
     let k = &*kit();
     let fill = k.c.bg_accent;
     let fg = rune_kit::legible_on_all(k.c.submit_fg, &[fill], 4.5);
@@ -157,7 +168,12 @@ fn identity(s: &Ink, thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
         .h(28.)
         .items_center()
         .gap(8.)
-        .child(actor.mark())
+        .child(if let Some(wet) = ink().wet {
+            let pair = actor.pair.unwrap_or_else(|| wet.agent(&turn.author));
+            super::signal::turn_drop(thread, turn, pair)
+        } else {
+            actor.mark()
+        })
         .child(
             text(actor.name)
                 .font(k.ty.ui_medium)

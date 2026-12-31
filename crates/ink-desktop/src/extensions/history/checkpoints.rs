@@ -1,6 +1,7 @@
+use crate::widgets::Button;
 use ink_owner::explain;
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, TextInput};
+use rune_kit::{ButtonVariant, TextInput};
 
 use crate::{
     link::guard,

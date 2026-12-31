@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
+use crate::widgets::Button;
 use rune::{Cursor, Drag, El, GrowthSpec, Phase, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::Button;
 
 use super::{Preview, Step, panel::WIDTH, time};
 use crate::{

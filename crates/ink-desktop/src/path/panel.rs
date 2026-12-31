@@ -2,9 +2,10 @@
 
 mod preview;
 
+use crate::widgets::Button;
 use ink_model::Node;
 use rune::{El, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use super::{
     Editing, Focus, anchor, can_join, delete_anchor, duplicate_points, edited, is_cutting, join,
@@ -12,10 +13,10 @@ use super::{
 };
 use crate::{
     icons,
-    settings::{t, tn},
+    settings::{t, tf, tn},
     shapes::{fill_rule, glyphs},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit},
     widgets::{choices, field, mini, pair, section as block},
 };
 
@@ -23,23 +24,43 @@ pub fn section(s: &Ink) -> El {
     let k = &*kit();
     let mut actions = vec![];
     let node = if s.editing.is_some() {
-        actions.push(mini(
-            "done-path".into(),
-            &icons::CLOSE,
-            t("Finish editing"),
-            |s, _| s.editing = None,
-        ));
+        actions.push(if ink().wet.is_some() {
+            Button::new(t("Done"))
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .help(t("Finish editing"))
+                .on_press(|s: &mut Ink| s.editing = None)
+                .build(k)
+                .key("done-path")
+        } else {
+            mini(
+                "done-path".into(),
+                &icons::CLOSE,
+                t("Finish editing"),
+                |s, _| s.editing = None,
+            )
+        });
         edited(s, s.shown())
     } else {
-        s.single().and_then(|id| s.shown().node(id))
+        s.single()
+            .and_then(|id| s.shown().node(id))
+            .map(std::borrow::Cow::Borrowed)
     };
-    let Some(node) = node else {
+    let Some(node) = node.as_deref() else {
         return block("Points", actions, vec![]);
     };
-    let mut body = vec![preview::drawing(s, node)];
+    let mut body = vec![];
     if let Some(editing) = &s.editing {
+        let wet = ink().wet.is_some();
+        if !wet {
+            body.push(preview::drawing(s, node));
+        }
         controls(s, editing, node, &mut body);
+        if wet {
+            body.push(preview::drawing(s, node));
+        }
     } else {
+        body.push(preview::drawing(s, node));
         body.push(
             Button::new(t("Edit anchors"))
                 .variant(ButtonVariant::Neutral)
@@ -81,6 +102,55 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
     };
     let chosen = &editing.points;
     let cutting = is_cutting(s);
+    let wet = ink().wet.is_some();
+    if wet {
+        let total: usize = node.path.contours.iter().map(|c| c.anchors.len()).sum();
+        let count = if chosen.is_empty() {
+            tn(total, "{0} point", "{0} points")
+        } else {
+            let label = if chosen.len() == 1 {
+                "{0} point of {1}"
+            } else {
+                "{0} points of {1}"
+            };
+            tf(label, &[&chosen.len().to_string(), &total.to_string()])
+        };
+        body.push(
+            text(count)
+                .key("path/count")
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        );
+        if !chosen.is_empty() {
+            let mut segment = row().key("anchor-kind").padding(2.).fill(ink().field);
+            for (index, label) in ["Turns", "Flows"].into_iter().enumerate().rev() {
+                let smooth = index == 1;
+                let selected = chosen.iter().all(|pt| {
+                    node.path
+                        .contours
+                        .get(pt.contour)
+                        .and_then(|c| c.anchors.get(pt.index))
+                        .is_some_and(|a| a.smooth == smooth)
+                });
+                let button = Button::new(t(label))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .pressed(selected)
+                    .on_press(move |s: &mut Ink| set_smooth(s, smooth))
+                    .build(k)
+                    .key(format!("anchor-kind/{index}"))
+                    .grow(1.)
+                    .min_w(0.);
+                segment = segment.child(if selected {
+                    button.fill(ink().row)
+                } else {
+                    button
+                });
+            }
+            body.push(segment);
+        }
+        body.extend(super::thickness::control(s, node, chosen));
+    }
 
     let mut tools = row().key("path/tools").gap(2.).h(28.).items_center().child(
         mini(
@@ -141,6 +211,7 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
         (Focus::Segment(..), _) => Some(t("Segment").to_owned()),
         (Focus::Handle(..), _) => Some(t("Handle").to_owned()),
         (_, 0 | 1) => None,
+        _ if wet => None,
         (_, count) => Some(tn(count, "{0} anchor", "{0} anchors")),
     };
     body.push(tools.children(description.map(|title| {
@@ -196,7 +267,7 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
         closed.map(usize::from),
         |s, index| set_closed(s, index == 1),
     );
-    body.push(if chosen.is_empty() {
+    body.push(if chosen.is_empty() || wet {
         ends
     } else {
         let kind = choices(

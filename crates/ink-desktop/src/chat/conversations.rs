@@ -55,6 +55,7 @@ impl Chat {
         self.picker = None;
         self.more_agents = Default::default();
         self.plus = false;
+        self.website = None;
     }
 
     pub(super) fn insert_tab(&mut self, mut thread: Thread) {

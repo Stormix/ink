@@ -3,7 +3,57 @@
 use rune::Color;
 use rune_kit::{CheckboxColors, Kit, PaletteSeed, SegmentedLook, SwitchLook, over};
 
-use super::{Ink, inputs::Standard, opposite, roles};
+use super::{
+    Ink,
+    inputs::{Standard, WetStyle},
+    keycap, opposite, roles,
+};
+
+impl WetStyle {
+    pub fn paint(&self, base: &Standard, kit: &mut Kit, ink: &mut Ink) {
+        let palette = Standard {
+            active: self.ink.chosen,
+            row: self.ink.chosen,
+            field: base.bar,
+            field_hover: base.secondary,
+            chip: base.edge,
+            dim: self.dim,
+            track: self.track,
+            secondary: base.edge,
+            ..*base
+        };
+        palette.paint(kit, ink);
+        kit.c.border_focus = self.ink.line;
+        kit.c.border_active = self.ink.line;
+        kit.c.knob = self.dim;
+        kit.c.knob_on = kit.c.white;
+        kit.c.danger.fg = self.error;
+        kit.c.danger.icon = self.error;
+        kit.c.danger.border = self.error;
+        kit.ty.body = self.reading;
+        kit.ty.body_medium = self.title;
+        let mut keys = rune_kit::KeybindMetrics::kit(kit);
+        keys.label = keycap(keys.label);
+        kit.metrics.keybind = Some(keys);
+        kit.metrics.focus_ring = Some(rune_kit::FocusRingMetrics {
+            width: 1.5,
+            offset: 2.,
+        });
+        ink.wet = Some(self.ink);
+        ink.frame_label = Color::srgb(0x8f8f8f);
+        ink.tip = self.ink.line;
+        ink.guide = self.ink.line;
+        ink.measure = self.ink.edge;
+        ink.on_measure = kit.c.white;
+        ink.selection_fill = self.ink.edge.alpha(ink.selection_fill.a);
+        ink.display = self.display;
+        ink.reading = self.reading;
+        ink.panel_title = self.title;
+        ink.title = self.title;
+        ink.tab_label = ink.tab_active;
+        ink.layer_active = ink.layer_label;
+    }
+}
 
 impl Standard {
     pub fn seed(&self) -> PaletteSeed {

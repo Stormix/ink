@@ -29,13 +29,24 @@ const MAKE: &str = "<make>";
 const CHANGE: &str = "<change>/";
 const ON_TOP: &str = "<open>/";
 
-const MOTIONS: [(&str, &str, Motion); 5] = [
+const MOTIONS: [(&str, &str, Motion); 6] = [
     ("instant", "Instant", Motion::Instant),
     ("dissolve", "Dissolve", Motion::Dissolve),
     ("push", "Push", Motion::Push),
     ("slide", "Slide over", Motion::Slide),
+    ("ink", "Ink", Motion::Ink),
     MORPH,
 ];
+pub(crate) fn motion_name(kind: Motion) -> &'static str {
+    match kind {
+        Motion::Instant => "At once",
+        Motion::Dissolve => "Fade",
+        Motion::Push => "Push",
+        Motion::Slide => "Slide over",
+        Motion::Ink => "Ink",
+        Motion::Morph => "Glide",
+    }
+}
 const MORPH: (&str, &str, Motion) = ("morph", "Move layers", Motion::Morph);
 const EDGES: [(&str, &str, Edge); 4] = [
     ("right", "Right", Edge::Right),
@@ -490,7 +501,7 @@ fn step(
             body.extend(motion(s, layer, spot, transition, false));
             let morphs = transition.known().is_some_and(|t| t.kind == Motion::Morph);
             if let Some(own) = own.filter(|own| morphs && own != to) {
-                let pairs = pairs::controls(s, layer, own, to);
+                let pairs = pairs::controls(s, layer, own, to, spot.key("fades"));
                 if !pairs.is_empty() {
                     body.push(
                         col()
@@ -675,7 +686,9 @@ fn shows(s: &Ink, layer: &mut Vec<El>, spot: &Spot, current: &str) -> El {
                         ms,
                         easing,
                     }),
-                    Entry::Known(transition) if transition.kind == Motion::Morph => {
+                    Entry::Known(transition)
+                        if matches!(transition.kind, Motion::Morph | Motion::Ink) =>
+                    {
                         Entry::Known(Transition {
                             kind: Motion::Dissolve,
                             ..transition
@@ -762,12 +775,28 @@ fn motion(
     let Some(transition) = transition.known().copied() else {
         return vec![note("Its transition needs a newer Ink.")];
     };
+    let wet = crate::theme::ink().wet.is_some();
     let kinds: Vec<_> = MOTIONS
         .into_iter()
-        .filter(|(_, _, kind)| !(on_top && matches!(kind, Motion::Push | Motion::Morph)))
+        .filter(|(_, _, kind)| {
+            !(on_top && matches!(kind, Motion::Push | Motion::Morph | Motion::Ink))
+        })
+        .map(|(key, name, kind)| (key, if wet { motion_name(kind) } else { name }, kind))
         .collect();
     let keys = ("motion", "Transition");
     let kind = choice(s, layer, spot, keys, &kinds, transition.kind, |t, kind| {
+        if t.kind != kind && t.ms < 500. {
+            if kind == Motion::Ink {
+                t.ms = if crate::theme::ink().wet.is_some() {
+                    700.
+                } else {
+                    800.
+                };
+            }
+            if kind == Motion::Morph && crate::theme::ink().wet.is_some() {
+                t.ms = 650.;
+            }
+        }
         t.kind = kind;
     });
     let mut out = vec![kind];
@@ -778,7 +807,7 @@ fn motion(
     let length = length(s, layer, spot.key("length"), transition.ms, move |s, ms| {
         edit_transition(s, &place, |transition| transition.ms = ms)
     });
-    if matches!(transition.kind, Motion::Push | Motion::Slide) {
+    if matches!(transition.kind, Motion::Push | Motion::Slide | Motion::Ink) {
         let keys = ("from", "From");
         let from = choice(s, layer, spot, keys, &EDGES, transition.from, |t, from| {
             t.from = from;
@@ -807,7 +836,13 @@ fn length(
     current: f32,
     set: impl Fn(&mut Ink, f32) + Clone + 'static,
 ) -> El {
-    let mut lengths = LENGTHS.to_vec();
+    let mut lengths = if key == "prototype-state-length" && crate::theme::ink().wet.is_some() {
+        (3..=40).map(|n| (n * 20) as f32).collect()
+    } else if crate::theme::ink().wet.is_some() {
+        (2..=30).map(|n| (n * 50) as f32).collect()
+    } else {
+        LENGTHS.to_vec()
+    };
     if !lengths.contains(&current) {
         lengths.push(current);
         lengths.sort_by(f32::total_cmp);

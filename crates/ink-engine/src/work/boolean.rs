@@ -133,8 +133,19 @@ impl Work {
         Ok(())
     }
 
-    /// Replaces a boolean group and its layers with the path it draws, under the same ID.
+    /// Replaces a shape or boolean group with the path it draws, under the same ID.
     pub(super) fn flatten(&mut self, id: &str) -> Result<(), String> {
+        if let Some(mut path) = ink_paths::outlined(self.node(id)?) {
+            let nodes = self.resolved(&[id.to_owned()])?;
+            path.path = ink_paths::outline(&nodes[id]).ok_or("This layer has no outline")?;
+            drop(nodes);
+            // The outline has these values now, and a path has nowhere to put them.
+            path.design
+                .bindings
+                .retain(|field, _| !matches!(field.split('.').next(), Some("radius" | "shape")));
+            *self.node_mut(id)? = path;
+            return Ok(());
+        }
         let inside = self.subtree(id);
         for id in &inside {
             self.fit(id);

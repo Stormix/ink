@@ -70,6 +70,7 @@ pub(super) struct Draft {
     // Undo can also bring back the name of a removed image, and the image with it.
     pub removed: Vec<images::Attached>,
     cursor: usize,
+    idea: Option<usize>,
     dismissed: Option<usize>,
 }
 
@@ -635,6 +636,7 @@ pub(super) fn field(
         .on_change(|s: &mut Ink, tx| {
             super::light::typed(s, tx);
             let thread = s.chat.active();
+            thread.mentions.idea = None;
             thread.mentions.restore_images(&thread.draft);
             let skill = skill_query(&thread.draft);
             let opened = skill.as_ref().is_some_and(|range| range.len() == 1);
@@ -656,6 +658,9 @@ pub(super) fn field(
         });
     if !thread.draft.focused || s.chat.has_menu() || s.chat.dropping {
         return field;
+    }
+    if can_suggest(s, thread) {
+        return ideas(s, thread, field, layer);
     }
     let Some(Lookup {
         range,
@@ -749,6 +754,112 @@ pub(super) fn field(
                 };
                 s.chat.active().mentions.cursor = next;
                 tx.scroll_into_view_in(LIST, format!("mention/{next}"));
+            }
+            _ => return false,
+        }
+        true
+    })
+}
+
+fn can_suggest(s: &Ink, thread: &Thread) -> bool {
+    crate::theme::ink().wet.is_some()
+        && !s.at_home
+        && !crate::settings::is_open(s)
+        && !crate::onboarding::is_open(s)
+        && s.open.is_none()
+        && s.chat.signal.is_none()
+        && s.chat.can_message(thread)
+        && thread.parent.is_none()
+        && !thread.planning
+        && !thread.sending()
+        && !thread.restored
+        && thread.draft.text.is_empty()
+        && !thread.draft.is_composing()
+        && thread.dictation.is_none()
+        && thread.mentions.images.is_empty()
+        && super::signal::waiting(thread).is_none()
+}
+
+fn suggest(s: &mut Ink, id: u64, message: &str, tx: &mut Tx) {
+    let Some(thread) = s.chat.threads.first() else {
+        return;
+    };
+    if thread.id != id || !can_suggest(s, thread) {
+        return;
+    }
+    let thread = s.chat.active();
+    thread.mentions.idea = None;
+    thread.draft.insert(message);
+    super::send(s, tx);
+}
+
+fn ideas(s: &Ink, thread: &Thread, field: TextArea, layer: &mut Vec<El>) -> TextArea {
+    let k = &*menu_kit();
+    let id = thread.id;
+    let prompts = [
+        t("Draw an order flow"),
+        t("Make a sign in screen"),
+        t(if super::selection::visible(s, thread) {
+            "Give the selection more room"
+        } else {
+            "Suggest a simpler layout"
+        }),
+    ];
+    let mut list = col()
+        .key("chat/ideas")
+        .w(236.)
+        .padding(8.)
+        .preserve_focus_on_press(true)
+        .fill(k.c.layer_01);
+    for (i, prompt) in prompts.into_iter().enumerate() {
+        let key = format!("chat/idea/{i}");
+        let selected = thread.mentions.idea == Some(i);
+        let base = if selected {
+            crate::theme::ink().row
+        } else {
+            k.c.layer_01
+        };
+        let choice = k
+            .interactive(row().h(32.).w_full().items_center().px(10.).fill(base))
+            .role("button")
+            .key(&key)
+            .label(prompt)
+            .description(t("Send"))
+            .preserve_focus_on_press(true)
+            .child(
+                text(prompt)
+                    .font(k.ty.ui)
+                    .truncate()
+                    .help_when_truncated(prompt),
+            )
+            .on_press(move |s: &mut Ink, tx: &mut Tx| suggest(s, id, prompt, tx));
+        list = list.child(crate::wet::row(key, base, k.c.text_base, choice));
+    }
+    layer.push(popover::anchored(
+        k,
+        k.elevate(list, &k.elevation.floating),
+        "chat/composer",
+        Placement::TopStart,
+        10.,
+    ));
+    field.on_key_preview(move |s: &mut Ink, e: &KeyEvent, tx| {
+        if e.mods.shift || e.mods.cmd || e.mods.alt {
+            return false;
+        }
+        let current = s.chat.active().mentions.idea;
+        let count = prompts.len();
+        match e.key {
+            Key::Down => {
+                s.chat.active().mentions.idea = Some(current.map_or(0, |i| (i + 1) % count))
+            }
+            Key::Up => {
+                s.chat.active().mentions.idea =
+                    Some(current.map_or(count - 1, |i| (i + count - 1) % count))
+            }
+            Key::Enter if current.is_some() => suggest(s, id, prompts[current.unwrap()], tx),
+            Key::Escape => {
+                s.chat.active().mentions.idea = None;
+                tx.blur();
             }
             _ => return false,
         }

@@ -9,13 +9,14 @@ use std::{
     },
 };
 
+use crate::widgets::Button;
 use ink_model::{
     Batch, CLICK, Command, DRAG, Document, Doing, Ending, HOVER, Kind, Node, PRESS, Point,
     Recorded, Scalar,
 };
 use ink_scene::play::{self, Miss, Problem, Session, Verdict, View, words};
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 use serde_json::{Map, Value, json};
 
 use super::{

@@ -3,9 +3,9 @@
 
 use std::{collections::HashSet, sync::Arc};
 
+use crate::widgets::Button;
 use ink_model::{Command, Document, IN, Node, Patch, Point, SECTIONS, STATE_FIELDS, merge_patch};
 use rune::{El, row, text};
-use rune_kit::Button;
 use serde_json::{Value, json};
 
 use crate::{
@@ -560,6 +560,27 @@ pub fn reset(s: &mut Ink, id: &str, state: &str, field: Option<&str>) {
     }
 }
 
+fn reset_state(s: &mut Ink) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let Some(posing) = current(s) else { return };
+    let mut ids: Vec<_> = covered(s, posing).into_iter().collect();
+    ids.sort();
+    let mut commands = vec![];
+    for id in ids {
+        if s.committed()
+            .node(&id)
+            .is_some_and(|node| node.design.changes_in(&posing.state).is_some())
+        {
+            commands.extend(store(s, &id, &posing.state, &Patch::new()));
+        }
+    }
+    if !commands.is_empty() {
+        s.apply("Reset state", commands);
+    }
+}
+
 /// Says which state is being edited, above the canvas between the panels.
 pub fn banner(s: &Ink) -> Option<El> {
     let posing = current(s)?;
@@ -567,8 +588,9 @@ pub fn banner(s: &Ink) -> Option<El> {
     let name = s.shown().node(&posing.owner)?.name.as_str();
     let [left, _, right, _] = s.insets();
     let label = tf("Editing {0} on {1}", &[&posing.state, name]);
+    let wet = crate::theme::ink().wet.is_some();
     let bar = surface(row().key("posing"))
-        .h(38.)
+        .h(if wet { 50. } else { 38. })
         .min_w(0.)
         .max_w((s.view.size[0] - left - right).max(0.))
         .pl(16.)
@@ -584,6 +606,14 @@ pub fn banner(s: &Ink) -> Option<El> {
                 .shrink()
                 .truncate(),
         )
+        .children(wet.then(|| {
+            Button::new(t("Reset state"))
+                .variant(rune_kit::ButtonVariant::Ghost)
+                .on_press(reset_state)
+                .build(k)
+                .key("posing/reset")
+                .shrink_by(0.)
+        }))
         .child(
             Button::new(t("Done"))
                 .on_press(|s: &mut Ink| end(s))

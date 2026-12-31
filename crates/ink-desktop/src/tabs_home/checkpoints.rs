@@ -1,6 +1,7 @@
+use crate::widgets::Button;
 use ink_owner::{NamedCheckpoint, explain};
 use rune::{El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::size;
 use crate::{

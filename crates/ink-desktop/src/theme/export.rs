@@ -1,4 +1,4 @@
-//! Project the four built-in appearances without changing the current user's theme.
+//! Project the built-in appearances without changing the current user's theme.
 
 use std::{collections::BTreeMap, ffi::OsString, fs, path::PathBuf};
 
@@ -35,6 +35,7 @@ pub fn design_variables(text: &str) -> Result<Variables> {
         ("dark", true, Look::Standard),
         ("classic", true, Look::Classic),
         ("blume", true, Look::Blume),
+        ("wet", true, Look::Wet),
     ];
     for (mode, dark, look) in views {
         let kits = inputs.build(
@@ -243,6 +244,7 @@ impl Projection {
             color[1].write(self, &format!("presence_end/{i}"));
         }
         fields!(self, "type", ink => display, panel_title, reading, title, tab_label, tab_active, layer_label, layer_active);
+        let (large, extra_large) = space::action_sizes(ink.wet.is_some());
         for (name, size) in [
             ("space/hair", space::HAIR),
             ("space/tight", space::TIGHT),
@@ -255,8 +257,8 @@ impl Projection {
             ("size/small", space::SMALL),
             ("size/regular", space::REGULAR),
             ("size/bar", space::BAR),
-            ("size/large", space::LARGE),
-            ("size/extra_large", space::EXTRA_LARGE),
+            ("size/large", large),
+            ("size/extra_large", extra_large),
         ] {
             size.write(self, name);
         }

@@ -8,11 +8,12 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use crate::widgets::Button;
 use ink_model::{Command, Document, Rect};
 use ink_pen::figma;
 use ink_scene::text::Fonts;
 use rune::{ClipboardContent, El, FileDialogOptions, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
+use rune_kit::{ButtonVariant, Checkbox, ControlSize};
 use serde_json::json;
 
 use crate::{
@@ -609,7 +610,7 @@ pub fn take_paste(
     s: &mut Ink,
     content: &ClipboardContent,
     tx: &mut Tx,
-    then: fn(&mut Ink, &ClipboardContent),
+    then: impl Fn(&mut Ink, &ClipboardContent) + Copy + Send + 'static,
 ) -> bool {
     let text = content.text();
     let deliver = move |s: &mut Ink, document: Document, notes: Vec<String>| {

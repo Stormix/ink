@@ -82,6 +82,8 @@ struct Levels {
 struct Design {
     owner: OwnerIdentity,
     closed: bool,
+    /// Odd generations are paused. A request from before a pause cannot cross a resume.
+    generation: u64,
     choices: HashMap<String, Level>,
 }
 
@@ -123,6 +125,7 @@ impl Levels {
         self.designs.push(Design {
             owner: owner.identity(),
             closed: false,
+            generation: 0,
             choices: HashMap::new(),
         });
         self.designs.last_mut().unwrap()
@@ -152,6 +155,16 @@ impl Levels {
             }
             permit.valid()
         });
+    }
+
+    fn revoke_permits(&mut self, owner: &Owner) {
+        for permit in self.grants.values().chain(&self.window) {
+            if permit.belongs_to(owner) {
+                permit.revoke();
+            }
+        }
+        self.grants.retain(|_, p| p.valid());
+        self.window.retain(EditPermit::valid);
     }
 
     fn invalidate(&mut self, session: &str) {
@@ -202,9 +215,37 @@ impl Access {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn generation(&self, owner: &Owner) -> u64 {
+        self.0
+            .levels
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .designs
+            .iter()
+            .find(|d| d.owner.matches(owner))
+            .map_or(0, |d| d.generation)
+    }
+
+    pub fn paused(&self, owner: &Owner) -> bool {
+        self.generation(owner) % 2 == 1
+    }
+
+    pub fn set_paused(&self, owner: &Owner, paused: bool) {
+        let mut levels = self.levels();
+        let design = levels.design(owner);
+        if design.closed || (design.generation % 2 == 1) == paused {
+            return;
+        }
+        design.generation = design.generation.wrapping_add(1);
+        if paused {
+            levels.revoke_permits(owner);
+        }
+    }
+
     pub fn grant_document(&self, session: &str, owner: &Owner, duration: GrantDuration) {
         let mut levels = self.levels();
-        if levels.design(owner).closed {
+        let design = levels.design(owner);
+        if design.closed || design.generation % 2 == 1 {
             return;
         }
         let permit = owner
@@ -221,7 +262,8 @@ impl Access {
         duration: GrantDuration,
     ) -> bool {
         let mut levels = self.levels();
-        if levels.design(owner).closed {
+        let design = levels.design(owner);
+        if design.closed || design.generation % 2 == 1 {
             return false;
         }
         let Some(permit) = owner.issue_permit(
@@ -310,7 +352,7 @@ impl Access {
     pub(crate) fn for_member(&self, session: &str, owner: &Owner) -> Owner {
         let mut levels = self.levels();
         // A connected CLI can still send requests after its chat grant has been dropped.
-        if !levels.initial.contains_key(session) {
+        if !levels.initial.contains_key(session) || levels.design(owner).generation % 2 == 1 {
             return owner.for_request(None);
         }
         let permit = if levels.standing(session, owner) == Level::Edit {
@@ -361,13 +403,7 @@ impl Access {
         let design = levels.design(owner);
         design.closed = true;
         design.choices.clear();
-        for permit in levels.grants.values().chain(&levels.window) {
-            if permit.belongs_to(owner) {
-                permit.revoke();
-            }
-        }
-        levels.grants.retain(|_, p| p.valid());
-        levels.window.retain(EditPermit::valid);
+        levels.revoke_permits(owner);
     }
 
     /// Window-level override for hosts that do not expose per-design controls.

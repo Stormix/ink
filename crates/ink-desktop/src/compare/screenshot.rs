@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use crate::widgets::Button;
 use ink_scene::{
     Scene,
     film::film_moves,
     screenshot::{self, Comparison, Problem, Region, Settings, Shot},
 };
 use rune::{El, FileDialogOptions, Key, Pixels, TextEdit, Tx, col, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl, Spinner};
+use rune_kit::{ButtonVariant, ControlSize, Dialog, SegmentedControl, Spinner};
 
 use super::proof::{self, Difference};
 use crate::{

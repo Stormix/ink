@@ -163,7 +163,7 @@ pub(in crate::tabs_home) fn week(home: &Home, entry: &Entry) -> El {
         .on_press(move |s: &mut Ink| open(s, &target))
 }
 
-fn show(s: &mut Ink, place: Place, event: Arc<Event>) {
+pub(super) fn show(s: &mut Ink, place: Place, event: Arc<Event>) {
     files::open_place(s, place.clone(), move |s, tab| {
         s.link.post(Box::new(move |s, tx| {
             if s.at_home || s.tab_id != tab || s.owner.status().place != Some(place) {

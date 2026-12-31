@@ -32,10 +32,10 @@ pub fn select_all(s: &mut Ink) {
 }
 
 fn window_focus(s: &Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.open.is_some() || e.mods.cmd || e.mods.alt {
+    let cycle = e.key == Key::Function(6);
+    if s.open.is_some() || e.mods.alt || e.mods.cmd && (!cycle || settings::MAC) {
         return false;
     }
-    let cycle = e.key == Key::Function(6);
     if !cycle && (tx.focused().is_none() || !matches!(e.key, Key::Escape | Key::Tab)) {
         return false;
     }
@@ -227,6 +227,9 @@ fn nudge(s: &mut Ink, by: Point, tx: &Tx) {
 }
 
 fn escape(s: &mut Ink) -> bool {
+    if crate::prototype::cancel_drag(s) {
+        return true;
+    }
     if !matches!(s.gesture, Gesture::Idle) {
         canvas::cancel(s);
     } else if s.tool != Tool::Select {
@@ -246,7 +249,9 @@ fn escape(s: &mut Ink) -> bool {
 
 /// Whether a layer has text or anchors to edit on the canvas.
 pub fn has_content(node: &Node) -> bool {
-    matches!(node.kind, Kind::Text | Kind::Path) || crate::shapes::is_note(node)
+    matches!(node.kind, Kind::Text | Kind::Path)
+        || crate::shapes::is_note(node)
+        || crate::path::can_preview(node)
 }
 
 fn enter(s: &mut Ink, tx: &mut Tx) -> bool {

@@ -11,13 +11,14 @@ mod handoff;
 mod history;
 pub(crate) mod home;
 mod images;
-mod installed;
+pub(crate) mod installed;
 mod left_out;
 mod light;
 pub mod links;
 mod mentions;
 mod order;
 mod panel;
+mod permissions;
 mod picker;
 pub mod place;
 pub mod previews;
@@ -25,6 +26,7 @@ mod reading;
 mod recovery;
 mod runs;
 mod selection;
+mod signal;
 mod skill_draft;
 mod skills;
 mod sources;
@@ -67,6 +69,8 @@ pub use mentions::{ask, draft_for_layer, variation_inputs};
 pub use panel::{
     COMPOSER, card, card_request, conversation, message_box, message_box_height, working,
 };
+pub(crate) use permissions::{participants, pause_control};
+pub use signal::{access_tank, agent_drop, agent_drop_at};
 pub use skill_draft::draft_with_skill;
 
 fn next_id() -> u64 {
@@ -82,9 +86,12 @@ pub struct Chat {
     asked: bool,
     comments_open: bool,
     picker: Option<picker::Picker>,
+    permission_preview: Option<(u64, Access)>,
     more_agents: rune_kit::SelectState,
     plus: bool,
+    website: Option<TextEdit>,
     typing: ask::Typing,
+    signal: Option<signal::Notice>,
     history: bool,
     local: history::Local,
     pending_mentions: Vec<Layer>,
@@ -231,6 +238,14 @@ impl<'a> Runtime<'a> {
 
 impl Access {
     fn label(self) -> &'static str {
+        if crate::theme::ink().wet.is_some() {
+            return match self {
+                Self::Off => "Chat only",
+                Self::Review => "Look only",
+                Self::Propose => "Ask first",
+                Self::Edit => "Edit",
+            };
+        }
         match self {
             Self::Off => "Chat only",
             Self::Review => "Review only",
@@ -388,6 +403,10 @@ impl Thread {
         preview: Option<&Proposal>,
         shared: &[Layer],
     ) -> Result<(Message, String)> {
+        ensure!(
+            !rt.server.is_some_and(Server::paused),
+            settings::t(permissions::PAUSED)
+        );
         let mut prompt = self.draft.text.trim().to_owned();
         ensure!(
             if self.provider.driver == Driver::T3 {
@@ -834,8 +853,14 @@ impl Chat {
         self.threads.first_mut().expect("composer has a provider")
     }
     fn change_access(&mut self, access: Access) {
-        let thread = self.active();
-        let lead = thread.id;
+        let id = self.active().id;
+        self.change_thread_access(id, access);
+    }
+
+    fn change_thread_access(&mut self, id: u64, access: Access) {
+        let Some(thread) = self.threads.iter_mut().find(|thread| thread.id == id) else {
+            return;
+        };
         let lowering = access < thread.access;
         if matches!(thread.run, Run::Ready(_) | Run::Sending(_)) {
             let summary = handoff::summary(thread);
@@ -845,7 +870,7 @@ impl Chat {
         thread.access = access;
         if lowering {
             for thread in &mut self.threads {
-                if thread.parent == Some(lead) && thread.access > access {
+                if thread.parent == Some(id) && thread.access > access {
                     thread.stop();
                     thread.access = access;
                     thread.expire_previews();
@@ -1030,7 +1055,9 @@ impl Chat {
                 changed |= std::mem::take(&mut thread.unread);
             }
         }
-        changed |= self.schedule(&rt);
+        if !server.is_some_and(Server::paused) {
+            changed |= self.schedule(&rt);
+        }
         changed
     }
 }
@@ -1153,6 +1180,14 @@ pub fn prepare(s: &mut Ink) {
     s.chat.wanted = true;
     t3::look(s);
     skills::refresh(s);
+}
+
+pub fn ask_with_text(s: &mut Ink, query: &str, tx: &mut Tx) {
+    if s.at_home || tabs::is_leaving(s) {
+        return;
+    }
+    s.chat.stage_text(query.trim());
+    ask(s, tx);
 }
 
 /// Puts the keyboard in the message box and leaves the rest of the panel as it is.
@@ -1303,6 +1338,12 @@ fn submit(s: &mut Ink, id: u64, queue: bool) {
 
 fn submit_with(s: &mut Ink, id: u64, queue: bool, selected: Vec<Layer>) {
     if tabs::is_leaving(s) {
+        return;
+    }
+    if s.access.paused(&s.owner) {
+        if let Some(thread) = s.chat.threads.iter_mut().find(|thread| thread.id == id) {
+            thread.error = Some(settings::t(permissions::PAUSED).to_owned());
+        }
         return;
     }
     let Some(thread) = s.chat.find(id).filter(|thread| s.chat.can_message(thread)) else {

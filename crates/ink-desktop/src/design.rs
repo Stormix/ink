@@ -13,17 +13,19 @@ mod styles;
 pub mod tokens;
 mod variables;
 
+use crate::wet::Pours;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     rc::Rc,
 };
 
+use crate::widgets::Button;
 use ink_model::{Command, Document, StyleKind, Theme, Usage};
 use rune::{
     El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, row, text, text_input,
 };
-use rune_kit::{Button, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{ControlSize, Menu, MenuItem, Placement};
 
 use crate::{
     icons::icon,
@@ -643,7 +645,7 @@ pub(crate) fn menu(
     if open {
         menu = fill(menu);
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 pub(crate) fn item(

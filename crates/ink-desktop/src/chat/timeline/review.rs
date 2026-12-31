@@ -1,4 +1,5 @@
 use super::{Actor, Turn, caption, note, shader_frames};
+use crate::widgets::Button;
 use crate::{
     chat::{
         change::{Change, Decision},
@@ -10,7 +11,7 @@ use crate::{
     theme::kit,
 };
 use rune::{El, SurfaceFit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
     let k = &*kit();
@@ -107,6 +108,13 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
                 .child(caption(t("Declined")).key("declined"))
                 .child(note(if proposal.new_frames {
                     t("No frames were added.").to_owned()
+                } else if s
+                    .notice
+                    .as_ref()
+                    .and_then(|n| n.declined.as_ref())
+                    .is_some_and(|d| d.version() == proposal.version)
+                {
+                    t("The design is unchanged.").to_owned()
                 } else {
                     format!("Ask {} for a new proposal.", actor.name)
                 }))

@@ -1490,6 +1490,37 @@ fn a_long_screen_scrolls_under_its_bar(row: u8, sticky: bool, height: u8) {
     prop_assert!((last.y + last.height - height).abs() < 0.01);
 }
 
+/// An authored fold caps the visible height. The screen keeps its full size.
+#[tear_pbt::test]
+fn a_fold_respects_a_smaller_window(fold: u8, window: u8) {
+    let fold = 100. + f32::from(fold);
+    let height = 100. + f32::from(window);
+    let screen = layer("home", Kind::Frame, [0., 0., 300., 800.]);
+    let mut doc = document(vec![screen], &["home"]);
+    prototype(
+        &mut doc,
+        "home",
+        json!({"scroll": "vertical", "fold": fold}),
+    );
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let shot = Shot {
+        screen: "home".into(),
+        room: Some(play::Room {
+            width: None,
+            height,
+        }),
+        scroll: [("home".to_owned(), [0., 900.])].into(),
+        ..Shot::default()
+    };
+    let view = View::new(&doc, &scene, shot).unwrap();
+    let visible = fold.min(height);
+    let range = 800. - visible;
+    prop_assert_eq!(view.slide().height, visible);
+    prop_assert_eq!(view.vertical_scroll(), Some((range, range)));
+    prop_assert_eq!(doc.nodes["home"].height, 800.);
+}
+
 /// A screen with auto layout follows the width of the player, and one that is placed by hand
 /// stays as it is drawn.
 #[tear_pbt::test]
@@ -1646,6 +1677,40 @@ fn a_form_follows_its_values(text: String, checks: u8, sends: u8) {
     );
     prop_assert_eq!(view.node("error").unwrap().visible, text.contains('@'));
     prop_assert_eq!(view.node("loose/on-label").is_some(), agree);
+}
+
+/// Text expressions follow the current values without rewriting the design or evaluating user text.
+#[tear_pbt::test]
+fn a_total_follows_count(count: u8, discount: u8) {
+    let mut screen = layer("home", Kind::Frame, [0., 0., 400., 400.]);
+    screen.children.push("total".into());
+    let mut total = layer("total", Kind::Text, [0., 0., 400., 100.]);
+    let template = "{label} {48 * (count + 1) - discount} {2 / 3} {unknown} {count / 0} {1+}";
+    total.text = template.into();
+    let mut doc = document(vec![screen, total], &["home"]);
+    prototype(
+        &mut doc,
+        "home",
+        json!({
+            "values": {"count": 0, "discount": discount, "label": "Cost {count}"}
+        }),
+    );
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let shot = Shot {
+        screen: "home".into(),
+        values: [(
+            ("home".into(), "count".into()),
+            ink_model::Scalar::Text(count.to_string()),
+        )]
+        .into(),
+        ..Shot::default()
+    };
+    let view = View::new(&doc, &scene, shot).unwrap();
+    let cost = 48 * (i32::from(count) + 1) - i32::from(discount);
+    let expected = format!("Cost {{count}} {cost} 0.67 {{unknown}} {{count / 0}} {{1+}}");
+    prop_assert_eq!(&view.node("total").unwrap().text, &expected);
+    prop_assert_eq!(doc.nodes["total"].text.as_str(), template);
 }
 
 /// Enter, leave, keys and delays run when they should and once.

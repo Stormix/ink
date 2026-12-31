@@ -1,6 +1,7 @@
 //! Browses installed and attached fonts. Names appear at once and samples are drawn off the UI
 //! thread for the rows in view.
 
+use crate::wet::{self, Pours};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -9,18 +10,20 @@ use std::{
     sync::Arc,
 };
 
+use crate::widgets::Button;
 use ink_model::DocumentFont;
 use ink_scene::text::{Family, Fonts};
 use rune::{Color, El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, TextInput};
+use rune_kit::headless::Slider;
+use rune_kit::{ButtonVariant, ControlSize, Placement, Popover, TextInput};
 use serde_json::json;
 
 use super::{attach, parts, section::note, with_family};
 use crate::{
     settings::{t, tf, tn},
     state::{Ink, patch},
-    theme::kit,
-    widgets::select_trigger,
+    theme::{ink, kit},
+    widgets::{select_trigger, slider},
 };
 
 const ROW: f32 = 46.;
@@ -53,6 +56,8 @@ pub struct State {
     search: TextEdit,
     /// The highlighted row.
     cursor: usize,
+    opening_family: Option<String>,
+    preview: Option<usize>,
     catalog: Option<Catalog>,
     /// Attached fonts of the catalog being read.
     reading: Option<(u64, Vec<DocumentFont>)>,
@@ -84,7 +89,19 @@ fn open(s: &mut Ink, purpose: Purpose, tx: &mut Tx) {
     s.finish_drafts();
     s.open = None;
     let tab = s.tab_id;
+    let family = (ink().wet.is_some() && purpose == Purpose::Layers)
+        .then(|| {
+            parts::shared(s, |style| {
+                ink_model::families(style.family)
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+        })
+        .flatten();
     let picker = state(s);
+    picker.opening_family = family;
+    picker.preview = None;
     picker.purpose = Some((tab, purpose));
     picker.search = TextEdit::new("");
     picker.cursor = 0;
@@ -93,6 +110,9 @@ fn open(s: &mut Ink, purpose: Purpose, tx: &mut Tx) {
 }
 
 fn close(s: &mut Ink) {
+    if state(s).preview.take().is_some() {
+        s.cancel_preview();
+    }
     state(s).purpose = None;
 }
 
@@ -165,7 +185,13 @@ fn matches(s: &Ink) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect();
-    found.sort_by_key(|index| !catalog.families[*index].attached);
+    found.sort_by_key(|index| {
+        let family = &catalog.families[*index];
+        (
+            picker.opening_family.as_ref() != Some(&family.name),
+            !family.attached,
+        )
+    });
     found
 }
 
@@ -330,19 +356,156 @@ fn popover(
     open: bool,
     gutter: f32,
 ) -> El {
+    let wet = sample_mode(s);
     let mut popover = Popover::new(key)
         .label(t("Fonts"))
         .open(open)
-        .placement(Placement::LeftStart)
+        .placement(if wet {
+            Placement::Left
+        } else {
+            Placement::LeftStart
+        })
         .gutter(gutter)
         .padding(8.)
-        .width(WIDTH)
+        .width(if wet { 236. } else { WIDTH })
         .trigger(trigger)
         .on_close(close);
     if open {
         popover = popover.child(content(s));
     }
-    popover.build(&kit(), layer)
+    popover.pour_left(&kit(), layer)
+}
+
+fn sample_mode(s: &Ink) -> bool {
+    ink().wet.is_some() && purpose(s) == Some(&Purpose::Layers)
+}
+
+fn preview(s: &mut Ink, index: usize, on: bool) {
+    if !on {
+        if state(s).preview == Some(index) {
+            state(s).preview = None;
+            s.cancel_preview();
+        }
+        return;
+    }
+    if !sample_mode(s) {
+        return;
+    }
+    let family = name(s, index);
+    let commands = if let Some(part) = parts::current(s) {
+        parts::spans(s, &part, |span| {
+            let own = span.font_family.as_deref().unwrap_or_default();
+            span.font_family = Some(with_family(own, family));
+        })
+    } else {
+        super::targets(s)
+            .into_iter()
+            .flat_map(|id| {
+                let Some(node) = s.committed().node(&id) else {
+                    return vec![];
+                };
+                s.set(
+                    &id,
+                    patch([("font_family", json!(with_family(&node.font_family, family)))]),
+                )
+            })
+            .collect()
+    };
+    state(s).preview = Some(index);
+    s.preview(commands);
+}
+
+fn specimen(s: &Ink, search: El) -> El {
+    let k = &*kit();
+    let picker = &s.ext.typography.picker;
+    let family = parts::shared(s, |style| {
+        ink_model::families(style.family)
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    })
+    .unwrap_or_default();
+    let weight = parts::shared(s, |style| style.weight).unwrap_or(400);
+    let sample: String = s
+        .selection
+        .first()
+        .and_then(|id| s.shown().node(id))
+        .and_then(|node| node.text.lines().next())
+        .unwrap_or("Aa")
+        .chars()
+        .take(7)
+        .collect();
+    let size = (328. / sample.chars().count().max(1) as f32).min(56.);
+    let style = rune::TextStyle::new(size, f32::from(weight))
+        .family(rune::Family::intern(&family))
+        .tracking(-size * 0.03)
+        .lh(70.);
+    let empty = picker.search.text.is_empty();
+    row()
+        .size(220., 92.)
+        .center()
+        .fill(ink().context.cell)
+        .on_press(|_: &mut Ink, tx: &mut Tx| tx.focus("font-search", false))
+        .focus_within_ring(1., 0., k.c.border_focus)
+        .children(empty.then(|| {
+            text(if sample.is_empty() {
+                "Aa".to_owned()
+            } else {
+                sample
+            })
+            .font(style)
+            .color(k.c.text_base)
+            .truncate()
+        }))
+        .child(
+            search
+                .absolute(0., 32.)
+                .w(220.)
+                .opacity(if empty { 0. } else { 1. }),
+        )
+        .help(t("Type to search fonts"))
+}
+
+fn weight(s: &Ink) -> El {
+    let k = &*kit();
+    let weight = parts::shared(s, |style| style.weight).unwrap_or(400);
+    let control = Slider::new("picker-weight", f32::from(weight))
+        .range(100. ..=900.)
+        .step(100.)
+        .label(t("Font weight"))
+        .value_text(weight.to_string())
+        .on_cancel(|s: &mut Ink| s.cancel_preview())
+        .on_change(|s: &mut Ink, value, done| {
+            let weight = (value / 100.).round() as u16 * 100;
+            let words = |span: &mut ink_model::TextSpan| span.font_weight = Some(weight);
+            let fields = || patch([("font_weight", json!(weight))]);
+            if done {
+                s.cancel_preview();
+                parts::restyle(s, "Change type", words, |_| fields());
+            } else {
+                let commands = if let Some(part) = parts::current(s) {
+                    parts::spans(s, &part, words)
+                } else {
+                    super::targets(s)
+                        .into_iter()
+                        .flat_map(|id| s.set(&id, fields()))
+                        .collect()
+                };
+                s.preview(commands);
+            }
+        });
+    row()
+        .size(220., 36.)
+        .px(8.)
+        .gap(10.)
+        .items_center()
+        .child(text(t("Weight")).font(k.ty.small).color(k.c.text_muted))
+        .child(slider(control).grow(1.))
+        .child(
+            text(weight.to_string())
+                .font(k.ty.mono)
+                .color(k.c.text_base),
+        )
 }
 
 fn content(s: &Ink) -> El {
@@ -357,6 +520,9 @@ fn content(s: &Ink) -> El {
         .label(t("Search fonts"))
         .on_edit(|s: &mut Ink| &mut state(s).search)
         .on_change(|s: &mut Ink, tx| {
+            if state(s).preview.take().is_some() {
+                s.cancel_preview();
+            }
             state(s).cursor = 0;
             tx.scroll_to_instant("font-list", 0., 0.);
             draw(s);
@@ -384,7 +550,16 @@ fn content(s: &Ink) -> El {
         .build(k)
         .key("font-search");
 
-    let mut out = col().gap(6.).child(search);
+    let wet = sample_mode(s);
+    let height = if wet { 36. } else { ROW };
+    let mut out = if wet {
+        col()
+            .size(220., 416.)
+            .child(specimen(s, search))
+            .child(weight(s))
+    } else {
+        col().gap(6.).child(search)
+    };
     if let Some(Purpose::Replace(missing, _)) = purpose(s) {
         out = out.child(note(&tf(
             "Choose a font to use instead of {0}.",
@@ -403,7 +578,7 @@ fn content(s: &Ink) -> El {
         .growth(GrowthSpec::default())
         .virtual_rows(
             count,
-            ROW,
+            height,
             move |s: &Ink, i| Cow::Owned(format!("font/{}", name(s, keys[i]))),
             move |s: &Ink, i| line(s, found[i], i),
         )
@@ -416,7 +591,7 @@ fn content(s: &Ink) -> El {
         k.scroll_bar(
             col()
                 .key("font-list")
-                .max_h(ROW * 7.)
+                .max_h(if wet { height * 8. } else { height * 7. })
                 .scroll(ScrollSpec::default())
                 .role("listbox")
                 .child(list),
@@ -454,6 +629,32 @@ fn line(s: &Ink, index: usize, position: usize) -> El {
         Some(None) => el().h(20.),
         None => el().size(96., 9.).radius(k.radius.xs).fill(k.c.hover),
     };
+    if sample_mode(s) {
+        let chosen = family.name.clone();
+        let key = format!("font/{chosen}");
+        let active = on && picker.preview.is_none();
+        let label = if matches!(picker.samples.get(&family.name), Some(Some(_))) {
+            sample
+        } else {
+            text(chosen.clone())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .truncate()
+        };
+        let line = row()
+            .key(key.clone())
+            .size(220., 36.)
+            .px(11.)
+            .items_center()
+            .role("option")
+            .label(chosen.clone())
+            .help(chosen.clone())
+            .fill(if active { k.c.hover } else { k.c.layer_01 })
+            .on_hover_change(move |s: &mut Ink, on, _| preview(s, index, on))
+            .on_press(move |s: &mut Ink| pick(s, &chosen))
+            .child(label);
+        return wet::row(key, k.c.layer_01, k.c.text_base, line);
+    }
     let styles = family.faces.len();
     let detail = if family.attached {
         Some(t("In this document").to_owned())

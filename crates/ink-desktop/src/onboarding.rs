@@ -1,15 +1,17 @@
 //! First launch and Run setup again. Only the sample tab belongs to this flow.
 
 mod art;
+mod first;
 mod look;
 
 pub(crate) use art::{editor, nib, still};
+pub use first::leaving;
 
 use ink_agent::Level;
 use ink_connect::Client;
 use ink_owner::{Library, Owner};
 use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, glyphs};
+use rune_kit::{ButtonVariant, glyphs};
 
 use crate::{
     brand, canvas, chrome,
@@ -20,7 +22,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::{self, ink, kit},
-    widgets,
+    widgets::{self, Button},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -34,6 +36,7 @@ enum Step {
 #[derive(Default)]
 pub struct State {
     step: Option<Step>,
+    first: Option<Box<first::First>>,
     sample: Option<u64>,
     discover: bool,
     clients: Vec<Client>,
@@ -54,18 +57,37 @@ pub fn is_first_run() -> bool {
 }
 
 pub fn is_open(s: &Ink) -> bool {
-    s.ext.onboarding.step.is_some()
+    let setup = &s.ext.onboarding;
+    setup.step.is_some()
+        || setup
+            .first
+            .as_ref()
+            .is_some_and(|first| !first.is_leaving())
+}
+
+fn wet_look() -> bool {
+    settings::dark_look() == theme::Look::Wet
+        && match settings::prefs().theme {
+            settings::Theme::System => theme::is_dark(),
+            settings::Theme::Dark => true,
+            settings::Theme::Light => false,
+        }
 }
 
 pub fn begin(s: &mut Ink) {
     s.open = None;
     crate::extensions::close_drawer(s);
+    change(|p| p.welcomed = true);
+    if wet_look() {
+        first::begin(s);
+        return;
+    }
     let setup = &mut s.ext.onboarding;
     setup.step = Some(Step::Welcome);
+    setup.first = None;
     setup.divider = 0.5;
     setup.reveal = None;
     setup.discover = true;
-    change(|p| p.welcomed = true);
 }
 
 /// Opens the sample design in a tab of its own. It is kept nowhere until the user saves it.
@@ -99,6 +121,7 @@ pub fn close(s: &mut Ink) {
     if is_open(s) {
         s.open = None;
         s.ext.onboarding.step = None;
+        s.ext.onboarding.first = None;
         s.ext.onboarding.reveal = None;
         s.ext.onboarding.discover = false;
     }
@@ -120,6 +143,11 @@ fn finish(s: &mut Ink) {
 fn go(s: &mut Ink, step: Step, tx: &mut Tx) {
     s.ext.settings.preset.close();
     if step == Step::Agents {
+        if wet_look() {
+            first::begin(s);
+            first::choose_agents(s, tx);
+            return;
+        }
         settings::prepare_guide(s);
         show_sample(s);
     }
@@ -165,6 +193,9 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
+    if s.ext.onboarding.first.is_some() {
+        return first::key(s, e, tx);
+    }
     match e.key {
         Key::Tab => return false,
         Key::Enter => next(s, tx),
@@ -175,6 +206,13 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
+    if s.ext.onboarding.first.is_some() {
+        if !wet_look() && is_open(s) {
+            begin(s);
+            return true;
+        }
+        return first::poll(s, tx.clock(), tx);
+    }
     if std::mem::take(&mut s.ext.onboarding.discover) {
         s.link.run(
             || {
@@ -207,6 +245,9 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
 }
 
 pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
+    if s.ext.onboarding.first.is_some() {
+        return first::view(s, cx);
+    }
     let step = s.ext.onboarding.step?;
     let (w, h) = cx.window_size();
     let k = &*kit();

@@ -2,7 +2,7 @@
 
 use super::*;
 use activity::{Action, Event, Log};
-use ink_engine::{Historical, HistoryStep};
+use ink_engine::{Historical, HistoryReader, HistoryStep};
 mod frames;
 pub use frames::{FramePreview, FrameVersion};
 
@@ -24,6 +24,17 @@ impl HistoryPreview {
 }
 
 impl Log {
+    fn preview(&self, reader: HistoryReader, selected: &Arc<Event>) -> Option<HistoryPreview> {
+        let events = self.since(selected)?;
+        let steps: Vec<_> = events.iter().map(|event| step(event)).collect();
+        let past = reader.rebuild(&steps)?;
+        Some(HistoryPreview {
+            snapshot: snapshot(past.document().clone()),
+            past,
+            events,
+        })
+    }
+
     fn since(&self, selected: &Arc<Event>) -> Option<Vec<Arc<Event>>> {
         if selected.lineage != self.lineage {
             return None;
@@ -62,16 +73,7 @@ impl Owner {
             let engine = self.engine.lock();
             (engine.history_reader(), self.live.lock().activity.clone())
         };
-        let events = log.since(selected)?;
-        let steps: Vec<_> = events.iter().map(|event| step(event)).collect();
-        let past = reader.rebuild(&steps)?;
-        let document = past.document().clone();
-        let snapshot = snapshot(document);
-        Some(HistoryPreview {
-            past,
-            events,
-            snapshot,
-        })
+        log.preview(reader, selected)
     }
 
     /// Keep the preview on failure. A new review must capture a fresh head.
@@ -130,6 +132,32 @@ fn snapshot(document: Arc<Document>) -> Snapshot {
 }
 
 impl Library {
+    /// Read a Home thumbnail without opening a session or acquiring a project lease.
+    /// Reopening for restore must resolve the event against the new owner's log.
+    pub fn saved_preview(&self, place: &Place, selected: &Event) -> Option<Snapshot> {
+        let (design, path) = self.activity_paths(place)?;
+        let stamp = activity::ActivityStamp::read(&design, &path)?;
+        let (bytes, _) = storage::read_whole(&design).ok()?;
+        let contents = history::contents(&bytes);
+        let mut engine = Engine::new(storage::parse(&bytes).ok()?).ok()?;
+        drop(bytes);
+        let log = Log::read(&path, contents);
+        let event = log.events.iter().find(|e| e.as_ref() == selected)?;
+        let image = if event.revision == engine.document().revision {
+            if log.since(event)?.len() != 1 {
+                return None;
+            }
+            snapshot(engine.shared_document())
+        } else {
+            let saved = history::read(&path, engine.document(), contents)?;
+            if !engine.restore_history(saved.edits) {
+                return None;
+            }
+            log.preview(engine.history_reader(), event)?.snapshot
+        };
+        (activity::ActivityStamp::read(&design, &path)? == stamp).then_some(image)
+    }
+
     pub fn draft_from_preview(&self, preview: &HistoryPreview, name: &str) -> Result<Owner> {
         let mut document = (**preview.past.document()).clone();
         document.name = name.trim().into();

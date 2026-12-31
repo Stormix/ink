@@ -5,7 +5,10 @@ use std::f32::consts::FRAC_PI_2;
 use rune::{Color, El, GridTrack, col, el, row, text};
 use rune_kit::{Hsv, RadioLook, SwitchMetrics, headless};
 
-use crate::theme::{ink, kit};
+use crate::{
+    theme::{ink, kit},
+    wet,
+};
 
 pub fn switch(on: bool, label: impl Into<String>) -> headless::Switch {
     switch_row(on, label.into(), false)
@@ -18,29 +21,46 @@ pub fn labeled_switch(on: bool, label: impl Into<String>) -> headless::Switch {
 fn switch_row(on: bool, label: String, visible: bool) -> headless::Switch {
     let k = &*kit();
     let m = k.metrics.switch.unwrap_or(SwitchMetrics::NS_SWITCH).mini;
-    let (x, track, knob) = if on {
+    let (x, track, knob, trail) = if let Some(colors) = ink().wet {
+        let travel = m.track_width - m.knob_width - 2. * m.inset;
+        let (offset, trail) = wet::slide(wet::numbered(&label), on, travel);
+        (
+            m.inset + offset,
+            if on { colors.chosen } else { k.c.layer_02 },
+            if on { k.c.white } else { k.c.text_muted },
+            trail,
+        )
+    } else if on {
         (
             m.track_width - m.knob_width - m.inset,
             k.c.bg_accent,
             k.c.submit_fg,
+            None,
         )
     } else {
-        (m.inset, k.c.layer_02, k.c.text_muted)
+        (m.inset, k.c.layer_02, k.c.text_muted, None)
     };
     let thumb = el()
         .key("thumb")
         .size(m.knob_width, m.knob_height)
         .absolute(x, m.inset)
-        .motion(k.motion.control)
         .fill(knob);
+    let thumb = if ink().wet.is_some() {
+        thumb
+    } else {
+        thumb.motion(k.motion.control)
+    };
     let track = el()
         .key("control")
         .size(m.track_width, m.track_height)
         .shrink_by(0.)
         .fill(track)
+        .children(trail)
         .child(thumb)
         .a11y_hidden();
-    let track = if on {
+    let track = if ink().wet.is_some() {
+        track
+    } else if on {
         k.interactive_with(track, k.c.contrast_hover, k.c.contrast_pressed)
     } else {
         k.interactive(track)
@@ -79,7 +99,15 @@ pub fn radio_item(key: String, label: String, selected: bool) -> headless::Radio
         .size(m.size, m.size)
         .shrink_by(0.)
         .a11y_hidden();
-    let mark = if selected {
+    let mark = if let Some(level) = wet::level(wet::numbered(&key), selected, m.size) {
+        mark.clip_soft(0.)
+            .center()
+            .border(m.border_width, k.c.layer_03)
+            .child(level)
+            .children(
+                selected.then(|| el().key("dot").size(m.dot_size, m.dot_size).fill(k.c.white)),
+            )
+    } else if selected {
         mark.fill(k.c.bg_accent).center().child(
             el().key("dot")
                 .size(m.dot_size, m.dot_size)
@@ -108,6 +136,12 @@ pub fn radio_item(key: String, label: String, selected: bool) -> headless::Radio
         .min_w(0.)
         .a11y_hidden();
     let item = item.child(mark.mt(1.)).child(words);
+    let item = wet::row(
+        key.as_str(),
+        if selected { labels.row } else { k.c.bg_base },
+        k.c.text_base,
+        item,
+    );
     headless::RadioItem::new(key, label)
         .checked(selected)
         .visual(k.focus_ring(item, 1., 2.))
@@ -131,7 +165,8 @@ pub fn labeled_slider(control: headless::Slider, label: &str) -> El {
 
 pub fn slider(control: headless::Slider) -> El {
     let k = &*kit();
-    let control = control.knob_size(4.);
+    let colors = ink().wet;
+    let control = control.knob_size(if colors.is_some() { 3. } else { 4. });
     let span = control.spec();
     let at = span.frac(span.value);
     let mut body = el()
@@ -145,12 +180,39 @@ pub fn slider(control: headless::Slider) -> El {
         .child(
             el().key("track")
                 .grid_place(0, 3, 0, 1)
-                .mt(11.)
-                .h(1.)
-                .fill(k.c.layer_03)
+                .mt(if colors.is_some() { 8. } else { 11. })
+                .h(if colors.is_some() { 8. } else { 1. })
+                .fill(if colors.is_some() {
+                    k.c.layer_02
+                } else {
+                    k.c.layer_03
+                })
                 .a11y_hidden(),
-        )
-        .child(
+        );
+    if let Some(colors) = colors {
+        body = body.press_group();
+        if !control.is_mixed() {
+            body = body.child(
+                el().key("fill")
+                    .grid_place(0, 1, 0, 1)
+                    .mt(8.)
+                    .h(8.)
+                    .linear_gradient(
+                        FRAC_PI_2,
+                        [(0., colors.deep), (0.7, colors.blue), (1., colors.line)],
+                    )
+                    .child(
+                        el().w_full()
+                            .h_full()
+                            .fill(k.c.text_base)
+                            .group_press()
+                            .press_fill(Color::TRANSPARENT),
+                    )
+                    .a11y_hidden(),
+            );
+        }
+    } else {
+        body = body.child(
             row()
                 .grid_place(0, 3, 0, 1)
                 .mt(17.)
@@ -162,7 +224,8 @@ pub fn slider(control: headless::Slider) -> El {
                         .fill(k.c.layer_03)
                 })),
         );
-    if !control.is_mixed() && span.min >= 0. {
+    }
+    if colors.is_none() && !control.is_mixed() && span.min >= 0. {
         body = body.child(
             el().key("fill")
                 .grid_place(0, 1, 0, 1)
@@ -175,8 +238,8 @@ pub fn slider(control: headless::Slider) -> El {
     let grip = el()
         .key("knob")
         .grid_place(1, 1, 0, 1)
-        .mt(6.)
-        .h(12.)
+        .mt(if colors.is_some() { 4. } else { 6. })
+        .h(if colors.is_some() { 16. } else { 12. })
         .fill(k.c.text_base)
         .a11y_hidden();
     let body = if control.is_mixed() {
@@ -191,10 +254,13 @@ pub fn color_picker(picker: headless::ColorPicker, width: f32, height: f32) -> E
     let k = &*kit();
     let hsv = picker.hsv();
     let pure = |h| Hsv { h, s: 1., v: 1. }.to_color();
+    let wet = ink().wet.is_some();
     let handle = |key: &'static str, x: f32, y: f32| {
+        let size = if wet { 14. } else { 10. };
         el().key(key)
-            .absolute(x - 5., y - 5.)
-            .size(10., 10.)
+            .absolute(x - size / 2., y - size / 2.)
+            .size(size, size)
+            .radius(if wet { size / 2. } else { 0. })
             .border(2., Color::WHITE)
             .outline(1., 0., Color::BLACK)
             .a11y_hidden()
@@ -214,16 +280,29 @@ pub fn color_picker(picker: headless::ColorPicker, width: f32, height: f32) -> E
     let hues: [(f32, Color); 7] = std::array::from_fn(|i| (i as f32 / 6., pure(i as f32 * 60.)));
     let strip = el()
         .key("hue")
-        .size(width, 12.)
+        .size(width, if wet { 8. } else { 12. })
         .linear_gradient(FRAC_PI_2, hues)
-        .child(handle("hue-thumb", hsv.h / 360. * width, 6.));
+        .child(if wet {
+            el().key("hue-thumb")
+                .absolute(hsv.h / 360. * width - 1.5, -4.)
+                .size(3., 16.)
+                .fill(k.c.white)
+                .outline(1., 0., Color::BLACK)
+        } else {
+            handle("hue-thumb", hsv.h / 360. * width, 6.)
+        });
     let hue = picker.wire_hue(k.focus_ring(strip, 1., 2.));
     let square = picker.wire_plane(k.focus_ring(plane, 1., 2.));
     let view = col()
         .w(width)
-        .gap(10.)
+        .gap(if wet { 8. } else { 10. })
         .items_start()
         .child(square)
-        .child(el().key("hue-pad").w(width).py(1.).child(hue));
+        .child(
+            el().key("hue-pad")
+                .w(width)
+                .py(if wet { 8. } else { 1. })
+                .child(hue),
+        );
     picker.wire_group(view, None)
 }

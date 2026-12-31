@@ -1,9 +1,10 @@
 use super::{Actor, Thread, body, caption, note, primary, team, trace, usage};
 use crate::icons::icon;
+use crate::widgets::Button;
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
 use ink_provider::Status;
 use rune::{El, col, row};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 use team::Status::*;
 
 fn state(status: team::Status) -> El {

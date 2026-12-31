@@ -6,6 +6,7 @@ use ink_owner::activity::{Event, Log};
 pub struct Week {
     pub lanes: Vec<[Option<Count>; 7]>,
     pub today: Vec<Mark>,
+    pub last_day: Vec<Arc<Event>>,
     pub rows: usize,
 }
 
@@ -26,10 +27,21 @@ impl Week {
         let mut names = HashMap::new();
         // Keep the designer above the named agent lanes even when someone else edited first.
         week.lanes.push(Default::default());
+        let mut last_day = i64::MAX;
         for event in log.events {
-            let Some(age @ 0..=6) = days_ago(event.time_ms) else {
+            let Some(age) = days_ago(event.time_ms) else {
                 continue;
             };
+            if latest && event.lineage == log.lineage && (0..=last_day).contains(&age) {
+                if age < last_day {
+                    week.last_day.clear();
+                    last_day = age;
+                }
+                week.last_day.push(event.clone());
+            }
+            if !(0..=6).contains(&age) {
+                continue;
+            }
             let lane = if event.slot.is_none() {
                 0
             } else {
@@ -63,6 +75,7 @@ impl Week {
             mark.row = rows[mark.row];
         }
         week.today.sort_by_key(|mark| mark.event.time_ms);
+        week.last_day.sort_by_key(|event| event.time_ms);
         week
     }
 }

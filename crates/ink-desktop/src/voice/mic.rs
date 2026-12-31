@@ -98,6 +98,10 @@ impl Mic {
         matches!(self.stream.state(), AudioInputState::DeviceLost(_))
             || Instant::now() > self.tap.lock().unwrap().due
     }
+
+    pub fn level(&self) -> f32 {
+        self.tap.lock().unwrap().meter.level
+    }
 }
 
 impl Drop for Mic {

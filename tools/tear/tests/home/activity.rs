@@ -27,6 +27,28 @@ fn edit(time_ms: u64, author: &str, slot: Option<usize>, lineage: u64) -> Arc<Ev
 }
 
 #[test]
+fn scrub_the_latest_recorded_day_in_this_lineage_even_after_a_week() {
+    let mut log = Log::default();
+    log.lineage = 2;
+    let first = edit(21, "You", None, 2);
+    let last = edit(29, "Ink", Some(0), 2);
+    log.events.extend([
+        edit(10, "You", None, 2),
+        last.clone(),
+        first.clone(),
+        edit(30, "You", None, 1),
+    ]);
+    let age = |ms| Some(11 - (ms / 10) as i64);
+    let week = Week::from_log(log.clone(), true, age);
+    assert!(week.today.is_empty());
+    assert!(week.lanes.iter().flatten().all(Option::is_none));
+    assert_eq!(week.last_day.len(), 2);
+    assert!(Arc::ptr_eq(&week.last_day[0], &first));
+    assert!(Arc::ptr_eq(&week.last_day[1], &last));
+    assert!(Week::from_log(log, false, age).last_day.is_empty());
+}
+
+#[test]
 fn reconnecting_names_keep_a_lane_and_each_preview_keeps_its_own_event() {
     let mut log = Log::default();
     log.lineage = 2;

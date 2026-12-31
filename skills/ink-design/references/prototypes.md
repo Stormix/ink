@@ -54,6 +54,8 @@ Update("card-title", { design: { prototype: { "in:Hover": { fill: { type: "solid
 
 Declare values on the screen with what they are at first. Then tie layers to them.
 
+Text layers can show `{name}` or calculate `{48 * count}` during playback. Use `+`, `-`, `*`, `/` and parentheses. Unknown names and invalid calculations stay as written.
+
 ```js
 Update("signup", { design: { prototype: { values: { email: "", agree: false, tried: false } } } });
 Update("email-field", { design: { prototype: { input: { value: "email" } } } });
@@ -124,6 +126,10 @@ if (!run.done || run.values.screen.open !== 100) throw new Error(JSON.stringify(
 - `drop` runs after someone let go. The value is already the one it comes to rest at.
 - In `Play`, springs arrive at once and a drag is let go without speed, so it stops at the nearest stop.
 
+## Screen transitions
+
+On a `go` action, `transition: { kind: "ink", from: "left", ms: 800, easing: "linear" }` reveals the destination behind a wave. Choose `left`, `right`, `top` or `bottom` for its starting edge. Going back reverses the wave. Use `ink` only for navigation between screens.
+
 ## Matched motion
 
 `transition: { kind: "morph", ms: 300, easing: "ease_in_out" }` moves layers that are in both views to their new places and fades the rest. It works on `go`, on `change` and in a state, but not on `open` or `toggle`. Layers pair up when they are the same layer, the only instance of a component or its set, or have the same name, kind and place in the tree. Name layers alike on both screens. Where that is not enough, give both the same word:
@@ -138,6 +144,8 @@ The word `"-"` is reserved: a layer with `pair: "-"` never pairs, so it only fad
 ## Scrolling
 
 Set `scroll: "vertical"` on the frame and let its content go past its height. Pin a header or tab bar with `pin: "fixed"`. It has to be a direct child of that frame.
+
+For a screen with `scroll: "vertical"` or `scroll: "both"`, set `design.prototype.fold` to the visible height in design units. The player uses the smaller of the fold and its available height.
 
 ## Test with Play
 

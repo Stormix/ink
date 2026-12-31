@@ -1,13 +1,17 @@
 //! The rows of the settings window, and what each of its sections holds.
 
+mod interactive;
 mod look;
+pub(super) use interactive::interactive_canvas;
 pub(super) use look::look;
 
+use crate::wet::Pours;
 use std::sync::{Arc, OnceLock};
 
+use crate::widgets::Button;
 use rune::{El, GridTrack, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
+    ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
     headless::Slider,
 };
 
@@ -108,7 +112,8 @@ pub(super) fn heading_with_action(title: &str, action: Option<El>) -> El {
 
 fn setting_label(title: &str, detail: &str) -> El {
     let k = &*kit();
-    let mut words = col().grow(1.).min_w(0.).gap(4.).child(
+    let gap = if theme::ink().wet.is_some() { 0. } else { 4. };
+    let mut words = col().grow(1.).min_w(0.).gap(gap).child(
         text(t(title))
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
@@ -247,8 +252,13 @@ pub(super) fn choice<T: Copy + PartialEq + 'static>(
     let current = get(&prefs());
     let labels: Vec<&str> = options.iter().map(|(_, label)| t(label)).collect();
     let at = options.iter().position(|(value, _)| *value == current);
+    let width = if theme::ink().wet.is_some() {
+        250.
+    } else {
+        276.
+    };
     let control = SegmentedControl::new(&labels, at)
-        .width(Some(276.))
+        .width(Some(width))
         .key(format!("choice/{title}"))
         .label(t(title))
         .on_pick(move |_: &mut Ink, index, _| change(|p| put(p, options[index].0)))
@@ -300,7 +310,7 @@ fn naming_style(s: &Ink, p: &Prefs, popups: &mut Vec<El>) -> El {
                 crate::tabs::set_agent_naming(s, prefs().naming());
             }
         })
-        .build(&theme::menu_kit(), popups);
+        .pour(&theme::menu_kit(), popups);
     let pool = p.name_style.pool(&s.ext.settings.custom_names.text);
     let sample = ink_agent::Naming::new(pool, p.allow_agent_names).examples();
     let reset = (p.name_style != base().name_style).then(|| {
@@ -471,7 +481,7 @@ fn motion(s: &Ink, popups: &mut Vec<El>) -> El {
     .open_state(&s.ext.settings.motion, |s: &mut Ink| {
         &mut s.ext.settings.motion
     })
-    .build(&theme::menu_kit(), popups);
+    .pour(&theme::menu_kit(), popups);
     setting_with_reset(
         "Motion",
         t("Reduced motion replaces movement with fades."),
@@ -549,7 +559,7 @@ fn wheel(s: &Ink, popups: &mut Vec<El>, card: bool) -> El {
     .open_state(&s.ext.settings.wheel, |s: &mut Ink| {
         &mut s.ext.settings.wheel
     })
-    .build(&theme::menu_kit(), popups);
+    .pour(&theme::menu_kit(), popups);
     setting_with_reset(
         title,
         t("Ctrl and the wheel always zoom."),
@@ -604,14 +614,10 @@ fn pixel_grid() -> El {
     )
 }
 
-fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
+fn canvas_details(s: &Ink, popups: &mut Vec<El>) -> [Row; 3] {
     let p = prefs();
     let state = &s.ext.settings;
-    vec![
-        plain(heading("Scrolling").pt(4.)),
-        found("Mouse wheel", "scroll pan zoom", |_| {
-            wheel(s, popups, false)
-        }),
+    [
         found("Scrolling up", "zoom direction reverse pinch", |title| {
             let menu = dropdown(
                 title,
@@ -622,7 +628,7 @@ fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
             .open_state(&state.direction, |s: &mut Ink| {
                 &mut s.ext.settings.direction
             })
-            .build(&theme::menu_kit(), popups);
+            .pour(&theme::menu_kit(), popups);
             setting_with_reset(
                 title,
                 t("This also changes the direction of touchpad pinch gestures."),
@@ -631,19 +637,33 @@ fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
             )
         }),
         found("Scroll speed", "wheel", |_| scroll_speed(&p)),
+        found("Canvas rulers", "sheets measurements", |title| {
+            switch(
+                title,
+                "Show rulers along the top and left edges.",
+                |p| p.show_rulers(),
+                |p, on| p.set_rulers(on),
+            )
+        }),
+    ]
+}
+
+fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
+    let [direction, speed, rulers] = canvas_details(s, popups);
+    let state = &s.ext.settings;
+    vec![
+        plain(heading("Scrolling").pt(4.)),
+        found("Mouse wheel", "scroll pan zoom", |_| {
+            wheel(s, popups, false)
+        }),
+        direction,
+        speed,
         found("Momentum", "smooth inertia glide coast", |_| momentum()),
         plain(heading("Snapping and guides")),
         found("Snap to layers", "guides align", |_| snap_layers()),
         found("Snap to whole pixels", "round", |_| snap_pixels()),
         found("Pixel grid", "zoom lines", |_| pixel_grid()),
-        found("Canvas rulers", "sheets measurements", |title| {
-            switch(
-                title,
-                "Show rulers along the top and left edges.",
-                |p| p.rulers,
-                |p, on| p.rulers = on,
-            )
-        }),
+        rulers,
         plain(heading("Move the selection")),
         found("Arrow keys", "nudge distance move", |title| {
             nudge(
@@ -668,23 +688,35 @@ fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
 
 fn files(s: &Ink) -> Vec<Row> {
     let p = prefs();
+    let interactive = theme::ink().wet.is_some() && s.ext.settings.search.text.trim().is_empty();
     let autosave = (p.autosave != base().autosave).then(|| {
         reset_button("Save changes automatically", |s| {
             set_autosave(s, base().autosave)
         })
     });
-    vec![
-        plain(heading("Saving and imports").pt(14.).pb(17.)),
-        found("Save changes automatically", "autosave", |title| {
-            toggle(
-                title,
-                "For designs with a file. Ink keeps recovery copies either way.",
-                p.autosave,
-                set_autosave,
-                autosave,
-            )
-            .mb(10.)
-        }),
+    let save = found("Save changes automatically", "autosave", |title| {
+        toggle(
+            if interactive { "Save by itself" } else { title },
+            if interactive {
+                "Save every change to the design file"
+            } else {
+                "For designs with a file. Ink keeps recovery copies either way."
+            },
+            p.autosave,
+            set_autosave,
+            autosave,
+        )
+        .mb(if interactive { 0. } else { 10. })
+    });
+    let mut rows = if interactive {
+        vec![
+            plain(interactive::files(s, save.el)),
+            plain(heading("Imports").pt(28.).pb(17.)),
+        ]
+    } else {
+        vec![plain(heading("Saving and imports").pt(14.).pb(17.)), save]
+    };
+    rows.extend([
         found(
             "Download fonts for imports",
             "google missing typeface",
@@ -703,7 +735,8 @@ fn files(s: &Ink) -> Vec<Row> {
             "privacy recovery history clear log",
             |_| super::window::activity::control(s),
         ),
-    ]
+    ]);
+    rows
 }
 
 fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
@@ -728,6 +761,9 @@ fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
             naming_style(s, &p, popups)
         }),
     ];
+    if theme::ink().wet.is_some() && s.ext.settings.search.text.trim().is_empty() {
+        rows.splice(0..0, interactive::participants(s).map(plain));
+    }
     if p.name_style == NameStyle::Custom {
         rows.push(found("Custom names", "agent names", |_| custom_names(s)));
     }
@@ -797,8 +833,8 @@ const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::Appearance,
         "Other colors",
-        "Ink Dark, Ink Light, Blume Soft, Ink Classic and imported T3 themes.",
-        "color colour themes palette import json dark light",
+        "Ink Dark, Wet ink, Ink Light, Blume Soft, Ink Classic and imported T3 themes.",
+        "color colour themes palette import json dark light wet ink",
     ),
     (
         Section::Agents,
@@ -910,7 +946,7 @@ fn restore(section: Section, p: &mut Prefs, from: &Prefs) {
             p.snap_layers = from.snap_layers;
             p.snap_pixels = from.snap_pixels;
             p.pixel_grid = from.pixel_grid;
-            p.rulers = from.rulers;
+            p.set_rulers(from.show_rulers());
             p.nudge_small = from.nudge_small;
             p.nudge_large = from.nudge_large;
         }

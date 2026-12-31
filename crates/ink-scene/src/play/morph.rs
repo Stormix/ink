@@ -12,8 +12,8 @@ mod texture;
 use super::*;
 use crate::{
     Images,
-    patterns::Patterns,
     deck::{self, Picture},
+    patterns::Patterns,
 };
 use ink_model::{Asset, DocumentFont};
 use pairs::Side;
@@ -32,6 +32,8 @@ pub enum PairedBy {
     Component,
     /// Both have the same name and kind at the same place in the tree.
     Name,
+    /// Matching text, picture or unnamed shape.
+    Content,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -1,6 +1,6 @@
 //! Drawing paths and editing their anchors, handles and segments.
 
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 
 use ink_model::{Anchor, Command, Contour, Kind, Node, PathEdit, Point};
 use ink_paths::{Nearest, Operation, Outcome, PointRef};
@@ -17,10 +17,13 @@ use crate::{
 mod overlay;
 mod panel;
 mod pen;
+mod pencil;
+mod thickness;
 
 pub use overlay::{dot, overlay, trace};
 pub use panel::section;
 pub use pen::{Pen, finish};
+pub use pencil::{Drying, Pencil};
 
 /// How close to a point or curve the pointer has to be, on screen.
 const REACH: f32 = 8.;
@@ -36,6 +39,8 @@ pub struct Editing {
     /// Presses cut the path instead of selecting.
     cutting: bool,
     hover: Option<Nearest>,
+    entered: Option<f64>,
+    reveal: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +66,8 @@ impl Editing {
             focus: Focus::Points,
             cutting: false,
             hover: None,
+            entered: None,
+            reveal: 0.,
         }
     }
 
@@ -79,10 +86,8 @@ pub enum Hold {
     Spent,
     /// Bending the anchor the pen just placed.
     Pen,
-    Pencil {
-        samples: Vec<Point>,
-        zoom: f32,
-    },
+    Pencil(Pencil),
+    Width(PointRef),
     Points {
         grabbed: PointRef,
         points: Vec<PointRef>,
@@ -125,16 +130,70 @@ pub struct Grip {
 enum Part {
     Anchor(PointRef),
     Handle(PointRef, Side),
+    Width(PointRef),
     Segment(Nearest),
 }
 
+pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    if s.ext.shapes.drying.is_none()
+        && !matches!(s.ext.shapes.grip.hold, Hold::Pencil(_))
+        && s.editing.as_ref().is_none_or(|edit| edit.reveal >= 1.)
+    {
+        return false;
+    }
+    let active = crate::theme::ink().wet.is_some() && !settings::reduced_motion();
+    let mut changed = pencil::poll(s, now, tx, active);
+    if let Some(edit) = &mut s.editing
+        && edit.reveal < 1.
+    {
+        let start = *edit.entered.get_or_insert(now);
+        edit.reveal = if active {
+            ((now - start) / 0.2).clamp(0., 1.) as f32
+        } else {
+            1.
+        };
+        if edit.reveal < 1. {
+            tx.wake_at(now);
+        }
+        changed = true;
+    }
+    changed
+}
+
+pub fn can_preview(node: &Node) -> bool {
+    matches!(node.kind, Kind::Rectangle | Kind::Ellipse)
+        && crate::theme::ink().wet.is_some()
+        && node.children.is_empty()
+        && !node.locked
+        && !node.component
+        && !crate::state::is_virtual(&node.id)
+        && node.width_mode == ink_model::Sizing::Fixed
+        && node.height_mode == ink_model::Sizing::Fixed
+        && node.appearance.stroke.sides.is_none()
+        && node.script.is_none()
+        && node.design.bindings.keys().all(|field| {
+            !matches!(
+                field.split('.').next(),
+                Some("shape" | "radius" | "width" | "height")
+            )
+        })
+}
+
+fn primitive(shown: &Shown, node: &Node) -> bool {
+    can_preview(node) && !shown.is_instance(&node.id) && !shown.is_locked(&node.id)
+}
+
 pub fn begin(s: &mut Ink, id: &str) {
-    if s.shown().node(id).is_some_and(Node::draws_path) {
+    if s.shown()
+        .node(id)
+        .is_some_and(|node| node.draws_path() || primitive(s.shown(), node))
+    {
         if s.tool == Tool::Pencil {
             s.tool = Tool::Select;
         }
         s.select(vec![id.into()]);
         s.editing = Some(Editing::new(id.into()));
+        crate::inspector::refresh(s);
     }
 }
 
@@ -154,9 +213,27 @@ pub fn to_path(shown: &Shown, node: &Node, at: Point) -> Point {
     ink_paths::to_view(node, size.width, size.height, local)
 }
 
-fn edited<'a>(s: &Ink, shown: &'a Shown) -> Option<&'a Node> {
+fn edited<'a>(s: &Ink, shown: &'a Shown) -> Option<Cow<'a, Node>> {
     let node = shown.node(&s.editing.as_ref()?.id)?;
-    node.draws_path().then_some(node)
+    if node.draws_path() {
+        Some(Cow::Borrowed(node))
+    } else if primitive(shown, node) {
+        ink_paths::outlined(node).map(Cow::Owned)
+    } else {
+        None
+    }
+}
+
+/// Entering point mode leaves the primitive intact. Only an edit converts it, in the same undo step.
+pub(crate) fn editing_commands(s: &Ink, id: &str, mut commands: Vec<Command>) -> Vec<Command> {
+    if !commands.is_empty()
+        && s.committed()
+            .node(id)
+            .is_some_and(|node| primitive(s.committed(), node))
+    {
+        commands.insert(0, Command::Flatten { id: id.into() });
+    }
+    commands
 }
 
 fn every_point(node: &Node) -> impl Iterator<Item = (PointRef, &Contour, &Anchor)> {
@@ -195,8 +272,34 @@ fn shows_handles(contour: &Contour, at: PointRef, chosen: &BTreeSet<PointRef>) -
 
 fn hit(s: &Ink, at: [f32; 2]) -> Option<Part> {
     let shown = s.shown();
-    let node = edited(s, shown)?;
+    let node = &*edited(s, shown)?;
     let chosen = chosen(s);
+    if crate::theme::ink().wet.is_some() {
+        let mut closest = None;
+        let mut best = 10.;
+        let mut test = |part, [x, y]: [f32; 2]| {
+            let d = (x - at[0]).hypot(y - at[1]);
+            if d < best {
+                best = d;
+                closest = Some(part);
+            }
+        };
+        let screen = |p| s.view.to_screen(to_world(shown, node, p));
+        for (pt, _, a) in every_point(node).filter(|(pt, ..)| chosen.contains(pt)) {
+            for (side, p) in [(Side::Incoming, a.incoming), (Side::Outgoing, a.outgoing)] {
+                if let Some(p) = p.filter(|p| *p != a.position) {
+                    test(Part::Handle(pt, side), screen(p));
+                }
+            }
+        }
+        for drop in thickness::drops(s, shown, node, &chosen) {
+            test(Part::Width(drop.at), drop.tip);
+        }
+        for (pt, _, a) in every_point(node) {
+            test(Part::Anchor(pt), screen(a.position));
+        }
+        return closest.or_else(|| nearest(s, at).map(Part::Segment));
+    }
     let near = |p: Point| {
         let [x, y] = s.view.to_screen(to_world(shown, node, p));
         (x - at[0]).hypot(y - at[1]) <= REACH
@@ -225,7 +328,7 @@ fn hit(s: &Ink, at: [f32; 2]) -> Option<Part> {
 /// The place on the edited path under the pointer.
 fn nearest(s: &Ink, at: [f32; 2]) -> Option<Nearest> {
     let shown = s.shown();
-    let node = edited(s, shown)?;
+    let node = &*edited(s, shown)?;
     let found = ink_paths::nearest(&node.path, to_path(shown, node, s.view.to_world(at)))?;
     let [x, y] = s.view.to_screen(to_world(shown, node, found.point));
     ((x - at[0]).hypot(y - at[1]) <= REACH).then_some(found)
@@ -237,7 +340,15 @@ fn nearest(s: &Ink, at: [f32; 2]) -> Option<Nearest> {
 fn plan(s: &Ink, operation: &Operation) -> Result<(Vec<Command>, Outcome), String> {
     let node = edited(s, s.committed()).ok_or("There is no path to edit")?;
     let outcome = ink_paths::operate(&node.path, operation)?;
-    let commands = s.set(&node.id, patch([("path", json!(outcome.path))]));
+    let commands = if node.path == outcome.path {
+        vec![]
+    } else {
+        editing_commands(
+            s,
+            &node.id,
+            s.set(&node.id, patch([("path", json!(outcome.path))])),
+        )
+    };
     Ok((commands, outcome))
 }
 
@@ -303,7 +414,7 @@ pub fn commit(s: &mut Ink, label: &str, edits: Vec<PathEdit>) -> bool {
             edit,
         })
         .collect();
-    s.apply(label, commands)
+    s.apply(label, editing_commands(s, &id, commands))
 }
 
 /// Adds an anchor without changing the drawing.
@@ -339,7 +450,8 @@ pub fn anchor_in(s: &Ink, shown: &Shown) -> Option<(usize, usize, Anchor, bool)>
     let (Some(at), None) = (points.next(), points.next()) else {
         return None;
     };
-    let contour = edited(s, shown)?.path.contours.get(at.contour)?;
+    let node = edited(s, shown)?;
+    let contour = node.path.contours.get(at.contour)?;
     let anchor = *contour.anchors.get(at.index)?;
     Some((at.contour, at.index, anchor, contour.closed))
 }
@@ -389,7 +501,7 @@ fn prune(s: &mut Ink) {
     let Some(node) = edited(s, s.committed()) else {
         return;
     };
-    let real: BTreeSet<_> = every_point(node).map(|(at, ..)| at).collect();
+    let real: BTreeSet<_> = every_point(&node).map(|(at, ..)| at).collect();
     if let Some(editing) = &mut s.editing {
         editing.points.retain(|point| real.contains(point));
         editing.focus = Focus::Points;
@@ -439,8 +551,8 @@ pub fn duplicate_points(s: &mut Ink) {
     // A fixed step on screen, whatever the zoom, turn and viewBox.
     let shown = s.committed();
     let step = 16. / s.view.camera.zoom;
-    let origin = to_path(shown, node, Point::default());
-    let by = sub(to_path(shown, node, Point { x: step, y: step }), origin);
+    let origin = to_path(shown, &node, Point::default());
+    let by = sub(to_path(shown, &node, Point { x: step, y: step }), origin);
     let points = points(s);
     operate(s, "Duplicate anchors", &Operation::Duplicate { points, by });
 }
@@ -459,7 +571,7 @@ pub fn select_all(s: &mut Ink) {
     let Some(node) = edited(s, s.shown()) else {
         return;
     };
-    let all: Vec<_> = every_point(node).map(|(at, ..)| at).collect();
+    let all: Vec<_> = every_point(&node).map(|(at, ..)| at).collect();
     if let Some(editing) = &mut s.editing {
         editing.choose(all);
     }
@@ -504,7 +616,7 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
             }
             tx.blur();
             s.finish_drafts();
-            let hold = press(s, at, d.clicks, tx.mods());
+            let hold = press(s, at, d.clicks, tx.mods(), tx.clock());
             s.ext.shapes.grip = Grip {
                 base: s.revision(),
                 start: s.view.to_world(at),
@@ -520,12 +632,23 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
         }
         phase => {
             let travel = (d.x - d.start_x).hypot(d.y - d.start_y);
-            if travel >= SLOP || s.ext.shapes.grip.dragged {
+            let threshold = if matches!(s.ext.shapes.grip.hold, Hold::Pencil(_))
+                && crate::theme::ink().wet.is_some()
+            {
+                2.4
+            } else {
+                SLOP
+            };
+            if travel >= threshold || s.ext.shapes.grip.dragged {
                 s.ext.shapes.grip.dragged = true;
-                moved(s, at, tx.mods());
+                let pressure = d
+                    .metrics()
+                    .filter(|_| d.pointer_kind() == rune::PointerKind::Pen)
+                    .and_then(|m| m.pressure);
+                moved(s, at, tx.mods(), tx.clock(), pressure);
             }
             if phase == Phase::Up {
-                release(s, at, tx.mods());
+                release(s, at, tx.mods(), tx.clock());
             }
             true
         }
@@ -568,13 +691,10 @@ fn takes(s: &mut Ink, at: [f32; 2]) -> bool {
     !other
 }
 
-fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> Hold {
+fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods, now: f64) -> Hold {
     let world = s.view.to_world(at);
     if s.tool == Tool::Pencil {
-        return Hold::Pencil {
-            samples: vec![world],
-            zoom: s.view.camera.zoom,
-        };
+        return Hold::Pencil(Pencil::new(world, s.view.camera.zoom, now));
     }
     if s.tool == Tool::Pen {
         if s.pen.is_none()
@@ -582,6 +702,10 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> Hold {
         {
             split(s, place);
             return Hold::Spent;
+        }
+        if s.pen.is_none() && s.editing.is_none() && !mods.alt && crate::theme::ink().wet.is_some()
+        {
+            return Hold::Pencil(Pencil::new(world, s.view.camera.zoom, now));
         }
         return if pen::down(s, world) {
             Hold::Pen
@@ -603,6 +727,7 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> Hold {
         return Hold::Spent;
     };
     let hold = match part {
+        Some(Part::Width(point)) => Hold::Width(point),
         Some(Part::Handle(point, side)) => {
             editing.choose([point]);
             editing.focus = Focus::Handle(point, side);
@@ -676,6 +801,7 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> Hold {
 
 fn segment_ends(s: &Ink, contour: usize, segment: usize) -> Vec<PointRef> {
     let count = edited(s, s.shown())
+        .as_deref()
         .and_then(|node| node.path.contours.get(contour))
         .map_or(0, |contour| contour.anchors.len());
     [segment, segment + 1]
@@ -688,23 +814,38 @@ fn segment_ends(s: &Ink, contour: usize, segment: usize) -> Vec<PointRef> {
         .collect()
 }
 
-fn moved(s: &mut Ink, at: [f32; 2], mods: Mods) {
+fn snap(at: Point, targets: impl Iterator<Item = Point>, zoom: f32) -> Point {
+    let mut hit = at;
+    let mut reach = [6. / zoom; 2];
+    for candidate in targets {
+        let dx = (candidate.x - at.x).abs();
+        let dy = (candidate.y - at.y).abs();
+        if dx < reach[0] {
+            hit.x = candidate.x;
+            reach[0] = dx;
+        }
+        if dy < reach[1] {
+            hit.y = candidate.y;
+            reach[1] = dy;
+        }
+    }
+    hit
+}
+
+fn moved(s: &mut Ink, at: [f32; 2], mods: Mods, now: f64, pressure: Option<f32>) {
     let world = s.view.to_world(at);
     let start = s.ext.shapes.grip.start;
     let mut hold = std::mem::take(&mut s.ext.shapes.grip.hold);
     // Path coordinates are read from the committed layer, since a preview can move its box.
     let local = |s: &Ink, at: Point| {
-        edited(s, s.committed()).map_or(at, |node| to_path(s.committed(), node, at))
+        edited(s, s.committed()).map_or(at, |node| to_path(s.committed(), &node, at))
     };
     let mut by = sub(local(s, world), local(s, start));
     match &mut hold {
         Hold::Idle | Hold::Spent => {}
         Hold::Pen => pen::pull(s, world),
-        Hold::Pencil { samples, .. } => {
-            if samples.last() != Some(&world) {
-                samples.push(world);
-            }
-        }
+        Hold::Pencil(stroke) => stroke.push(world, now, pressure),
+        Hold::Width(point) => thickness::drag(s, *point, at),
         Hold::Points {
             grabbed, points, ..
         } => {
@@ -725,6 +866,41 @@ fn moved(s: &mut Ink, at: [f32; 2], mods: Mods) {
             // A drag moves the anchor it started on, even one that Shift added a moment ago.
             if !points.contains(grabbed) {
                 points.push(*grabbed);
+            }
+            if !mods.cmd
+                && crate::theme::ink().wet.is_some()
+                && settings::prefs().snap_layers
+                && let Some(ref node) = edited(s, s.committed())
+                && node.rotation == 0.
+                && let Some(anchor) = node
+                    .path
+                    .contours
+                    .get(grabbed.contour)
+                    .and_then(|c| c.anchors.get(grabbed.index))
+            {
+                let selected = chosen(s);
+                let shown = s.committed();
+                let targets = every_point(node)
+                    .filter(|(pt, ..)| !selected.contains(pt))
+                    .map(|(_, _, a)| to_world(shown, node, a.position));
+                let from = to_world(shown, node, anchor.position);
+                let mut end = to_world(
+                    shown,
+                    node,
+                    Point {
+                        x: anchor.position.x + by.x,
+                        y: anchor.position.y + by.y,
+                    },
+                );
+                let hit = snap(end, targets, s.view.camera.zoom);
+                let across = (end.x - from.x).abs() > (end.y - from.y).abs();
+                if !mods.shift || across {
+                    end.x = hit.x;
+                }
+                if !mods.shift || !across {
+                    end.y = hit.y;
+                }
+                by = sub(local(s, end), anchor.position);
             }
             let points = points.clone();
             let operation = if mods.alt {
@@ -760,9 +936,9 @@ fn moved(s: &mut Ink, at: [f32; 2], mods: Mods) {
             let inside: Vec<_> = edited(s, shown)
                 .into_iter()
                 .flat_map(|node| {
-                    every_point(node)
+                    every_point(&node)
                         .filter(|(.., anchor)| {
-                            contains(area, to_world(shown, node, anchor.position))
+                            contains(area, to_world(shown, &node, anchor.position))
                         })
                         .map(|(at, ..)| at)
                         .collect::<Vec<_>>()
@@ -805,10 +981,10 @@ fn drag_handle(s: &mut Ink, point: PointRef, side: Side, to: Point, apart: bool)
             edit,
         })
         .collect();
-    s.preview(commands);
+    s.preview(editing_commands(s, &id, commands));
 }
 
-fn release(s: &mut Ink, at: [f32; 2], mods: Mods) {
+fn release(s: &mut Ink, at: [f32; 2], mods: Mods, now: f64) {
     let Grip {
         hold,
         base,
@@ -821,15 +997,20 @@ fn release(s: &mut Ink, at: [f32; 2], mods: Mods) {
         Hold::Points { .. } if mods.alt => "Duplicate anchors",
         Hold::Points { .. } => "Move anchors",
         Hold::Handle(..) => "Bend path",
+        Hold::Width(_) => "Change path thickness",
         Hold::Pull(_) => "Pull handles",
         Hold::Bend(_) => "Bend segment",
         _ => "Edit path",
     };
     match hold {
         Hold::Idle | Hold::Spent | Hold::Pen => {}
-        Hold::Pencil { samples, zoom } => {
-            if let Some(node) = ink_paths::freehand(&samples, zoom).and_then(edit::path_node) {
-                edit::create(s, node, vec![]);
+        Hold::Pencil(stroke) if s.tool == Tool::Pen && stroke.is_tap(now) => {
+            pen::down(s, start);
+        }
+        Hold::Pencil(stroke) => stroke.finish(s, now),
+        Hold::Width(_) => {
+            if dragged {
+                s.apply_from(base, label, commands);
             }
         }
         Hold::Shape(grip) => {
@@ -841,8 +1022,8 @@ fn release(s: &mut Ink, at: [f32; 2], mods: Mods) {
             let end = s.view.to_world(at);
             let operation = if dragged {
                 edited(s, s.committed()).map(|node| Operation::Slice {
-                    from: to_path(s.committed(), node, start),
-                    to: to_path(s.committed(), node, end),
+                    from: to_path(s.committed(), &node, start),
+                    to: to_path(s.committed(), &node, end),
                 })
             } else {
                 nearest(s, at).map(|place| Operation::Cut {
@@ -918,7 +1099,7 @@ fn release(s: &mut Ink, at: [f32; 2], mods: Mods) {
 /// Follows the pointer between presses. True when the overlay has to be drawn again.
 pub fn hover(s: &mut Ink, at: [f32; 2]) -> bool {
     if let Some(pen) = &mut s.pen {
-        pen.hover = Some(s.view.to_world(at));
+        pen.hover = Some(pen::next(pen, s.view.to_world(at), s.view.camera.zoom));
         return true;
     }
     if s.editing.is_none() {
@@ -940,7 +1121,11 @@ pub fn hover(s: &mut Ink, at: [f32; 2]) -> bool {
 pub fn cursor(s: &Ink, at: [f32; 2]) -> Option<Cursor> {
     if s.tool == Tool::Pen {
         let adds = s.pen.is_none() && matches!(hit(s, at), Some(Part::Segment(_)));
-        return Some(if adds { Cursor::Copy } else { Cursor::Crosshair });
+        return Some(if adds {
+            Cursor::Copy
+        } else {
+            Cursor::Crosshair
+        });
     }
     if is_cutting(s) {
         return Some(Cursor::Crosshair);
@@ -1029,8 +1214,8 @@ fn nudge(s: &mut Ink, key: &Key, large: bool) {
     let Some(node) = edited(s, shown) else {
         return;
     };
-    let origin = to_path(shown, node, Point::default());
-    let by = sub(to_path(shown, node, Point { x, y }), origin);
+    let origin = to_path(shown, &node, Point::default());
+    let by = sub(to_path(shown, &node, Point { x, y }), origin);
     let points = points(s);
     operate(s, "Move anchors", &Operation::Move { points, by });
 }

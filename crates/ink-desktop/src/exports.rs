@@ -10,7 +10,9 @@ mod effect;
 mod footer;
 mod image;
 mod motion;
+mod pour;
 
+use crate::wet::Pours;
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -18,12 +20,13 @@ use std::{
     time::Duration,
 };
 
+use crate::widgets::Button;
 use image::{Key, Look, Previews};
 use ink_scene::{CodeStyle, ImageFormat, PictureError, film::Cancel};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 pub use effect::rows as effect_rows;
 use footer::Output;
@@ -53,10 +56,11 @@ pub enum Format {
     Jpeg,
     WebP,
     Svg,
+    Pdf,
 }
 
 impl Format {
-    const ALL: [Self; 4] = [Self::Png, Self::Jpeg, Self::WebP, Self::Svg];
+    const ALL: [Self; 5] = [Self::Png, Self::Jpeg, Self::WebP, Self::Svg, Self::Pdf];
 
     fn name(self) -> &'static str {
         match self {
@@ -64,6 +68,7 @@ impl Format {
             Self::Jpeg => "JPEG",
             Self::WebP => "WebP",
             Self::Svg => "SVG",
+            Self::Pdf => "PDF",
         }
     }
 
@@ -74,6 +79,7 @@ impl Format {
             Self::Jpeg => &["jpg", "jpeg"],
             Self::WebP => &["webp"],
             Self::Svg => &["svg"],
+            Self::Pdf => &["pdf"],
         }
     }
 
@@ -82,7 +88,7 @@ impl Format {
             Self::Png => Some(ImageFormat::Png),
             Self::Jpeg => Some(ImageFormat::Jpeg),
             Self::WebP => Some(ImageFormat::WebP),
-            Self::Svg => None,
+            Self::Svg | Self::Pdf => None,
         }
     }
 }
@@ -174,6 +180,7 @@ pub struct State {
     motion: motion::State,
     effect: effect::State,
     batch: batch::State,
+    pour: pour::State,
 }
 
 impl Default for State {
@@ -193,6 +200,7 @@ impl Default for State {
             motion: motion::State::default(),
             effect: effect::State::default(),
             batch: batch::State::default(),
+            pour: pour::State::default(),
         }
     }
 }
@@ -402,7 +410,7 @@ fn image_key(s: &Ink) -> Key {
 
 fn preview_key(s: &Ink) -> Option<Key> {
     if s.at_home
-        || s.ext.exports.batch.open
+        || (s.ext.exports.batch.open && !pour::visible(s))
         || s.selection.is_empty()
         || s.ext.exports.running.is_some()
         || motion::running(s)
@@ -416,7 +424,7 @@ fn preview_key(s: &Ink) -> Option<Key> {
         return None;
     }
     let mut key = image_key(s);
-    if s.ext.exports.output != Output::Image {
+    if s.ext.exports.output != Output::Image && !pour::visible(s) {
         key.format = None;
         if s.ext.exports.output != Output::Motion {
             key.look.background = None;
@@ -439,10 +447,15 @@ pub fn image_preview(s: &Ink) -> Option<Result<Arc<ImagePreview>, String>> {
         return previews.read(&key);
     };
     let of = key.clone();
+    let delay = Duration::from_millis(if crate::theme::ink().wet.is_some() {
+        450
+    } else {
+        250
+    });
     s.link.run(
         move || {
             crate::link::guard(|| {
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(delay);
                 of.preview(&cancel)
             })
         },
@@ -483,6 +496,7 @@ pub fn running(s: &Ink) -> bool {
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     batch::release(s);
+    pour::poll(s, now, tx);
     let state = &mut s.ext.exports;
     if !matches!(
         state.last,
@@ -490,7 +504,12 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     ) {
         return false;
     }
-    let until = *state.until.get_or_insert(now + 2.);
+    let saved_for = if crate::theme::ink().wet.is_some() {
+        1.7
+    } else {
+        2.
+    };
+    let until = *state.until.get_or_insert(now + saved_for);
     if now < until {
         tx.wake_at(until);
         return false;
@@ -578,8 +597,19 @@ fn export_image(s: &mut Ink, tx: &mut Tx) {
         s.link.run(
             move || {
                 crate::link::guard(|| {
-                    let (bytes, warnings) =
-                        key.save(&job.document, &job.scene, &path, &cancel, progress)?;
+                    let (bytes, warnings) = if format == Format::Pdf {
+                        let pdf = ink_scene::deck::pdf(
+                            &job.document,
+                            &job.scene,
+                            &job.ids,
+                            look.scale.max(2.),
+                        )
+                        .map_err(anyhow::Error::msg)?;
+                        image::write_new(&path, &pdf.bytes, &cancel, progress)?;
+                        (pdf.bytes.len(), pdf.warnings)
+                    } else {
+                        key.save(&job.document, &job.scene, &path, &cancel, progress)?
+                    };
                     Ok((bytes, job.report(warnings)))
                 })
             },
@@ -702,7 +732,11 @@ fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
         [id] => s.committed().node(id).map(|node| node.name.clone()),
         _ => None,
     };
-    let clean = clean(&name.unwrap_or_else(|| job.document.name.clone()));
+    file_stem(name.as_deref().unwrap_or(&job.document.name), format, scale)
+}
+
+fn file_stem(name: &str, format: Format, scale: f32) -> String {
+    let clean = clean(name);
     if format.image().is_some() && scale != 1. {
         format!("{clean}@{scale}x")
     } else {
@@ -792,7 +826,7 @@ pub const ACTIONS: &[Action] = &[
         title: "Export…",
         group: Group::File,
         keys: "Ctrl+Shift+E",
-        words: "save image picture png jpeg jpg webp svg scale",
+        words: "save image picture png jpeg jpg webp svg pdf scale",
         ready: ready::selection,
         run: export,
     },
@@ -853,7 +887,10 @@ pub const ACTIONS: &[Action] = &[
 ];
 
 pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
-    const KEY: &str = "export-menu";
+    use pour::KEY;
+    if crate::theme::ink().wet.is_some() {
+        return pour::menu(s, layer, trigger);
+    }
     let open = s.open == Some(Open::Select(KEY));
     let clickable = Action::find("export-clickable").unwrap();
     let code = ["export-code-css", "export-code-tailwind"].map(|id| Action::find(id).unwrap());
@@ -903,7 +940,7 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
                         .unwrap_or_else(|| t("Choose a starting screen").into()),
                 ),
         )
-        .build(&menu_kit(), layer)
+        .pour(&menu_kit(), layer)
 }
 
 fn scope(label: &str, value: &str) -> El {

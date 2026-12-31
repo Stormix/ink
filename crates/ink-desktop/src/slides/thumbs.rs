@@ -8,7 +8,13 @@ use rune::Pixels;
 use crate::state::Ink;
 
 /// The space a thumbnail fits in, in points.
-pub const BOX: [f32; 2] = [180., 104.];
+pub(super) fn bounds() -> [f32; 2] {
+    if crate::theme::ink().wet.is_some() {
+        [188., 118.]
+    } else {
+        [180., 104.]
+    }
+}
 /// Slides drawn before the finished ones are shown.
 const BATCH: usize = 6;
 /// Thumbnails kept, and how far from the rows in view they may be once there are more.
@@ -77,13 +83,14 @@ pub fn request(s: &mut Ink, display: f32) {
         return;
     }
     let revision = deck.document.revision;
+    let bounds = bounds();
     let count = deck.slides.len();
     let seen = state.thumbs.seen.start.min(count)..state.thumbs.seen.end.min(count);
     let jobs: Vec<Job> = deck.slides[seen]
         .iter()
         .filter_map(|slide| {
             let [width, height] = slide.size;
-            let scale = (BOX[0] / width).min(BOX[1] / height) * display;
+            let scale = (bounds[0] / width).min(bounds[1] / height) * display;
             let made = state.thumbs.made.get(&slide.id);
             if made.is_some_and(|thumb| thumb.revision == revision && thumb.scale == scale) {
                 return None;

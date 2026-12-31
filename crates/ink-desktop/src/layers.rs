@@ -1,5 +1,7 @@
 //! The left panel: the layer tree and its search, beside components and slides.
 
+mod context;
+
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -26,6 +28,7 @@ use crate::{
     tabs_pages,
     theme::space::{self, EDGE},
     theme::{ink, kit, menu_height, menu_kit},
+    wet,
     widgets::{
         CONTROL, PANEL_HEADER, Side, dot, keyboard_button, mini, mini_action, resizable,
         search_frame, search_shell,
@@ -37,8 +40,6 @@ pub const FIND_HEIGHT: f32 = space::FIELD + CONTROL + space::ROW;
 pub const COMPACT_WIDTH: f32 = 232.;
 
 const HEADER: f32 = 44.;
-const ROW: f32 = 26.;
-const INDENT: f32 = 16.;
 /// The width of each lock and eye target.
 const SWITCH: f32 = 21.;
 /// From the left edge to the root name, plus the right inset.
@@ -53,6 +54,14 @@ const TREE_END: f32 = 15.;
 const MENU_MARGIN: f32 = 10.;
 /// Seconds a dragged layer rests on a closed one before it opens.
 const SPRING: f64 = 0.6;
+
+fn row_height() -> f32 {
+    if ink().wet.is_some() {
+        space::REGULAR
+    } else {
+        26.
+    }
+}
 
 /// The first match in a layer’s text, with a few characters before it.
 pub fn excerpt(text: &str, query: &str) -> Option<String> {
@@ -192,7 +201,14 @@ pub fn section_title(label: &'static str, action: Option<El>) -> El {
         .pl(EDGE)
         .pr(11.)
         .items_center()
-        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted).grow(1.))
+        .child(if ink().wet.is_some() {
+            text(t(label))
+                .font(ink().title)
+                .color(k.c.text_base)
+                .grow(1.)
+        } else {
+            text(t(label)).font(k.ty.ui).color(k.c.text_muted).grow(1.)
+        })
         .children(action)
 }
 
@@ -302,7 +318,7 @@ pub fn session_mark(s: &Ink, person: &Presence) -> El {
         .map_or_else(crate::theme::unassigned, crate::theme::stripe);
     row()
         .key(format!("avatar/{}", person.session))
-        .size(22., ROW)
+        .size(22., row_height())
         .center()
         .help(person.name.as_str())
         .child(stripe.key("stripe").size(22., 6.))
@@ -354,6 +370,24 @@ fn image_asset(node: &Node) -> Option<&str> {
         }
         _ => None,
     }
+}
+
+pub(super) fn cover_image(s: &Ink) -> Option<rune::Image> {
+    let shown = s.shown();
+    let mut stack: Vec<_> = shown.document.roots.iter().rev().collect();
+    while let Some(id) = stack.pop() {
+        let Some(node) = shown.node(id) else { continue };
+        if !node.visible {
+            continue;
+        }
+        if let Some(image) = image_asset(node).and_then(|id| s.layer_thumbnail(id))
+            && image.error().is_none()
+        {
+            return Some(image);
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    None
 }
 
 fn layer_icon(s: &Ink, node: &Node, tint: rune::Color, faded: bool) -> El {
@@ -566,6 +600,7 @@ fn header(s: &Ink, width: f32) -> El {
     let measured = rune::text::measure(label, &[], ink().tab_active, None).0;
     let selected_width = (42. + measured).min(width - 2. * space::ROW - 4. * SLOT);
     let reduced = settings::reduced_motion();
+    let active_fill = ink().wet.map_or(k.c.layer_02, |wet| wet.chosen);
     let mut tabs = row()
         .key("layers-header")
         .role("tablist")
@@ -582,7 +617,7 @@ fn header(s: &Ink, width: f32) -> El {
             el().key("indicator")
                 .absolute(space::ROW + at as f32 * SLOT, 2.)
                 .size(selected_width, space::REGULAR)
-                .fill(k.c.layer_02)
+                .fill(active_fill)
                 .animated_changes()
                 .animate_layout()
                 .frame_motion(Curve::ease_in_out(0.2)),
@@ -602,7 +637,11 @@ fn header(s: &Ink, width: f32) -> El {
             .focus_selected(on)
             .help(label)
             .help_keys(Action::find(action).into_iter().flat_map(Action::caps));
-        if reduced {
+        if reduced && ink().wet.is_some() {
+            if on {
+                button = button.fill(active_fill);
+            }
+        } else if reduced {
             button = button.child(
                 el().key("indicator")
                     .pin(Some(0.), Some(0.), Some(0.), Some(0.))
@@ -630,6 +669,12 @@ fn header(s: &Ink, width: f32) -> El {
                 .label(format!("{label}, {}", t("New reply")))
                 .child(dot(k.c.bg_accent, 6.).pin(None, Some(4.), Some(2.), None));
         }
+        let button = wet::quiet(
+            format!("left-tab/{name}"),
+            wet::From::Foot,
+            if on { active_fill } else { k.c.bg_base },
+            button,
+        );
         tabs = tabs.child(
             keyboard_button(button)
                 .preserve_focus_on_press(true)
@@ -688,7 +733,10 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                 .min_h(0.)
                 .child(panel)
                 .children(crate::chat::working(s))
-                .child(crate::chat::message_box(s, layer, width, height)),
+                .children(
+                    (!crate::settings::with_composer(s))
+                        .then(|| crate::chat::message_box(s, layer, width, height)),
+                ),
         );
     resizable(column, Side::Left, width, [LEFT[0], place.left_most])
 }
@@ -696,20 +744,35 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
 fn empty(s: &Ink) -> El {
     let k = &*kit();
     let query = s.ext.settings.find.edit.text.trim();
+    let wet = ink().wet.is_some();
     let (glyph, title, detail, action) = if query.is_empty() {
         let frame = crate::settings::shortcut_label(Action::binding("tool-frame"));
         (
             &icons::LAYERS,
-            t("Draw a frame or ask for one").to_owned(),
+            t(if wet {
+                "Nothing on this page yet"
+            } else {
+                "Draw a frame or ask for one"
+            })
+            .to_owned(),
             if frame.is_empty() {
-                t("Choose Frame in the toolbar, or tell an agent what you need.").to_owned()
+                t(if wet {
+                    "Draw a sheet or ask an agent to make one."
+                } else {
+                    "Choose Frame in the toolbar, or tell an agent what you need."
+                })
+                .to_owned()
             } else {
                 tf(
-                    "Press {0} to draw a frame, or tell an agent what you need.",
+                    if wet {
+                        "Press {0} to draw a sheet, or tell an agent what you need."
+                    } else {
+                        "Press {0} to draw a frame, or tell an agent what you need."
+                    },
                     &[&frame],
                 )
             },
-            crate::widgets::soft_button(t("Draw a frame"))
+            crate::widgets::soft_button(t(if wet { "Draw a sheet" } else { "Draw a frame" }))
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     if let Some(action) = Action::find("tool-frame") {
                         action.perform(s, tx);
@@ -744,7 +807,11 @@ fn empty(s: &Ink) -> El {
         };
         (
             &icons::SEARCH,
-            tf("Nothing called “{0}”", &[query]),
+            if wet {
+                t("No layer has that name").to_owned()
+            } else {
+                tf("Nothing called “{0}”", &[query])
+            },
             detail.to_owned(),
             action,
         )
@@ -801,7 +868,7 @@ fn rows(s: &Ink) -> El {
     let hits = found.map(|found| found.hits.clone());
     let list = col().w_full().growth(GrowthSpec::default()).virtual_rows(
         lines.len(),
-        ROW,
+        row_height(),
         move |_: &Ink, i| Cow::Owned(format!("layer/{}", keys[i].id)),
         move |s: &Ink, i| line(s, &lines[i], hits.as_deref()),
     );
@@ -821,9 +888,12 @@ fn rows(s: &Ink) -> El {
 
 fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let k = &*kit();
+    let wet = ink().wet.is_some();
+    let height = row_height();
+    let inset = if wet { space::ROW } else { 0. };
     let shown = s.shown();
     let Some(node) = shown.node(&line.id) else {
-        return el().h(ROW);
+        return el().h(height);
     };
     let id = line.id.clone();
     let selected = s.selection.contains(&id);
@@ -853,7 +923,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             let id = id.clone();
             row()
                 .key("arrow")
-                .size(16., ROW)
+                .size(16., height)
                 .center()
                 .role("button")
                 .expanded(open)
@@ -878,7 +948,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                     .color(k.c.icon_muted),
                 )
         }
-        None => el().size(16., ROW),
+        None => el().size(16., height),
     };
 
     let name = match &s.renaming {
@@ -928,7 +998,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             } else {
                 ink().layer_label
             })
-            .color(if faded {
+            .color(if faded && !wet {
                 ink_color.alpha(0.5)
             } else {
                 ink_color
@@ -946,15 +1016,21 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .take(3)
         .collect();
     let people = others.len() as f32 * 26.;
-    let available = s.layers_width() - ROW_CHROME - people;
+    let branch = wet && line.open.is_some();
+    let arrow_space = if branch { 16. } else { 0. };
+    let width = s.layers_width();
+    let available = width - ROW_CHROME - people - arrow_space;
+    let step = if wet { 23. } else { 16. };
     let depth = line
         .depth
-        .min(((available - NAME_ROOM - 2. * SWITCH) / INDENT) as usize);
-    let indent = depth as f32 * INDENT;
+        .min(((available - NAME_ROOM - 2. * SWITCH) / step) as usize);
+    let indent = depth as f32 * step;
     let mut guides = Shape::new();
-    for level in 0..depth {
-        let x = 17.5 + level as f32 * INDENT;
-        guides = guides.line([x, 0.], [x, ROW], 1., LineCap::Butt, k.c.border_base);
+    if !wet {
+        for level in 0..depth {
+            let x = 17.5 + level as f32 * step;
+            guides = guides.line([x, 0.], [x, height], 1., LineCap::Butt, k.c.border_base);
+        }
     }
 
     let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
@@ -1007,24 +1083,37 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 })
             }
         });
-    let leading = row()
-        .items_center()
-        .gap(5.)
-        .child(arrow)
-        .child(layer_icon(s, node, tint, faded));
+    let mut leading = row().items_center().gap(5.);
+    let mut buttons = row()
+        .key("switches")
+        .pin(
+            None,
+            Some(0.),
+            Some(if wet { space::ROW } else { ROW_END - 4. }),
+            Some(0.),
+        )
+        .items_center();
+    let trailing = if !wet {
+        leading = leading.child(arrow);
+        None
+    } else {
+        branch.then_some(arrow)
+    };
+    let leading = leading.child(layer_icon(s, node, tint, faded && !wet));
     let mut content = row()
         .key("row")
         .grow(1.)
         .min_w(0.)
-        .h(ROW)
+        .h(height)
         .pl(9. + indent)
-        .pr(ROW_END + reserved + people)
-        .gap(space::ROW)
+        .pr(ROW_END + reserved + people + arrow_space)
+        .gap(if wet { 9. } else { space::ROW })
         .items_center()
         .shape(guides)
         .role("treeitem")
         .a11y_selected(selected)
         .label(node.name.as_str())
+        .description(layer_description(shown, node, line, hidden))
         .focusable(true)
         .focus_selected(selected)
         .focus_ring(1., -1., k.c.border_focus)
@@ -1087,10 +1176,25 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 navigate::hovered(s, tx);
             }
         })
+        .children(s.ext.activity.row(&id, width - 2. * inset, height))
         .child(leading)
         .child(name)
         .children(detail);
-    content = if selected {
+    content = if wet && !renaming {
+        let base = if selected {
+            ink().row
+        } else if inside {
+            ink().context.ask
+        } else {
+            k.c.bg_base
+        };
+        wet::row(
+            format!("layer/{}/{id}", s.tab_id),
+            base,
+            ink_color,
+            content.fill(base),
+        )
+    } else if selected {
         content.fill(ink().row)
     } else if inside {
         content.fill(ink().context.ask).hover_fill(k.c.hover)
@@ -1098,10 +1202,6 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         content.hover(k.c.hover)
     };
 
-    let mut buttons = row()
-        .key("switches")
-        .pin(None, Some(0.), Some(ROW_END - 4.), Some(0.))
-        .items_center();
     for other in others {
         buttons = buttons.child(session_mark(s, other).mr(4.));
     }
@@ -1112,7 +1212,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 k.interactive(
                     row()
                         .key(key)
-                        .size(SWITCH, ROW - 2.)
+                        .size(SWITCH, height - 2.)
                         .center()
                         .role("button")
                         .label(t(label))
@@ -1140,7 +1240,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     } else if node.locked {
         buttons = buttons.child(el().w(SWITCH));
     }
-    content = content.child(buttons);
+    content = content.child(buttons.children(trailing));
 
     if !is_virtual(&id) {
         let (over, dropped) = (id.clone(), id.clone());
@@ -1173,8 +1273,8 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 }
             });
         if let Some(drop) = s.drop.as_ref().filter(|drop| drop.id == id) {
-            let color = ink().selection;
-            let left = 30. + indent;
+            let color = ink().wet.map_or(ink().selection, |wet| wet.blue);
+            let left = if wet { 9. } else { 30. } + indent;
             content = match drop.place {
                 Place::Inside => content.border(1.5, color),
                 Place::Above => content.child(
@@ -1192,7 +1292,15 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             };
         }
     }
-    row().w_full().h(ROW).items_start().child(content)
+    if wet && faded && !renaming && !switches {
+        content = content.opacity(0.45);
+    }
+    row()
+        .w_full()
+        .h(height)
+        .px(inset)
+        .items_start()
+        .child(content)
 }
 
 /// Sets a switch on a layer, or on the whole selection when the layer is part of it.
@@ -1398,6 +1506,41 @@ fn drop_layer(s: &mut Ink, moved: String, target: Drop) {
     s.apply("Move layers", commands);
 }
 
+fn layer_description(shown: &Shown, node: &Node, line: &Line, hidden: bool) -> String {
+    let kind = match node.kind {
+        _ if node.component => "Component",
+        _ if shown.is_instance(&node.id) => "Instance",
+        Kind::Frame if crate::shapes::is_note(node) => "Sticky note",
+        Kind::Frame if ink().wet.is_some() => "Sheet",
+        Kind::Frame => "Frame",
+        Kind::Group => "Group",
+        Kind::Rectangle if image_asset(node).is_some() => "Image",
+        Kind::Rectangle => "Rectangle",
+        Kind::Ellipse => "Ellipse",
+        Kind::Text => "Text",
+        Kind::Path => "Path",
+        Kind::Instance => "Instance",
+    };
+    let mut description = tf("{0}, level {1}", &[t(kind), &(line.depth + 1).to_string()]);
+    if let Some(parent) = shown.parent(&line.id).and_then(|id| shown.node(id)) {
+        description.push_str(&tf(", in {0}", &[&parent.name]));
+    }
+    if let Some(expanded) = line.open {
+        description.push_str(t(if expanded {
+            ", expanded"
+        } else {
+            ", collapsed"
+        }));
+    }
+    if shown.is_locked(&line.id) {
+        description.push_str(t(", locked"));
+    }
+    if hidden {
+        description.push_str(t(", hidden"));
+    }
+    description
+}
+
 // The context menu
 
 /// Commands under one name in the context menu.
@@ -1464,7 +1607,7 @@ fn entry(s: &Ink, id: &str) -> Option<MenuItem> {
     Some(action.menu_item(title).danger(id == "delete"))
 }
 
-fn submenu(s: &Ink, (title, ids): (&'static str, &[&str])) -> Option<MenuItem> {
+pub(super) fn submenu(s: &Ink, (title, ids): (&'static str, &[&str])) -> Option<MenuItem> {
     let items: Vec<MenuEntry> = ids
         .iter()
         .filter_map(|id| entry(s, id))
@@ -1526,8 +1669,13 @@ fn copy_item(key: &'static str, label: &'static str, done: &'static str, text: S
 /// What can be done with the selection, or with the page when nothing is selected. Commands that
 /// can’t run are left out. The palette lists them with the reason.
 pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
-    let Some(Open::Context([x, y])) = s.open else {
-        return;
+    let [x, y] = match s.open {
+        Some(Open::Context(at)) if ink().wet.is_some() => {
+            context::show(s, layer, at);
+            return;
+        }
+        Some(Open::Context(at) | Open::LayerActions(at)) => at,
+        _ => return,
     };
     let some =
         |ids: &[&str]| -> Vec<MenuItem> { ids.iter().filter_map(|id| entry(s, id)).collect() };
@@ -1610,5 +1758,5 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
             menu = menu.item(item);
         }
     }
-    menu.build_overlay(&menu_kit(), layer);
+    wet::pour_overlay(menu, &menu_kit(), layer);
 }

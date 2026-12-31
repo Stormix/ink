@@ -1,5 +1,6 @@
 use super::*;
 use crate::settings::tn;
+use crate::wet::Pours;
 
 pub(super) fn queue(
     s: &Ink,
@@ -169,7 +170,7 @@ pub(super) fn reassign_menu(s: &Ink, c: &Comment, view: &Review, popups: &mut Ve
         .on_choose(move |s: &mut Ink, to, _| {
             reassign_waiting(s, &id, to, reviewers.iter().any(|session| session == to));
         })
-        .build(&kit(), popups)
+        .pour(&kit(), popups)
 }
 
 pub(crate) fn keep_waiting(s: &mut Ink, id: &str) {

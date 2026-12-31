@@ -2,7 +2,7 @@
 
 use super::{super::view::PLAYER, Pair, PairedBy};
 use crate::{Item, play::View};
-use ink_model::Document;
+use ink_model::{Document, Fill, Kind, Node};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// The layers of one view, by their place in its scene.
@@ -110,6 +110,41 @@ struct Finder<'a, 'b> {
     pairs: Vec<Pair>,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Content<'a> {
+    Text(&'a str),
+    Image(&'a str),
+    Shape(bool, u32, u32, &'a str),
+}
+
+fn content(node: &Node) -> Option<Content<'_>> {
+    if node.design.pair().is_some() || !node.children.is_empty() {
+        return None;
+    }
+    if node.kind == Kind::Text {
+        return (!node.text.trim().is_empty()).then_some(Content::Text(&node.text));
+    }
+    match &node.fill {
+        Some(Fill::Image { asset, .. }) => Some(Content::Image(asset)),
+        Some(Fill::Solid { color }) if matches!(node.kind, Kind::Rectangle | Kind::Ellipse) => {
+            let name = node
+                .name
+                .trim_end_matches(|c: char| c.is_ascii_digit())
+                .trim_end();
+            if !matches!(name, "" | "Rectangle" | "Ellipse" | "Box" | "Circle") {
+                return None;
+            }
+            Some(Content::Shape(
+                node.kind == Kind::Ellipse,
+                node.width.to_bits(),
+                node.height.to_bits(),
+                color,
+            ))
+        }
+        _ => None,
+    }
+}
+
 impl Finder<'_, '_> {
     fn join(&mut self, from: usize, to: usize, by: PairedBy) -> bool {
         if self.from.mates[from].is_some() || self.to.mates[to].is_some() {
@@ -196,6 +231,29 @@ impl Finder<'_, '_> {
             }
         }
     }
+
+    fn content(&mut self) {
+        let items = self.from.items;
+        let mut sources = BTreeMap::<_, Vec<usize>>::new();
+        for index in self.from.visible() {
+            if self.from.mates[index].is_none()
+                && !self.from.is_unpaired(index)
+                && let Some(key) = content(&items[index].node)
+            {
+                sources.entry(key).or_default().push(index);
+            }
+        }
+        let targets = self.to.visible().collect::<Vec<_>>();
+        for index in targets.into_iter().rev() {
+            if self.to.mates[index].is_none()
+                && !self.to.is_unpaired(index)
+                && let Some(key) = content(&self.to.items[index].node)
+                && let Some(from) = sources.get_mut(&key).and_then(Vec::pop)
+            {
+                self.join(from, index, PairedBy::Content);
+            }
+        }
+    }
 }
 
 /// Fills in the mates of both sides.
@@ -277,5 +335,8 @@ pub(super) fn find<'a>(
         finder.only(from, to);
     }
     finder.names();
+    if !is_same_screen {
+        finder.content();
+    }
     finder.pairs
 }

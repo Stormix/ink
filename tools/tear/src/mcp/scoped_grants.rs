@@ -65,6 +65,7 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
     expect_eq!("same-session-across-tabs", second["your_session"], session);
     expect_eq!("window-default", access.usual_level() == Level::Edit, true);
 
+    pause(&group, &access, &owner, &other, &mut agent)?;
     standing(&access, &owner, &other, &mut agent)?;
     let outside = document(&access, &owner, &other, &mut agent, &mut code)?;
     variation(&access, &owner, &mut agent, &mut code, outside)?;
@@ -142,6 +143,65 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
         queued.apply_on(DEFAULT_PAGE, pending).is_err(),
         true
     );
+    Ok(())
+}
+
+fn pause(
+    group: &str,
+    access: &Access,
+    owner: &Owner,
+    other: &Owner,
+    agent: &mut Client,
+) -> Result<(), Failure> {
+    let session = agent.session.clone();
+    let writer = access.for_request(&session, owner);
+    let neighbour = access.for_request(&session, other);
+    access.set_for("pause-reader", owner, Some(Level::Review));
+    access.grant_document("pause-temporary", owner, GrantDuration::Hour);
+    let temporary = access.for_request("pause-temporary", owner);
+    expect_eq!("before-pause", writer.edit_permit().is_some(), true);
+    expect_eq!(
+        "before-pause-temporary",
+        temporary.edit_permit().is_some(),
+        true
+    );
+    access.set_paused(owner, true);
+    expect_eq!("paused-document", access.paused(owner), true);
+    expect_eq!("other-document-open", access.paused(other), false);
+    expect_eq!("pause-stale-writer", writer.edit_permit().is_none(), true);
+    expect_eq!("pause-stale-grant", temporary.edit_permit().is_none(), true);
+    expect_eq!(
+        "pause-keeps-neighbour",
+        neighbour.edit_permit().is_some(),
+        true
+    );
+    let blocked = agent.call("get_document", json!({}))?;
+    expect_eq!("pause-read", blocked["error"]["code"], "not_allowed");
+    let blocked = agent.call("apply", edit(owner, "blocked", "source"))?;
+    expect_eq!("pause-write", blocked["error"]["code"], "not_allowed");
+    let next = agent.tool("get_document", json!({"document_id":"second"}))?;
+    expect_eq!("pause-isolated", next["your_session"], session);
+    let newcomer = ink_agent::Connection::open(group, "Late joiner").map_err(transport)?;
+    let documents = newcomer.documents().map_err(transport)?;
+    expect_eq!("pause-discovery", documents.len(), 1);
+    expect_eq!("pause-only-other", documents[0]["document_id"], "second");
+    access.set_paused(owner, false);
+    let resumed = agent.call("get_document", json!({}))?;
+    expect_eq!("pause-keeps-session", resumed["your_session"], session);
+    expect_eq!("pause-keeps-writer", resumed["you_can"], "edit");
+    expect_eq!("pause-no-revival", writer.edit_permit().is_none(), true);
+    expect_eq!(
+        "pause-reissue",
+        access.for_request(&session, owner).edit_permit().is_some(),
+        true
+    );
+    for who in ["pause-reader", "pause-temporary"] {
+        expect_eq!(
+            "resume-no-upgrade",
+            access.for_request(who, owner).edit_permit().is_none(),
+            true
+        );
+    }
     Ok(())
 }
 

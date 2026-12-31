@@ -1,8 +1,10 @@
 //! Home shows summaries only. Opening a mark resolves it again against the tab's own log.
 
+mod day;
 mod strip;
 mod week;
 
+pub(super) use day::featured;
 pub(super) use strip::{overlay, today, week};
 
 use std::{
@@ -30,9 +32,15 @@ pub(super) struct Cache {
     next_disk: f64,
     next_live: f64,
     tip: Option<strip::Tip>,
+    day: Option<day::Day>,
+    featured: Option<Place>,
 }
 
 impl Cache {
+    pub(super) fn poll_day(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        self.day.as_mut().is_some_and(|day| day.poll(now, tx))
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.generation += 1;
         self.checking = None;
@@ -41,6 +49,8 @@ impl Cache {
         self.visible.clear();
         self.live.clear();
         self.tip = None;
+        self.day = None;
+        self.featured = None;
     }
 
     fn publish(&mut self, place: Place, week: Arc<Week>) {
@@ -71,6 +81,10 @@ fn summarize(log: Log, latest: bool, today: DateValue) -> Arc<Week> {
 }
 
 pub(crate) fn poll_activity(s: &mut Ink, now: f64) -> bool {
+    refresh(s, now) | day::sync(s)
+}
+
+fn refresh(s: &mut Ink, now: f64) -> bool {
     if !s.home.loaded || s.home.reading_entries || now < s.home.activity.next_live {
         return false;
     }
@@ -89,6 +103,7 @@ pub(crate) fn poll_activity(s: &mut Ink, now: f64) -> bool {
         .filter(|e| !e.missing && e.opened != 0)
         .max_by_key(|e| e.opened)
         .map(|e| e.place.clone());
+    s.home.activity.featured.clone_from(&latest);
     let redraw = live(s, latest.clone(), day);
     if s.home.activity.checking.is_none() && now >= s.home.activity.next_disk {
         saved(s, latest, day, now);

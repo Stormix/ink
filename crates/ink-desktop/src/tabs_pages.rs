@@ -1,12 +1,13 @@
 //! Page navigation and actions in the Layers panel.
 
+use crate::wet::{self, Pours};
 use std::borrow::Cow;
 
 use ink_model::{Command, Page};
 use rune::{
     El, GrowthSpec, Key, LineCap, ScrollSpec, Shape, TextEdit, Tx, col, el, row, text, text_input,
 };
-use rune_kit::{Menu, MenuItem};
+use rune_kit::{Menu, MenuItem, Placement, Popover};
 
 pub use crate::state::pages::Pages;
 use crate::state::pages::{Dragged, Naming, PageMap};
@@ -276,19 +277,27 @@ pub fn finish_naming(s: &mut Ink) -> bool {
 
 pub fn button_width(s: &Ink) -> f32 {
     let name = current(s).map_or("", |page| page.name.as_str());
-    (66. + rune::text::measure(name, &[], ink().tab_label, None).0).clamp(85.88, 186.)
+    let extra = if ink().wet.is_some() { 10. } else { 0. };
+    (66. + extra + rune::text::measure(name, &[], ink().tab_label, None).0).clamp(85.88, 186.)
 }
 
 pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let name = current(s).map_or("", |page| page.name.as_str());
     let open = s.open == Some(Open::Select("page-picker"));
+    let wet = ink().wet;
+    let glyph = if wet.is_some() && current(s).is_some() {
+        page_preview(&s.page_map(&s.page_id), 21., 12.)
+    } else {
+        icon(&tabs::FILE, 16.).color(k.c.icon_muted)
+    };
     let trigger = k
         .interactive(row().key("page"))
-        .h(32.)
+        .h(if wet.is_some() { 28. } else { 32. })
         .w_full()
-        .px(8.)
-        .gap(6.)
+        .pl(if wet.is_some() { 10. } else { 8. })
+        .pr(8.)
+        .gap(if wet.is_some() { 9. } else { 6. })
         .items_center()
         .role("button")
         .label(t("Pages"))
@@ -296,7 +305,7 @@ pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
         .focusable(true)
         .focus_ring(2., -2., k.c.border_focus)
         .keyboard_focus_only()
-        .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
+        .child(glyph)
         .child(
             text(name)
                 .font(ink().tab_label)
@@ -306,6 +315,18 @@ pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
                 .truncate(),
         )
         .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
+    let trigger = if open && let Some(wet) = wet {
+        trigger.fill(wet.blue)
+    } else {
+        wet::quiet("page-trigger", wet::From::Foot, k.c.layer_01, trigger)
+    };
+    if wet.is_some() {
+        return crate::widgets::pass_wheel(
+            crate::widgets::bar("page-bar")
+                .px(3.)
+                .child(page_picker(s, layer, open, trigger)),
+        );
+    }
     let mut menu = Menu::new("page-picker")
         .label(t("Pages"))
         .open(open)
@@ -337,8 +358,153 @@ pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
         );
     }
     crate::widgets::pass_wheel(
-        crate::widgets::bar("page-bar").child(menu.build(&menu_kit(), layer)),
+        crate::widgets::bar("page-bar").child(menu.pour_up(&menu_kit(), layer)),
     )
+}
+
+fn page_preview(map: &PageMap, width: f32, height: f32) -> El {
+    let mut shape = Shape::new();
+    let color = kit().c.icon_muted;
+    if let Some(area) = map.area {
+        let scale = (width / area.width.max(1.)).min(height / area.height.max(1.));
+        for mark in &map.marks {
+            let w = (mark.width * scale).clamp(1., width);
+            let h = (mark.height * scale).clamp(1., height);
+            let x = ((mark.x - area.x) * scale).clamp(0., width - w);
+            let y = ((mark.y - area.y) * scale).clamp(0., height - h) + h / 2.;
+            shape = shape.line([x, y], [x + w, y], h, LineCap::Butt, color);
+        }
+    }
+    el().key("map")
+        .size(width, height)
+        .shrink_by(0.)
+        .shape(shape)
+}
+
+fn page_picker(s: &Ink, layer: &mut Vec<El>, open: bool, trigger: El) -> El {
+    const TILE: f32 = 85.6;
+    const ADD: f32 = 58.;
+    const GAP: f32 = 2.;
+    const STRIP: &str = "page-picker-strip";
+    let k = &*kit();
+    let pages = &s.full().pages;
+    let width = (16. + (TILE + GAP) * pages.len() as f32 + ADD).min(s.view.size[0] - 16.);
+    let focus = |tx: &mut Tx, at: usize| {
+        let key = format!("page-choice/{at}");
+        tx.scroll_into_view_in(STRIP, key.clone());
+        tx.focus_when_shown(key, tx.by_keys());
+    };
+    let trigger =
+        trigger
+            .expanded(open)
+            .press_on_return()
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.open = (!open).then_some(Open::Select("page-picker"));
+                if !open {
+                    focus(tx, index(s, &s.page_id).unwrap_or_default());
+                }
+            });
+    let mut popup = Popover::new("page-picker")
+        .label(t("Pages"))
+        .open(open)
+        .trigger(trigger)
+        .focus_return_key("page")
+        .content_key("page-picker-menu")
+        .placement(Placement::TopStart)
+        .gutter(9.)
+        .width(width)
+        .padding(8.)
+        .close_on_escape(true)
+        .on_close(|s: &mut Ink| s.open = None);
+    if open {
+        let last = pages.len();
+        let tile = |i: usize, title: &str, active: bool| {
+            k.interactive(
+                col()
+                    .key(format!("page-choice/{i}"))
+                    .h(88.)
+                    .shrink_by(0.)
+                    .role("button")
+                    .label(title)
+                    .help(title)
+                    .focusable(true)
+                    .focus_selected(active)
+                    .press_on_return()
+                    .focus_ring(1.5, -1.5, k.c.border_focus)
+                    .keyboard_focus_only()
+                    .on_key(move |_: &mut Ink, e, tx| {
+                        let at = match e.key {
+                            Key::Home => 0,
+                            Key::End => last,
+                            Key::Left | Key::Up => i.checked_sub(1).unwrap_or(last),
+                            Key::Right | Key::Down => (i + 1) % (last + 1),
+                            _ => return false,
+                        };
+                        focus(tx, at);
+                        true
+                    }),
+            )
+        };
+        let mut choices = row().gap(GAP).shrink_by(0.);
+        for (i, page) in pages.iter().enumerate() {
+            let id = page.id.clone();
+            let active = id == s.page_id;
+            let base = if active {
+                ink().wet.unwrap().chosen
+            } else {
+                k.c.layer_01
+            };
+            let choice = tile(i, &page.name, active)
+                .w(TILE)
+                .px(14.)
+                .pt(16.)
+                .gap(11.)
+                .fill(base)
+                .a11y_selected(active)
+                .child(page_preview(&s.page_map(&id), TILE - 28., 32.))
+                .child(
+                    text(&page.name)
+                        .font(ink().tab_label)
+                        .color(k.c.text_muted)
+                        .truncate(),
+                )
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    s.open = None;
+                    show(s, &id);
+                    tx.focus("page", tx.by_keys());
+                });
+            choices = choices.child(wet::quiet(
+                format!("page-picker/{}", page.id),
+                wet::From::Foot,
+                base,
+                choice,
+            ));
+        }
+        let add = tile(last, t("New page"), false)
+            .w(ADD)
+            .center()
+            .child(icon(&icons::PLUS, 16.).color(k.c.icon_muted))
+            .on_press(|s: &mut Ink, tx: &mut Tx| {
+                s.open = None;
+                create(s, tx);
+                tx.focus("page", tx.by_keys());
+            });
+        popup = popup.child(
+            row()
+                .key(STRIP)
+                .w_full()
+                .h(88.)
+                .scroll_x()
+                .focus_group()
+                .child(choices.child(wet::quiet(
+                    "page-picker/new",
+                    wet::From::Foot,
+                    k.c.layer_01,
+                    add,
+                ))),
+        );
+    }
+    popup.pour_up(k, layer)
 }
 
 const ROW: f32 = 28.;
@@ -363,7 +529,13 @@ pub fn list(s: &Ink) -> El {
         |s: &Ink, i| Cow::Owned(format!("page/{}", s.full().pages[i].id)),
         |s: &Ink, i| line(s, &s.full().pages[i]),
     );
-    let add = mini_action(&icons::PLUS, "page-new");
+    let add = mini_action(&icons::PLUS, "page-new").map(|button| {
+        if ink().wet.is_some() {
+            button.size(24., 24.)
+        } else {
+            button
+        }
+    });
     col()
         .key("pages")
         .w_full()
@@ -431,11 +603,11 @@ fn line(s: &Ink, page: &Page) -> El {
             .truncate()
             .grow(1.),
     };
+    let wet = ink().wet.is_some();
     let mut out = row()
         .key(format!("page/{}", page.id))
-        .w_full()
         .h(ROW)
-        .px(EDGE)
+        .px(if wet { EDGE / 2. } else { EDGE })
         .gap(10.)
         .items_center()
         .hover_group_focus()
@@ -496,10 +668,23 @@ fn line(s: &Ink, page: &Page) -> El {
         })
         .child(small_map(&map, shown))
         .child(name);
-    out = if shown {
-        out.fill(ink().row)
+    out = if wet {
+        let base = if shown { ink().row } else { k.c.bg_base };
+        let control = out.grow(1.).min_w(0.).fill(base);
+        if s.pages.naming.as_ref().is_some_and(|n| n.page == page.id) {
+            control
+        } else {
+            wet::row(
+                format!("page/{}/{}", s.tab_id, page.id),
+                base,
+                color,
+                control,
+            )
+        }
+    } else if shown {
+        out.w_full().fill(ink().row)
     } else {
-        out.hover(k.c.hover)
+        out.w_full().hover(k.c.hover)
     };
     for other in canvas::others(s)
         .filter(|other| other.page_id == page.id)
@@ -534,7 +719,13 @@ fn line(s: &Ink, page: &Page) -> El {
                     });
                 },
             )
-            .pin(None, Some(3.), Some(EDGE - 4.), None)
+            .size(if wet { 24. } else { 22. }, if wet { 24. } else { 22. })
+            .pin(
+                None,
+                Some(if wet { 2. } else { 3. }),
+                Some(if wet { 4. } else { EDGE - 4. }),
+                None,
+            )
             .group_opacity(0., 1.),
         );
     } else {
@@ -553,7 +744,11 @@ fn line(s: &Ink, page: &Page) -> El {
                 .fill(ink().selection),
         );
     }
-    out
+    if wet {
+        row().w_full().h(ROW).px(EDGE / 2.).child(out)
+    } else {
+        out
+    }
 }
 
 fn name_field(edit: &TextEdit) -> El {
@@ -623,7 +818,7 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
                 }
             })
     };
-    Menu::new("page-menu")
+    let menu = Menu::new("page-menu")
         .label(t("Page actions"))
         .open(true)
         .at(*x, *y)
@@ -648,6 +843,6 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
             item("Delete", |s, id, _| delete(s, id))
                 .danger(true)
                 .aria_disabled(last == 0),
-        )
-        .build_overlay(&menu_kit(), layer);
+        );
+    crate::wet::pour_overlay(menu, &menu_kit(), layer);
 }

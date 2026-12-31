@@ -1,6 +1,7 @@
+use crate::widgets::Button;
 use ink_model::{Command, Conflict};
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 use serde_json::Value;
 
 use crate::{

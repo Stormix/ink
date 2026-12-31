@@ -18,14 +18,16 @@ mod smooth;
 mod svg;
 mod track;
 
-pub use boolean::{boolean,union_paths};
+pub use boolean::{boolean, union_paths};
 pub use convert::{from_bez, to_bez};
 pub use edit::{edit, insert_edits};
 pub use freehand::freehand;
 pub use geometry::{Nearest, bounds, nearest, refit, reverse, scale, translate};
 pub use live::{Operand, combine, flatten, placed_box};
 pub use operation::{Operation, Outcome, PointRef, operate};
-pub use shape::{arc, curves, fit_radii, from_view, outline, polygon, radii, sized, to_view};
+pub use shape::{
+    arc, curves, fit_radii, from_view, outline, outlined, polygon, radii, sized, to_view,
+};
 pub use smooth::{eases, smooth_box};
 pub use svg::{parse, to_svg};
 pub use track::{Spot, Track, guide};

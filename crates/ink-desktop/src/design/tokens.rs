@@ -1,6 +1,7 @@
 //! Variables on the controls themselves: what a field follows, the list to choose from, and
 //! unlinking it.
 
+use crate::wet::Pours;
 use std::{collections::BTreeSet, rc::Rc};
 
 use ink_model::{
@@ -354,7 +355,7 @@ fn popover(
         body = body.child(foot);
         popover = popover.child(body);
     }
-    popover.build(&kit(), layer)
+    popover.pour_left(&kit(), layer)
 }
 
 const SEARCH: &str = "tokens/search";

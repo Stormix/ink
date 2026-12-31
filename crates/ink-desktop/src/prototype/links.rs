@@ -1,16 +1,23 @@
 //! Links between screens on the canvas. A selection narrows them to its own, so a large flow stays
 //! readable.
 
+mod create;
+mod preview;
+mod stream;
+
+pub(super) use preview::panel as preview;
+
 use ink_model::{
-    Action, CLICK, HOVER, Interaction, Kind, Node, Open as Entry, PRESS, Rect, TRIGGERS, Transition,
+    Action, CLICK, HOVER, Interaction, Kind, Motion, Node, Open as Entry, PRESS, Rect, TRIGGERS,
+    Transition,
 };
 use rune::{Color, Drag, El, LineCap, Path, Phase, PointerButton, Shape, Tx, el, row, text};
+use serde_json::json;
 
-use super::set_trigger;
 use crate::{
     geometry::contains,
     settings::{t, tf},
-    state::{Ink, Tool},
+    state::{Ink, Tool, new_id, patch},
     theme::{ink, kit, opposite},
 };
 
@@ -31,12 +38,47 @@ pub struct Wire {
     from: String,
     at: [f32; 2],
     over: Option<String>,
+    sheet: Option<Rect>,
+    since: f64,
     base: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Animation {
+    hover: Option<String>,
+    phase: f32,
+    now: f64,
+    preview: preview::Preview,
+}
+
+pub(super) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    s.ext.prototype.links.now = now;
+    if !s.ext.prototype.shown || s.at_home {
+        s.ext.prototype.links.hover = None;
+    }
+    let active = is_active(s)
+        && ink().wet.is_some()
+        && !s.at_home
+        && !crate::settings::reduced_motion()
+        && (s.ext.prototype.wire.is_some() || s.ext.prototype.links.hover.is_some());
+    if active {
+        s.ext.prototype.links.phase = (now * 52. % 30.) as f32;
+        tx.wake_at(now);
+    }
+    preview::poll(s, now, tx) || (active && !crate::chrome::refresh_canvas(s))
+}
+
+pub fn cancel_drag(s: &mut Ink) -> bool {
+    s.ext.prototype.wire.take().is_some()
 }
 
 pub enum End {
     /// A frame on this page.
-    Frame(Rect),
+    Frame {
+        bounds: Rect,
+        source: String,
+        label: String,
+    },
     /// A name beside the layer, and the layer that pressing it shows.
     Name(String, Option<String>),
     /// What is gone.
@@ -84,7 +126,8 @@ fn handle(s: &Ink) -> Option<(&str, [f32; 2])> {
 }
 
 fn is_near(at: [f32; 2], place: [f32; 2]) -> bool {
-    (at[0] - place[0]).hypot(at[1] - place[1]) <= REACH
+    let reach = if ink().wet.is_some() { 18. } else { REACH };
+    (at[0] - place[0]).hypot(at[1] - place[1]) <= reach
 }
 
 /// Follows the pointer over the handle. True when it moved on or off it.
@@ -127,11 +170,15 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
                 .map(|(id, _)| id.to_owned());
             let Some(from) = from else { return false };
             tx.blur();
-            s.finish_drafts();
+            if !s.finish_drafts() {
+                return true;
+            }
             s.ext.prototype.wire = Some(Wire {
                 from,
                 at,
                 over: None,
+                sheet: None,
+                since: tx.clock(),
                 base: s.revision(),
             });
             true
@@ -145,15 +192,25 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
             }
             wire.at = at;
             let dragged = d.dx.hypot(d.dy) >= SLOP;
-            wire.over = dragged.then(|| screen_at(s, at, &wire.from)).flatten();
+            let over = dragged.then(|| screen_at(s, at, &wire.from)).flatten();
+            if wire.over != over || (wire.sheet.is_none() && over.is_none()) {
+                wire.since = tx.clock();
+            }
+            wire.over = over;
+            wire.sheet = None;
+            if dragged && wire.over.is_none() {
+                wire.sheet = create::spot(s, &wire.from, at);
+            }
             if phase == Phase::Move {
                 s.ext.prototype.wire = Some(wire);
             } else if let Some(to) = wire.over.take() {
-                connect(s, &wire, to);
+                connect(s, &wire, to, None, tx);
+            } else if let Some(rect) = wire.sheet {
+                connect(s, &wire, new_id("frame"), Some(rect), tx);
             } else if dragged {
                 s.say(
                     t("No link made"),
-                    t("Drop it on another frame. For other pages, use Prototype in the inspector"),
+                    t("Drop it on another sheet or on empty canvas"),
                 );
             } else {
                 // The handle can sit over a neighbour, which a click should still select.
@@ -164,9 +221,19 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
     }
 }
 
-fn connect(s: &mut Ink, wire: &Wire, to: String) {
+fn connect(s: &mut Ink, wire: &Wire, to: String, sheet: Option<Rect>, tx: &mut Tx) {
     let name = |s: &Ink, id: &str| s.shown().node(id).map_or(String::new(), |n| n.name.clone());
-    let label = tf("Link {0} to {1}", &[&name(s, &wire.from), &name(s, &to)]);
+    let (label, mut commands) = if let Some(rect) = sheet {
+        let Some(commands) = create::commands(s, &wire.from, &to, rect) else {
+            return;
+        };
+        (t("Create linked sheet").to_owned(), commands)
+    } else {
+        (
+            tf("Link {0} to {1}", &[&name(s, &wire.from), &name(s, &to)]),
+            vec![],
+        )
+    };
     let own = s.shown().node(&wire.from);
     let own = own.and_then(|node| node.design.interactions.get(CLICK)?.known().cloned());
     let mut interaction = own.unwrap_or_else(|| Interaction {
@@ -184,7 +251,20 @@ fn connect(s: &mut Ink, wire: &Wire, to: String) {
         Some(end) => *end = to,
         None => {
             // Going back or changing a variant was all it did.
-            let transition = Transition::default();
+            let transition = if ink().wet.is_some() {
+                let (kind, ms) = if sheet.is_some() {
+                    (Motion::Morph, 650.)
+                } else {
+                    (Motion::Ink, 700.)
+                };
+                Transition {
+                    kind,
+                    ms,
+                    ..Transition::default()
+                }
+            } else {
+                Transition::default()
+            };
             let go = Interaction::go(to, transition).actions;
             let sets = |step: &Entry<Action>| {
                 matches!(step, Entry::Known(Action::Set(_) | Action::When(_)))
@@ -193,8 +273,16 @@ fn connect(s: &mut Ink, wire: &Wire, to: String) {
             interaction.actions.extend(go);
         }
     }
-    let place = (wire.from.as_str(), CLICK);
-    set_trigger(s, wire.base, place, &label, Some(interaction));
+    let design = json!({ "interactions": { CLICK: interaction } });
+    commands.extend(s.set(&wire.from, patch([("design", design)])));
+    if s.apply_from(wire.base, &label, commands) {
+        crate::chrome::show_design(s);
+        tx.scroll_into_view(if ink().wet.is_some() && sheet.is_some() {
+            "prototype-link-preview"
+        } else {
+            "prototype-click"
+        });
+    }
 }
 
 /// Makes sure that switching links on is seen to do something.
@@ -202,6 +290,18 @@ pub fn shown(s: &mut Ink) {
     // Only the select tool has the handle that starts a link.
     if s.tool != Tool::Select {
         crate::canvas::set_tool(s, Tool::Select);
+    }
+    if ink().wet.is_some()
+        && s.following.is_none()
+        && s.view.camera.zoom > 0.76
+        && let Some(bounds) = s.bounds(&s.shown().document.roots)
+    {
+        let [x, y, w, h] = s.view.rect(bounds);
+        let [left, top, right, bottom] = s.insets();
+        if x < left || y < top || x + w > s.view.size[0] - right || y + h > s.view.size[1] - bottom
+        {
+            s.zoom_to(None, 0.76);
+        }
     }
     let items = s.shown().scene.items.iter().filter(|item| item.visible);
     let all: Vec<_> = items
@@ -212,7 +312,7 @@ pub fn shown(s: &mut Ink) {
         return;
     }
     let next = if all.is_empty() {
-        "Select a layer in a frame, then drag its round handle to another frame"
+        "Drag a layer’s round handle to another sheet, or to empty canvas to make one"
     } else {
         "Select a component to see what it shows on hover and press"
     };
@@ -225,16 +325,23 @@ pub(super) fn entries(node: &Node) -> impl Iterator<Item = (&'static str, &Entry
     all.filter_map(|trigger| Some((*trigger, node.design.interactions.get(*trigger)?)))
 }
 
-/// The links to show: those of the selection, of everything in it and to it. Without any, and
-/// without a handle to start one, every link on the page.
+/// A selection shows its own links, including those inside it and leading to it.
 pub fn wires(s: &Ink) -> Vec<(Rect, End)> {
     if !s.ext.prototype.shown || s.writing.is_some() || s.ext.prototype.wire.is_some() {
         return vec![];
     }
     // With nothing selected, a page full of buttons would drown in what each of them shows.
     let quiet = |_: &str, trigger: &str, _: &Entry<Interaction>| trigger == CLICK;
+    let all = || {
+        let links = wires_of(s, &quiet);
+        if ink().wet.is_some() && links.len() > 12 {
+            vec![]
+        } else {
+            links
+        }
+    };
     if s.selection.is_empty() {
-        return wires_of(s, &quiet);
+        return all();
     }
     let chosen = |id: &str| s.selection.iter().any(|chosen| chosen == id);
     // A screen shows where its layers lead, and only a layer itself what it looks like.
@@ -248,7 +355,7 @@ pub fn wires(s: &Ink) -> Vec<(Rect, End)> {
             })
     });
     if own.is_empty() && handle(s).is_none() {
-        wires_of(s, &quiet)
+        all()
     } else {
         own
     }
@@ -268,7 +375,7 @@ fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
         }
         for action in entry.known().map_or(&[][..], |entry| &entry.actions) {
             let end = match action.known() {
-                Some(Action::Go { to, .. }) => end(s, id, to),
+                Some(Action::Go { to, transition }) => end(s, id, to, transition.known()),
                 Some(Action::Back {}) => End::Name(t("Back").into(), None),
                 Some(Action::Change { to, .. }) => match super::variant_name(s.full(), to) {
                     Some(name) => {
@@ -281,7 +388,9 @@ fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
                     }
                     None => End::Broken("Variant deleted"),
                 },
-                Some(Action::Open(overlay) | Action::Toggle(overlay)) => end(s, id, &overlay.to),
+                Some(Action::Open(overlay) | Action::Toggle(overlay)) => {
+                    end(s, id, &overlay.to, None)
+                }
                 Some(Action::Close {}) => End::Name(t("Close").into(), None),
                 Some(Action::Set(set)) => End::Name(tf("Set {0}", &[&set.value]), None),
                 Some(Action::When(_)) => End::Name(t("Depends on values").into(), None),
@@ -300,7 +409,7 @@ fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
     out
 }
 
-fn end(s: &Ink, from: &str, to: &str) -> End {
+fn end(s: &Ink, from: &str, to: &str, transition: Option<&Transition>) -> End {
     let Some(node) = s.full().nodes.get(to).filter(|_| s.full().is_screen(to)) else {
         return End::Broken("Screen deleted");
     };
@@ -312,7 +421,18 @@ fn end(s: &Ink, from: &str, to: &str) -> End {
             let name = tf("{0} (hidden)", &[&node.name]);
             return End::Name(name, Some(to.into()));
         }
-        return End::Frame(item.bounds);
+        let label = match transition {
+            Some(transition) if transition.kind != Motion::Instant => {
+                let name = super::inspect::motion_name(transition.kind);
+                format!("{}, {} s", t(name), transition.ms / 1000.)
+            }
+            _ => node.name.clone(),
+        };
+        return End::Frame {
+            bounds: item.bounds,
+            source: from.to_owned(),
+            label,
+        };
     }
     let page = s.full().page_of(to);
     let page = page.and_then(|id| s.full().pages.iter().find(|page| page.id == id));
@@ -358,9 +478,15 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
     for (from, end) in wires {
         let from = *from;
         match end {
-            End::Frame(to) => {
-                let (from, to) = ends(s, from, *to);
-                shape = arrow(shape, from, to, color);
+            End::Frame { bounds, source, .. } => {
+                let (a, b) = ends(s, from, *bounds);
+                shape = if let Some(wet) = ink.wet {
+                    let active = s.ext.prototype.links.hover.as_deref() == Some(source.as_str());
+                    let route = stream::Route::between(s, from, *bounds);
+                    route.draw(s, shape, wet, active)
+                } else {
+                    arrow(shape, a, b, color)
+                };
             }
             End::Name(..) | End::Broken(_) => {
                 let [x, y, w, h] = s.view.rect(from);
@@ -381,11 +507,24 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
         let start = start.map_or(place, |[x, y, w, h]| {
             [if wire.at[0] >= x + w / 2. { x + w } else { x }, y + h / 2.]
         });
-        if let Some(target) = wire.over.as_ref().and_then(|id| s.shown().item(id)) {
-            let [x, y, w, h] = s.view.rect(target.bounds);
+        if let Some(bounds) = wire
+            .over
+            .as_ref()
+            .and_then(|id| s.shown().item(id))
+            .map(|item| item.bounds)
+            .or(wire.sheet)
+        {
+            let [x, y, w, h] = s.view.rect(bounds);
             let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-            let filled = shape.rect([x, y, w, h], ink.selection_fill);
-            shape = crate::overlay::outline(filled, corners, 2., color);
+            if let Some(wet) = ink.wet {
+                shape = stream::target(s, shape, wire, corners, wet);
+            } else {
+                let filled = shape.rect([x, y, w, h], ink.selection_fill);
+                shape = crate::overlay::outline(filled, corners, 2., color);
+            }
+        }
+        if let Some(wet) = ink.wet {
+            return stream::Route::direct(start, wire.at).draw(s, shape, wet, true);
         }
         // Faint until it is over something it can link to.
         let faint = wire.over.is_none();
@@ -403,6 +542,14 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
         HANDLE
     };
     let [x, y] = place;
+    if let Some(wet) = ink.wet {
+        let r = if s.ext.prototype.near { 8. } else { 7. };
+        let circle = |r: f32| [x - r, y - r, 2. * r, 2. * r];
+        return shape
+            .rounded_rect(circle(r + 3.), r + 3., wet.edge.alpha(0.35))
+            .rounded_rect(circle(r), r, wet.blue)
+            .rounded_rect(circle(3.), 3., kit().c.white);
+    }
     let arm = size / 4.;
     crate::appearance::knob(shape, place, size, true, color, ink.handle)
         .line([x - arm, y], [x + arm, y], 1.5, LineCap::Round, ink.handle)
@@ -413,12 +560,38 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
 pub fn labels(s: &Ink, wires: &[(Rect, End)]) -> Vec<El> {
     let k = kit();
     let mut out: Vec<El> = vec![];
+    out.extend(super::fold::marker(s));
+    if is_active(s) {
+        if let Some(wire) = &s.ext.prototype.wire {
+            if let Some(sheet) = wire.sheet {
+                let [x, y, ..] = s.view.rect(sheet);
+                out.push(
+                    text(t("New sheet"))
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_base)
+                        .absolute(x, y - 20.)
+                        .inert(),
+                );
+            }
+        } else if ink().wet.is_some() {
+            super::start::labels(s, &mut out);
+        }
+    }
     let mut taken: Vec<[f32; 2]> = vec![];
     let own = handle(s).map(|(id, _)| id.to_owned());
     for (index, (from, end)) in wires.iter().enumerate() {
         let from = *from;
         let (name, to, broken) = match end {
-            End::Frame(_) => continue,
+            End::Frame {
+                bounds,
+                source,
+                label,
+            } => {
+                if ink().wet.is_some() {
+                    out.push(stream::Route::between(s, from, *bounds).tag(s, index, source, label));
+                }
+                continue;
+            }
             End::Name(name, to) => (name.as_str(), to.clone(), false),
             End::Broken(what) => (t(what), None, true),
         };

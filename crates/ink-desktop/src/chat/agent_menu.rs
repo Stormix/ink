@@ -3,6 +3,7 @@ use super::{
     picker::{self, Page, Picker},
     timeline,
 };
+use crate::wet::Pours;
 use crate::{
     extensions, icons,
     icons::icon,
@@ -13,6 +14,8 @@ use crate::{
 };
 use rune::{El, Icon, Key, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Placement, Popover};
+
+mod roster;
 
 const CONTENT: &str = "chat/agent-settings";
 
@@ -29,7 +32,7 @@ pub(super) fn mark(s: &Ink, thread: &Thread) -> El {
     thread
         .actor(s)
         .mark()
-        .size(20., 8.)
+        .size(20., if ink().wet.is_some() { 20. } else { 8. })
         .help_anchor("chat/composer")
         .help_above()
 }
@@ -99,20 +102,33 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
         format!("{who}, {model}, {}", t(access.label()))
     };
     let compact = width < 110.;
+    let wet = ink().wet.is_some();
     let mut trigger = row()
         .w_full()
-        .h(28.)
-        .px(if compact { 0. } else { 4. })
-        .gap(if compact { 2. } else { 4. })
+        .h(if wet { 32. } else { 28. })
+        .px(if wet && width >= 70. {
+            8.
+        } else if compact {
+            0.
+        } else {
+            4.
+        })
+        .gap(if wet {
+            6.
+        } else if compact {
+            2.
+        } else {
+            4.
+        })
         .items_center()
-        .children(status.map(|glyph| {
+        .children(status.filter(|_| !wet).map(|glyph| {
             icon(glyph, 14.)
                 .color(k.c.icon_base)
                 .help(t(access.label()))
                 .help_anchor("chat/composer")
                 .help_above()
         }))
-        .child(mark(s, thread))
+        .children((!wet).then(|| mark(s, thread)))
         .child(
             text(name(s, thread))
                 .font(k.ty.ui_medium)
@@ -122,7 +138,7 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
                 .shrink()
                 .truncate(),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
+        .child(icon(&icons::CHEVRON_DOWN, if wet { 10. } else { 12. }).color(k.c.icon_muted));
     if picker.is_some() {
         trigger = trigger.fill(k.c.hover);
     } else {
@@ -138,7 +154,15 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
             if s.chat.picker.is_some() {
                 close(s, tx)
             } else {
-                open(s, Page::Agent, tx)
+                open(
+                    s,
+                    if ink().wet.is_some() {
+                        Page::Roster
+                    } else {
+                        Page::Agent
+                    },
+                    tx,
+                )
             }
         });
     let mut popup = Popover::new("chat/model")
@@ -148,9 +172,17 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
         .open(picker.is_some())
         .anchor_key("chat/composer")
         .placement(Placement::Top)
-        .gutter(8.)
+        .gutter(if wet { 10. } else { 8. })
         .padding(0.)
-        .width(248.)
+        .width(
+            if wet && picker.is_some_and(|p| matches!(p.page, Page::Roster)) {
+                240.
+            } else if wet && picker.is_some_and(|p| matches!(p.page, Page::Access)) {
+                panel::menu_width(s, 420.)
+            } else {
+                248.
+            },
+        )
         .surface_fill(k.c.layer_01)
         .non_blocking_dismiss(thread.sending())
         .exclude_anchor_press(false)
@@ -174,16 +206,24 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
         });
     if let Some(p) = picker {
         popup = popup.child(match &p.page {
+            Page::Roster if wet => roster::view(s, thread),
+            Page::Roster => overview(s, thread),
             Page::Agent => overview(s, thread),
             Page::Access => access_menu(s, thread),
             Page::Usage | Page::NearLimit => usage(s, thread, matches!(p.page, Page::NearLimit)),
             _ => picker::content(s, thread, p),
         });
     }
-    let target: f32 = if status.is_some() { 110. } else { 88. };
+    let target: f32 = if wet {
+        32. + 7. * name(s, thread).chars().count() as f32
+    } else if status.is_some() {
+        110.
+    } else {
+        88.
+    };
     popup
-        .build(&menu_kit(), layer)
-        .w(target.min(width))
+        .pour_up(&menu_kit(), layer)
+        .w(target.min(width.max(0.)))
         .min_w(0.)
         .shrink()
 }
@@ -310,7 +350,9 @@ fn overview(s: &Ink, thread: &Thread) -> El {
     let state = &s.ext.settings.t3;
     let provider = &thread.provider;
     let title = name(s, thread);
-    let head = if busy {
+    let head = if ink().wet.is_some() {
+        header(title, |s, tx| open(s, Page::Roster, tx))
+    } else if busy {
         header(title, close)
     } else {
         row()
@@ -394,6 +436,30 @@ fn overview(s: &Ink, thread: &Thread) -> El {
             },
         ));
     }
+    if ink().wet.is_some() {
+        body = body
+            .child(item("chat/skill", t("Use a skill"), "/", true, |s, tx| {
+                super::mentions::begin(s, tx, true)
+            }))
+            .child(item(
+                "chat/comments",
+                t("Canvas comments…"),
+                "",
+                true,
+                super::comments::open,
+            ))
+            .child(item(
+                "chat/plan",
+                t(if thread.planning {
+                    "Exit plan"
+                } else {
+                    "Plan with a team"
+                }),
+                "",
+                editable,
+                panel::plan,
+            ));
+    }
     let hint = if !lead {
         "Choose the lead chat to change settings."
     } else if busy {
@@ -420,7 +486,156 @@ fn overview(s: &Ink, thread: &Thread) -> El {
                 .pt(4.),
         );
     }
-    sheet(s, head, body, if busy { 214. } else { 260. })
+    let extra = if ink().wet.is_some() { 84. } else { 0. };
+    sheet(s, head, body, extra + if busy { 214. } else { 260. })
+}
+
+fn apply_access(s: &mut Ink, tx: &mut Tx, id: u64, level: Access) {
+    let roster = s
+        .chat
+        .picker
+        .as_ref()
+        .is_some_and(|p| matches!(p.page, Page::Roster));
+    if !s
+        .chat
+        .picker
+        .as_ref()
+        .is_some_and(|p| p.thread == id && matches!(p.page, Page::Access | Page::Roster))
+    {
+        return;
+    }
+    let Some(thread) = s.chat.threads.first().filter(|thread| thread.id == id) else {
+        return;
+    };
+    if s.server.is_none()
+        || thread.parent.is_some()
+        || (thread.limited(&s.access) && level >= Access::Propose)
+    {
+        return;
+    }
+    if roster && (thread.sending() || thread.pending_previews()) {
+        return open(s, Page::Access, tx);
+    }
+    if level != thread.access {
+        if level >= Access::Propose {
+            settings::change(|p| p.chat_edits = level == Access::Edit);
+        }
+        s.chat.change_access(level);
+    }
+    if !roster {
+        close(s, tx);
+    }
+}
+
+fn access_choices(s: &Ink, thread: &Thread, effective: Access) -> El {
+    const LEVELS: [Access; 3] = [Access::Review, Access::Propose, Access::Edit];
+    let k = &*menu_kit();
+    let id = thread.id;
+    let width = ((panel::menu_width(s, 420.) - 32.) / 3.).floor();
+    let pair = thread
+        .actor(s)
+        .pair
+        .unwrap_or_else(|| ink().wet.unwrap().agent(&thread.provider.name));
+    let preview = s
+        .chat
+        .picker
+        .as_ref()
+        .and_then(|p| p.access_preview)
+        .unwrap_or(effective);
+    let limited = thread.limited(&s.access);
+    let mut group = row().w_full().gap(6.).justify_center();
+    for (index, level) in LEVELS.into_iter().enumerate() {
+        let disabled = limited && level >= Access::Propose;
+        let selected = effective == level;
+        let hint = t(match level {
+            Access::Review => "View the canvas",
+            Access::Propose => "You approve each edit",
+            Access::Edit => "Edits apply at once",
+            Access::Off => unreachable!(),
+        });
+        let label = t(level.label());
+        let cell = keyboard_button(k.interactive(col().w(width).shrink_by(0.)))
+            .role("radio")
+            .key(level.label())
+            .checked(selected)
+            .label(label)
+            .help(hint)
+            .description(hint)
+            .child(super::access_tank(
+                format!("chat/access/{id}/{index}"),
+                pair,
+                index + 1,
+                preview as usize,
+                [width, 78.],
+            ))
+            .child(
+                row()
+                    .w_full()
+                    .h(28.)
+                    .center()
+                    .gap(3.)
+                    .fill(if selected { ink().row } else { k.c.layer_01 })
+                    .children(selected.then(|| check(true)))
+                    .child(
+                        text(label)
+                            .font(k.ty.ui_medium)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate()
+                            .help_when_truncated(label),
+                    ),
+            )
+            .on_press(move |s: &mut Ink, tx: &mut Tx| apply_access(s, tx, id, level))
+            .on_drag(move |s: &mut Ink, d: &mut rune::Drag, tx| {
+                let Some(p) = s
+                    .chat
+                    .picker
+                    .as_mut()
+                    .filter(|p| p.thread == id && matches!(p.page, Page::Access))
+                else {
+                    return;
+                };
+                let x = d.x + index as f32 * (width + 6.);
+                let position = (x / (width + 6.)).floor();
+                let target = LEVELS.get(position as usize).copied().filter(|level| {
+                    !d.cancelled()
+                        && x >= 0.
+                        && x % (width + 6.) <= width
+                        && (0. ..=d.h).contains(&d.y)
+                        && (!limited || *level == Access::Review)
+                });
+                if d.phase == rune::Phase::Up {
+                    p.access_preview = None;
+                    if let Some(level) = target {
+                        apply_access(s, tx, id, level);
+                    }
+                } else {
+                    p.access_preview = target;
+                }
+            })
+            .disabled(disabled);
+        group = group.child(cell);
+    }
+    let private = effective == Access::Off;
+    col().w_full().gap(8.).child(group).child(
+        keyboard_button(k.interactive(row().h(32.).w_full().items_center().px(10.).gap(6.)))
+            .key(Access::Off.label())
+            .role("radio")
+            .checked(private)
+            .label(t(Access::Off.label()))
+            .description(t("Keep the canvas private"))
+            .child(check(private))
+            .child(text(t(Access::Off.label())).font(k.ty.ui_medium))
+            .child(
+                text(t("Keep the canvas private"))
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate(),
+            )
+            .on_press(move |s: &mut Ink, tx: &mut Tx| apply_access(s, tx, id, Access::Off)),
+    )
 }
 
 fn access_menu(s: &Ink, thread: &Thread) -> El {
@@ -440,74 +655,62 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
         .font(k.ty.ui)
         .color(k.c.text_muted)
         .px(10.)
-        .h(30.)
+        .h(if ink().wet.is_some() { 40. } else { 30. })
         .wrap(),
     );
-    for (level, detail) in [
-        (Access::Edit, "Edits apply at once"),
-        (Access::Propose, "You approve each edit"),
-        (Access::Review, "View the canvas"),
-        (Access::Off, "Keep the canvas private"),
-    ] {
-        let selected = level == effective;
-        let disabled = limited && level >= Access::Propose;
-        let (fg, detail_fg) = if disabled {
-            (ink().context.text_off, ink().context.text_off)
-        } else if selected {
-            (ink().on_row, ink().on_row)
-        } else {
-            (k.c.text_base, k.c.text_muted)
-        };
-        let mut line = row()
-            .w_full()
-            .h(46.)
-            .px(10.)
-            .gap(8.)
-            .items_center()
-            .child(check(selected))
-            .child(
-                col()
-                    .min_w(0.)
-                    .grow(1.)
-                    .gap(2.)
-                    .child(
-                        text(t(level.label()))
-                            .font(k.ty.ui_medium)
-                            .color(fg)
-                            .truncate(),
-                    )
-                    .child(text(t(detail)).font(k.ty.ui).color(detail_fg).truncate()),
+    let id = thread.id;
+    if ink().wet.is_some() {
+        body = body.child(access_choices(s, thread, effective).mt(8.));
+    } else {
+        for (level, detail) in [
+            (Access::Edit, "Edits apply at once"),
+            (Access::Propose, "You approve each edit"),
+            (Access::Review, "View the canvas"),
+            (Access::Off, "Keep the canvas private"),
+        ] {
+            let selected = level == effective;
+            let disabled = limited && level >= Access::Propose;
+            let (fg, detail_fg) = if disabled {
+                (ink().context.text_off, ink().context.text_off)
+            } else if selected {
+                (ink().on_row, ink().on_row)
+            } else {
+                (k.c.text_base, k.c.text_muted)
+            };
+            let mut line = row()
+                .w_full()
+                .h(46.)
+                .px(10.)
+                .gap(8.)
+                .items_center()
+                .child(check(selected))
+                .child(
+                    col()
+                        .min_w(0.)
+                        .grow(1.)
+                        .gap(2.)
+                        .child(
+                            text(t(level.label()))
+                                .font(k.ty.ui_medium)
+                                .color(fg)
+                                .truncate(),
+                        )
+                        .child(text(t(detail)).font(k.ty.ui).color(detail_fg).truncate()),
+                );
+            if selected {
+                line = line.fill(ink().row);
+            }
+            body = body.child(
+                keyboard_button(k.interactive(line))
+                    .key(level.label())
+                    .role("button")
+                    .label(t(level.label()))
+                    .description(t(detail))
+                    .a11y_selected(selected)
+                    .on_press(move |s: &mut Ink, tx: &mut Tx| apply_access(s, tx, id, level))
+                    .disabled(disabled),
             );
-        if selected {
-            line = line.fill(ink().row);
         }
-        body = body.child(
-            keyboard_button(k.interactive(line))
-                .key(level.label())
-                .role("button")
-                .label(t(level.label()))
-                .description(t(detail))
-                .a11y_selected(selected)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    let Some(thread) = s.chat.threads.first() else {
-                        return;
-                    };
-                    if s.server.is_none()
-                        || thread.parent.is_some()
-                        || (thread.limited(&s.access) && level >= Access::Propose)
-                    {
-                        return;
-                    }
-                    if level != thread.access {
-                        if level >= Access::Propose {
-                            settings::change(|p| p.chat_edits = level == Access::Edit);
-                        }
-                        s.chat.change_access(level);
-                    }
-                    close(s, tx);
-                })
-                .disabled(disabled),
-        );
     }
     if limited {
         let session = thread.grant.is_some();

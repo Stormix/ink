@@ -11,6 +11,7 @@ mod start;
 
 pub(crate) use activity::poll_activity;
 use layout::{Layout, Wing};
+pub(crate) use start::{create_sheet, reset_sheet_picker, sheet_picker};
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,9 +20,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::widgets::Button;
 use ink_owner::{Entry, Place, Recovery, Sort, explain};
 use rune::{El, Image, ImageCache, ScrollSpec, TextEdit, Tx, col, el};
-use rune_kit::{Button, Menu, MenuItem};
+use rune_kit::{Menu, MenuItem};
 
 use crate::{
     brand, files,
@@ -117,20 +119,24 @@ impl Home {
     }
 
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let resized = self.scale != tx.scale();
+        let mut changed = self.scale != tx.scale();
         self.scale = tx.scale();
+        if ink().wet.is_some() {
+            changed |= self.start.poll(now, tx);
+            changed |= self.activity.poll_day(now, tx);
+        }
         if self.searched && self.loaded {
-            return resized;
+            return changed;
         }
         let due = match self.first_load {
             FirstLoad::Starting => now + PLACEHOLDER_DELAY,
             FirstLoad::Waiting(due) => due,
-            FirstLoad::Slow => return resized,
+            FirstLoad::Slow => return changed,
         };
         if now < due {
             self.first_load = FirstLoad::Waiting(due);
             tx.wake_at(due);
-            return resized;
+            return changed;
         }
         self.first_load = FirstLoad::Slow;
         true
@@ -260,46 +266,62 @@ fn read_details(s: &mut Ink) {
 }
 
 fn read_entries(s: &mut Ink, library: ink_owner::Library, read: u64) {
-    let known: Vec<PathBuf> = s.home.pictures.keys().cloned().collect();
     s.link.run(
-        move || {
-            guard(|| {
-                let entries = library.entries()?;
-                let pictures: Pictures = entries
-                    .iter()
-                    .filter_map(|entry| entry.thumbnail.clone())
-                    .filter(|path| !known.contains(path))
-                    .filter_map(|path| std::fs::read(&path).ok().map(|bytes| (path, bytes)))
-                    .collect();
-                Ok((entries, pictures))
-            })
-        },
-        move |s, found: anyhow::Result<(Vec<Entry>, Pictures)>, _| {
+        move || guard(|| library.entries()),
+        move |s, found, _| {
             if s.home.reads != read {
                 return;
             }
             s.home.reading_entries = false;
             s.home.loaded = true;
             match found {
-                Ok((entries, pictures)) => {
+                Ok(entries) => {
                     let home = &mut s.home;
-                    for (path, bytes) in pictures {
-                        let image = home.images.load(bytes);
-                        home.pictures.insert(path, image);
-                    }
-                    home.pictures.retain(|path, _| {
-                        entries
-                            .iter()
-                            .any(|entry| entry.thumbnail.as_ref() == Some(path))
-                    });
                     home.entry_error = None;
                     home.entries = entries;
                     home.activity.invalidate();
                     arrange(s);
+                    read_thumbnails(s, read);
                 }
                 Err(error) => s.home.entry_error = Some(explain(&error)),
             }
         },
+    );
+}
+
+fn read_thumbnails(s: &mut Ink, read: u64) {
+    let home = &mut s.home;
+    let mut visible = HashSet::new();
+    let missing: Vec<_> = home
+        .entries
+        .iter()
+        .filter_map(|entry| entry.thumbnail.as_ref())
+        .filter(|path| visible.insert(*path) && !home.pictures.contains_key(*path))
+        .cloned()
+        .collect();
+    home.pictures.retain(|path, _| visible.contains(path));
+    if missing.is_empty() {
+        return;
+    }
+    let link = s.link.clone();
+    s.link.run(
+        move || {
+            for batch in missing.chunks(12) {
+                let pictures: Pictures = batch
+                    .iter()
+                    .filter_map(|path| std::fs::read(path).ok().map(|bytes| (path.clone(), bytes)))
+                    .collect();
+                link.post(Box::new(move |s, _| {
+                    if s.home.reads == read {
+                        for (path, bytes) in pictures {
+                            let image = s.home.images.load(bytes);
+                            s.home.pictures.insert(path, image);
+                        }
+                    }
+                }));
+            }
+        },
+        |_, (), _| {},
     );
 }
 
@@ -376,7 +398,14 @@ pub fn discard_message(s: &Ink, id: &str) -> String {
 
 pub fn placement(s: &Ink) -> Layout {
     let [w, h] = s.view.size;
-    Layout::new(w.max(760.), h.max(480.), s.home.show_chats)
+    let mut at = Layout::new(w.max(760.), h.max(480.), s.home.show_chats);
+    if ink().wet.is_some() && w < 1260. {
+        at.left = 16.;
+        at.width = w.max(760.) - 32.;
+        at.columns = 2;
+        at.card = ((at.width - at.gap) / 2.).floor();
+    }
+    at
 }
 
 pub fn toggle_chats(s: &mut Ink, tx: &mut Tx) {
@@ -497,15 +526,17 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .scroll_margin(crate::theme::space::TIGHT)
         .items_center()
         .child(page);
+    let wet = ink().wet.is_some();
+    let (content_top, scroll_top) = if wet { (72., 115.) } else { (70., layout::TOP) };
     let content = col()
         .key("designs")
-        .absolute(at.left, 70.)
-        .size(at.width, height - 70.)
-        .gap(14.)
+        .absolute(at.left, content_top)
+        .size(at.width, height - content_top)
+        .gap(scroll_top - content_top - 28.)
         .child(designs::toolbar(s, layer, at))
         .child(
             el().w_full()
-                .h(height - layout::TOP)
+                .h(height - scroll_top)
                 .child(k.scroll_bar(body)),
         );
     if s.open.is_none() && !modal(s) {
@@ -558,7 +589,7 @@ fn entry_menu(s: &Ink, layer: &mut Vec<El>) {
             },
         )),
     };
-    menu.build_overlay(&menu_kit(), layer);
+    crate::wet::pour_overlay(menu, &menu_kit(), layer);
 }
 
 /// How long ago a Unix time in milliseconds was.

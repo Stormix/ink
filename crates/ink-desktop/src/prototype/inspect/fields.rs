@@ -6,8 +6,9 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
+use crate::widgets::Button;
 use rune::{El, Key, TextEdit, Tx, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use crate::{
     settings::t,

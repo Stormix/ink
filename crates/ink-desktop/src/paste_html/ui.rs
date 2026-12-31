@@ -1,10 +1,11 @@
 use super::*;
+use crate::widgets::Button;
 use crate::{
     settings::{t, tn},
     theme::{kit, space},
 };
 use rune::{El, ScrollSpec, SurfaceFit, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, TextArea};
+use rune_kit::{ButtonVariant, ControlSize, Dialog, TextArea};
 use serde_json::Value;
 
 type Press = fn(&mut Ink, &mut Tx);

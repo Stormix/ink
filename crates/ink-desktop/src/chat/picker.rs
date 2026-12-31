@@ -3,6 +3,7 @@ use super::{
     agent_menu::{action, back, check, close, header, item, sheet},
     handoff, t3,
 };
+use crate::widgets::Button;
 use crate::{
     icons,
     icons::icon,
@@ -16,7 +17,7 @@ use ink_provider::{
     models::{Choice, Model, Options, Setting},
 };
 use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, TextInput};
+use rune_kit::{ButtonVariant, TextInput};
 
 const SEARCH: &str = "models/search";
 const LIST: &str = "models/list";
@@ -27,6 +28,7 @@ static FAVORITE: rune::Icon = rune::Icon {
 };
 
 pub(super) enum Page {
+    Roster,
     Agent,
     Access,
     Usage,
@@ -41,6 +43,7 @@ pub(super) enum Page {
 pub(super) struct Picker {
     pub(super) thread: u64,
     pub(super) page: Page,
+    pub(super) access_preview: Option<super::Access>,
     source: Source,
     query: TextEdit,
     cursor: usize,
@@ -124,6 +127,7 @@ impl Picker {
         Self {
             thread: thread.id,
             page,
+            access_preview: None,
             source: Source::Provider(thread.provider.id.clone()),
             query: TextEdit::default(),
             cursor: 0,

@@ -84,4 +84,37 @@ impl Handles {
         }
         (outside && distance <= ROTATE_REACH).then_some(Grip::Rotate)
     }
+
+    pub fn wet_hit(&self, at: [f32; 2]) -> Option<Grip> {
+        let [w, h] = self.half;
+        // Keep the middle of tiny layers available for dragging.
+        if w < 14. || h < 14. {
+            return self.hit(at);
+        }
+        let p = self
+            .axes
+            .inverse()
+            .turn(point(at[0] - self.center[0], at[1] - self.center[1]));
+        let [sx, sy] = [p.x.signum(), p.y.signum()];
+        let [x, y] = [p.x.abs() - w, p.y.abs() - h];
+        let corner = |v, sign| {
+            if sign < 0. {
+                (-10. ..=10.).contains(&v)
+            } else {
+                (-11. ..=9.).contains(&v)
+            }
+        };
+        let edge = |v| (-3. ..=9.).contains(&v);
+        if corner(x, sx) && corner(y, sy) {
+            Some(Grip::Bracket([sx, sy]))
+        } else if edge(x) && y <= -13. {
+            Some(Grip::Resize([sx, 0.]))
+        } else if edge(y) && x <= -13. {
+            Some(Grip::Resize([0., sy]))
+        } else if (-1. ..=25.).contains(&x) && (-1. ..=25.).contains(&y) {
+            Some(Grip::Rotate)
+        } else {
+            None
+        }
+    }
 }

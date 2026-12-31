@@ -1,8 +1,9 @@
 mod catalog;
 
+use crate::widgets::Button;
 use ink_provider::{Driver, Provider};
 use rune::{El, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea};
+use rune_kit::{ButtonVariant, Dialog, SegmentedControl, TextArea};
 
 use super::{
     change,
@@ -297,6 +298,10 @@ pub(super) fn list(s: &Ink) -> El {
     .w(ACTION_WIDTH);
     let mut body = col()
         .w_full()
+        .children(
+            (!s.at_home && crate::theme::ink().wet.is_none() && s.access.paused(&s.owner))
+                .then(|| crate::chat::pause_control(s).mb(20.)),
+        )
         .child(heading_with_action("Local programs", Some(add)).pt(0.));
     for provider in &saved.providers {
         let removing = s.ext.settings.providers.removing.as_ref() == Some(&provider.id);

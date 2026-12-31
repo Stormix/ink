@@ -71,6 +71,7 @@ fn write(document: &Document, scene: &Scene, start: &str) -> Result<Clickable, S
             "height": size[1],
             "name": node.map(|node| node.name.as_str()),
             "scroll": scroll,
+            "fold": node.and_then(|node| node.design.fold()),
         }));
     }
     // Layers that never show stay out of the file, also by name.

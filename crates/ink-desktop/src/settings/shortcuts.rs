@@ -1,9 +1,12 @@
 //! The shortcut reference, made from the action list.
 
 mod editor;
-pub(crate) use editor::capture;
+mod keyboard;
 pub(super) use editor::{Editor, dialog, reset_button};
+pub(super) use keyboard::initial_focus;
+pub(crate) use keyboard::{capture, shortcut_modifiers};
 
+use crate::wet::Pours;
 use rune::{El, Tx, col, row, text};
 use rune_kit::{ControlSize, search::Fold};
 
@@ -38,7 +41,7 @@ pub(crate) fn preset_picker(s: &Ink, popups: &mut Vec<El>) -> El {
         .open_state(&s.ext.settings.preset, |s: &mut Ink| {
             &mut s.ext.settings.preset
         })
-        .build(&theme::menu_kit(), popups);
+        .pour(&theme::menu_kit(), popups);
     let key = |id| {
         Action::find(id)
             .and_then(Action::shortcut)
@@ -137,6 +140,9 @@ pub(super) fn rows(s: &Ink, popups: &mut Vec<El>) -> Vec<El> {
         preset_picker(s, popups),
         search_shell(input).max_w(480.).mt(16.).children(clear),
     ];
+    if ink().wet.is_some() && state.query.text.is_empty() {
+        rows.insert(0, keyboard::diagram(s).mb(24.));
+    }
     let p = prefs();
     let groups = groups(&state.query.text, &p);
     if groups.is_empty() {

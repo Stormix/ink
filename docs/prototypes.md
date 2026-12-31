@@ -8,7 +8,7 @@ Link layers to screens and use the design in a window beside the canvas. Everyon
 2. Select a layer inside a frame. A round handle appears to its right.
 3. Drag the handle to another frame.
 
-In the inspector, **Prototype → On click** does the same and also reaches frames on other pages. Choose **Go back** to return to the screen before. Below it, choose how the next screen arrives: at once, by dissolving, by pushing the current screen away, by sliding over it or by [moving layers](#move-layers-between-screens).
+In the inspector, **Prototype → On click** does the same and also reaches frames on other pages. Choose **Go back** to return to the screen before. The next screen can appear at once, fade in, push the current screen away, slide over it or [move matching layers](#move-layers-between-screens). Choose **Ink** to reveal it behind a blue wave. Pick the edge where the wave starts and how long it takes to cross the screen.
 
 With nothing selected, every link on the page shows. Select a layer or a frame to see only the links from and to it, and what it does on hover and press. A link to another page shows the name of its screen, which you can press to go there. A link to a deleted screen says so. Undo the deletion to repair it, or choose another screen.
 
@@ -64,6 +64,8 @@ The component keeps what it does on click, and so do the layers in it. A Hover v
 
 A value remembers what someone types, picks or counts. Select a screen or a component and choose **Values and scrolling → Add value**. Give it a name and what it is at first, such as `email` and nothing, or `agree` and `false`. Each instance of a component has its own values. A screen can also use the values of other screens.
 
+In a text layer, write `{name}` to show a value or `{48 * count}` to calculate a total during playback. You can use `+`, `-`, `*`, `/` and parentheses. Unknown names and invalid calculations stay as written.
+
 | To make | Do this |
 | --- | --- |
 | A text field | Select the field or its text and choose the value under **Typing changes**. The drawn text is the placeholder. |
@@ -77,15 +79,17 @@ A value remembers what someone types, picks or counts. Select a screen or a comp
 
 ## Move layers between screens
 
-Choose **Transition → Move layers**. Layers that are on both screens move, resize and change color on the way, and the rest fades. It also works when a click changes a variant and when a state comes or goes, but not for a frame on top.
+Choose **Transition → Move layers** (**Glide** in Wet ink). Layers that are on both screens move, resize and change color on the way, and the rest fades. It also works when a click changes a variant and when a state comes or goes, but not for a frame on top.
 
-Ink pairs layers up by your choice first. Next come the same layer, the only instance of a component or its set, and then the same name and type in the same place in the layer tree. So it helps to name layers alike on both screens.
+Ink pairs layers up by your choice first. Next come the same layer, the only instance of a component or its set, and then the same name and type in the same place in the layer tree. Between screens, Ink also checks the remaining layers for matching words, pictures and unnamed shapes.
 
 Under the transition, the inspector says how many layers move, come and go. Press that line to see the pairs and why they belong together. To correct one, select the layer on the first screen and choose another layer under **Moves to**, or **Nothing** to let it fade.
 
 ## Scroll
 
 Set **Scrolls** on a frame whose content is larger than it. A screen that scrolls fills the height of the player. Layers directly in it can **Stay in place**, such as a header or a tab bar, or **Stop at the edge**.
+
+On a screen that scrolls vertically, drag the **Fold** marker or set **Fold** in **Values and scrolling** to limit the visible height. The player also respects its own window height.
 
 ## Reactions and dragging
 
@@ -107,7 +111,8 @@ Press Ctrl Alt Enter or choose **Play** under **Prototype** in the inspector. **
 | Start over | R |
 | Close what is on top | Escape, or a click outside |
 | Move between text fields | Tab |
-| Fill the window, and return | The button in the player, and Escape to return |
+| Show links briefly | L |
+| Fill the window, and return | Ctrl+Enter (⌘ Return on Mac) or the button in the player. Escape also returns |
 | Find the screen on the canvas | **Show on canvas** |
 | Close | Escape |
 

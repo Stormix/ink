@@ -1,10 +1,11 @@
 //! Recovery actions always target the listed copy, never the position of its row.
 
+use crate::widgets::Button;
 use ink_owner::{
     Place, Recovery, RecoveryAuthor, RecoveryDetails, RecoveryOriginal as Original, explain,
 };
 use rune::{El, LocalTime, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::{designs, layout};
 use crate::{
@@ -107,7 +108,7 @@ fn status(details: &RecoveryDetails) -> String {
 fn author(change: &RecoveryAuthor) -> El {
     let k = kit();
     let pair = match change.slot {
-        Some(slot) => stripe(ink().presence[slot]),
+        Some(slot) => stripe(ink().participant(&change.author, slot)),
         None => el().fill(ink().selection),
     };
     row()

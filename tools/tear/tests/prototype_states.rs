@@ -839,7 +839,7 @@ fn written(design: Value) -> Result<Node, String> {
 }
 
 fn motion(kind: u8, from: u8, easing: u8, ms: u16) -> Transition {
-    let kinds = ["instant", "dissolve", "push", "slide", "morph"];
+    let kinds = ["instant", "dissolve", "push", "slide", "morph", "ink"];
     let sides = ["left", "right", "top", "bottom"];
     let easings = ["linear", "ease_in", "ease_out", "ease_in_out"];
     serde_json::from_value(json!({
@@ -1000,6 +1000,25 @@ fn moving_layers_reads_back(word: u8, from: u8, easing: u8, ms: u16) {
         change,
         json!({"actions": [{"type": "change", "to": "button"}]})
     );
+}
+
+#[tear_pbt::test]
+fn ink_only_changes_screens(from: u8, easing: u8, ms: u16) {
+    let transition = motion(5, from, easing, ms);
+    let action = |kind: &str| {
+        let action = json!({"type": kind, "to": "home", "transition": transition});
+        written(json!({"interactions": {"click": {"actions": [action]}}}))
+    };
+    let read = action("go").unwrap();
+    let click = read.design.interactions["click"].known().unwrap();
+    let actual = click.actions[0].known().unwrap().transition();
+    prop_assert_eq!(actual.and_then(Open::known), Some(&transition));
+    for kind in ["change", "open", "toggle"] {
+        prop_assert!(action(kind).is_err());
+    }
+    let state = json!({"on": "hover", "transition": transition});
+    let design = json!({"prototype": {"states": {"S": state}}});
+    prop_assert!(written(design).is_err());
 }
 
 /// What an author gets wrong is refused, and what a newer Ink wrote in its place is kept.
@@ -1597,6 +1616,21 @@ fn layers_pair_once(here: Vec<[u8; 5]>, there: Vec<[u8; 5]>) {
                 prop_assert_eq!((&from.name, from.kind), (&to.name, to.kind));
             }
             PairedBy::Component => {}
+            PairedBy::Content => {
+                if from.kind == Kind::Text {
+                    prop_assert_eq!(&from.text, &to.text);
+                    prop_assert!(!from.text.trim().is_empty());
+                } else if let Some(Fill::Image { asset, .. }) = &from.fill {
+                    let Some(Fill::Image { asset: target, .. }) = &to.fill else {
+                        panic!("expected matching images")
+                    };
+                    prop_assert_eq!(asset, target);
+                } else {
+                    prop_assert_eq!(from.kind, to.kind);
+                    prop_assert_eq!(from.fill, to.fill);
+                    prop_assert_eq!([from.width, from.height], [to.width, to.height]);
+                }
+            }
         }
     }
 }

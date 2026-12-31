@@ -6,10 +6,11 @@ pub(crate) use screen::default_access;
 
 use std::{env, path::PathBuf};
 
+use crate::widgets::Button;
 use ink_connect::{Action, Env, Options, Plan, State, Status, Target};
 use rune::{Color, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, rich, row, text};
 use rune_kit::syntax::{Highlight, Syntax, SyntaxTheme};
-use rune_kit::{Button, ButtonVariant, SegmentedControl};
+use rune_kit::{ButtonVariant, SegmentedControl};
 use serde_json::json;
 
 use super::{Panel, open, t, tf};

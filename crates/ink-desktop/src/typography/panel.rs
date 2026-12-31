@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::widgets::Button;
 use ink_model::DocumentFont;
 use ink_scene::text::Fonts;
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use super::{attach, picker, section::note};
 use crate::{

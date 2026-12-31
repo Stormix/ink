@@ -756,9 +756,21 @@ fn finish() -> [(&'static str, Value); 3] {
         "seed": { "type": "integer", "minimum": 0, "maximum": u32::MAX, "description": "Another number takes out other grains." },
     }));
     [
-        ("adjust", nullable(adjust, "Colour adjustments of the whole node with its children, from -1 to 1. 0 changes nothing.")),
-        ("fade", nullable(fade, "Fades the whole node out in one direction.")),
-        ("dissolve", nullable(dissolve, "Takes random grains out of the whole node.")),
+        (
+            "adjust",
+            nullable(
+                adjust,
+                "Colour adjustments of the whole node with its children, from -1 to 1. 0 changes nothing.",
+            ),
+        ),
+        (
+            "fade",
+            nullable(fade, "Fades the whole node out in one direction."),
+        ),
+        (
+            "dissolve",
+            nullable(dissolve, "Takes random grains out of the whole node."),
+        ),
     ]
 }
 
@@ -793,10 +805,28 @@ fn edges() -> [(&'static str, Value); 4] {
         "depth": depth("How far in from that side the node is whole again. Default 32."),
     });
     [
-        ("outer_glow", glow("Light around the node, never behind it. null removes it.")),
-        ("inner_glow", glow("Light along the inside of the node's edge. null removes it.")),
-        ("bevel", part(bevel, "Lights and shades the edge of a node with an outline, under its stroke and children. null removes it.")),
-        ("soft_edge", part(soft, "Fades out one side of the finished node with its children. null removes it.")),
+        (
+            "outer_glow",
+            glow("Light around the node, never behind it. null removes it."),
+        ),
+        (
+            "inner_glow",
+            glow("Light along the inside of the node's edge. null removes it."),
+        ),
+        (
+            "bevel",
+            part(
+                bevel,
+                "Lights and shades the edge of a node with an outline, under its stroke and children. null removes it.",
+            ),
+        ),
+        (
+            "soft_edge",
+            part(
+                soft,
+                "Fades out one side of the finished node with its children. null removes it.",
+            ),
+        ),
     ]
 }
 
@@ -832,19 +862,21 @@ fn appearance() -> Value {
 
 fn appearance_fields() -> Value {
     let shadow = || json!({ "x": number(), "y": number(), "blur": length(), "spread": number(), "color": color(), "opacity": share("Default 1."), "blend": blend() });
-    let radius = || json!({
-        "radius": length(),
-        "progressive": nullable(json!({
-            "type": "object",
-            "properties": {
-                "start": { "type": "number", "minimum": 0, "description": "Radius where the change begins. radius is where it ends. Default 0." },
-                "angle": { "type": "number", "description": "Which way it changes, in degrees clockwise from the right. Default 90, from top to bottom." },
-                "from": share("Where the change begins along that direction, as a fraction of the box. Default 0."),
-                "to": share("Where it ends, at or after from. Default 1."),
-            },
-            "additionalProperties": false,
-        }), "Changes the radius across the node. null blurs it evenly."),
-    });
+    let radius = || {
+        json!({
+            "radius": length(),
+            "progressive": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "start": { "type": "number", "minimum": 0, "description": "Radius where the change begins. radius is where it ends. Default 0." },
+                    "angle": { "type": "number", "description": "Which way it changes, in degrees clockwise from the right. Default 90, from top to bottom." },
+                    "from": share("Where the change begins along that direction, as a fraction of the box. Default 0."),
+                    "to": share("Where it ends, at or after from. Default 1."),
+                },
+                "additionalProperties": false,
+            }), "Changes the radius across the node. null blurs it evenly."),
+        })
+    };
     let effect = json!({ "anyOf": [
         variant("type", "drop_shadow", "A shadow behind the node.", shadow(), &[]),
         variant("type", "inner_shadow", "A shadow inside the node.", shadow(), &[]),
@@ -1144,7 +1176,7 @@ fn transition() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": { "enum": ["instant", "dissolve", "push", "slide", "morph"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one. morph moves layers that are in both to their new places and fades the rest, for go, change and states. Only go can push. change and states take instant, dissolve or morph." },
+            "kind": { "enum": ["instant", "dissolve", "push", "slide", "morph", "ink"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one. ink reveals the next screen behind a wave. morph moves layers that are in both to their new places and fades the rest, for go, change and states. Only go can use push or ink. change and states take instant, dissolve or morph." },
             "from": { "enum": ["left", "right", "top", "bottom"], "description": "The side it comes from. Default right." },
             "ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_TRANSITION, "description": "Default 200." },
             "easing": { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"], "description": "Default ease_out." },
@@ -1494,7 +1526,8 @@ fn follows() -> Value {
 }
 
 fn reaction() -> Value {
-    let pair = || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    let pair =
+        || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
     let scroll = json!({
         "type": "object",
         "properties": {
@@ -1515,7 +1548,8 @@ fn reaction() -> Value {
         "required": ["value"],
         "additionalProperties": false,
     });
-    let moves = |what: &str| json!({ "anyOf": [{ "type": "number" }, pair()], "description": what });
+    let moves =
+        |what: &str| json!({ "anyOf": [{ "type": "number" }, pair()], "description": what });
     json!({
         "type": "object",
         "properties": {
@@ -1548,7 +1582,8 @@ fn reaction() -> Value {
 
 /// How someone can drag a layer.
 fn drag() -> Value {
-    let pair = || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    let pair =
+        || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
     let mut limits = pair();
     limits["description"] =
         json!("The least and the most. Has to include 0, where the node is drawn.");

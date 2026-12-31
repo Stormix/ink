@@ -187,7 +187,8 @@ pub struct Prefs {
     pub snap_layers: bool,
     pub snap_pixels: bool,
     pub pixel_grid: bool,
-    pub rulers: bool,
+    rulers: bool,
+    wet_rulers: bool,
     /// Whether windows start with a surface past sRGB. That blends in linear light.
     pub wide_colour: bool,
     pub autosave: bool,
@@ -251,6 +252,7 @@ impl Default for Prefs {
             snap_pixels: true,
             pixel_grid: true,
             rulers: false,
+            wet_rulers: true,
             wide_colour: false,
             autosave: false,
             check_updates: true,
@@ -286,7 +288,23 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 50] {
+    pub fn show_rulers(&self) -> bool {
+        if crate::theme::ink().wet.is_some() {
+            self.wet_rulers
+        } else {
+            self.rulers
+        }
+    }
+
+    pub fn set_rulers(&mut self, on: bool) {
+        if crate::theme::ink().wet.is_some() {
+            self.wet_rulers = on;
+        } else {
+            self.rulers = on;
+        }
+    }
+
+    fn entries(&self) -> [(&'static str, Value); 51] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -338,6 +356,7 @@ impl Prefs {
             ("snap_pixels", Bool(self.snap_pixels)),
             ("pixel_grid", Bool(self.pixel_grid)),
             ("rulers", Bool(self.rulers)),
+            ("wet_rulers", Bool(self.wet_rulers)),
             ("wide_colour", Bool(self.wide_colour)),
             ("autosave", Bool(self.autosave)),
             ("check_updates", Bool(self.check_updates)),
@@ -416,6 +435,7 @@ impl Prefs {
             snap_pixels: flag("snap_pixels", base.snap_pixels),
             pixel_grid: flag("pixel_grid", base.pixel_grid),
             rulers: flag("rulers", base.rulers),
+            wet_rulers: flag("wet_rulers", flag("rulers", base.wet_rulers)),
             wide_colour: flag("wide_colour", base.wide_colour),
             autosave: flag("autosave", base.autosave),
             check_updates: flag("check_updates", base.check_updates),

@@ -1,8 +1,9 @@
 //! What the inspector shows for shapes.
 
+use crate::widgets::Button;
 use ink_model::{ArcShape, Kind, Node, ShapeStyle, Stroke};
 use rune::El;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 use serde_json::json;
 
 use super::{change, glyphs, icons, notes, shape_patch, smoothing};
@@ -29,10 +30,7 @@ pub fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         out.push(section(
             "Polygon",
             vec![],
-            vec![pair(
-                field(s, "sides", "N", "Number of sides"),
-                rune::el(),
-            )],
+            vec![pair(field(s, "sides", "N", "Number of sides"), rune::el())],
         ));
     }
     if every(&|n| n.kind == Kind::Ellipse) {
@@ -42,6 +40,9 @@ pub fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         let own = !is_virtual(id) && !s.shown().is_instance(id);
         match first.kind {
             Kind::Path => out.push(path::section(s)),
+            Kind::Rectangle | Kind::Ellipse if own && s.editing.is_some() => {
+                out.push(path::section(s))
+            }
             Kind::Rectangle | Kind::Ellipse if own => out.push(section(
                 "Path",
                 vec![],
@@ -150,7 +151,11 @@ fn arc(s: &Ink, arc: Option<ArcShape>) -> El {
 /// A whole ellipse, slice, ring or open arc, keeping the angles that still make sense.
 fn preset(node: &Node, index: usize) -> ink_model::Patch {
     let old = node.shape.arc.unwrap_or_default();
-    let part = if old.sweep.abs() < 360. { old.sweep } else { 270. };
+    let part = if old.sweep.abs() < 360. {
+        old.sweep
+    } else {
+        270.
+    };
     let arc = match index {
         0 => None,
         1 => Some(ArcShape {

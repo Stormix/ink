@@ -1,5 +1,6 @@
 //! The window for a design's variables and styles: a table with a column for each theme.
 
+use crate::wet::Pours;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ink_model::{Document, Term, Theme, ThemedValue, Variable, VariableKind, set_design};
@@ -877,7 +878,7 @@ fn color_cell(s: &Ink, layer: &mut Vec<El>, name: &str, theme: &Theme, code: &st
             editable(s, what, &shown, t("Colour code, CSS name, rgb() or hsl()")),
         ));
     }
-    popover.build(k, layer)
+    popover.pour(k, layer)
 }
 
 fn pick(s: &mut Ink, (name, theme): &(String, Theme), color: (Hsv, f32), done: bool) {
@@ -985,7 +986,7 @@ pub fn alias_button(
         }
         popover = popover.child(body);
     }
-    popover.build(&kit(), layer)
+    popover.pour(&kit(), layer)
 }
 
 fn column_all(mut theme: Theme, more: &Theme) -> Theme {

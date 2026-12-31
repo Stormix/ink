@@ -1,7 +1,8 @@
 //! The Updates, What’s new and About sections.
 
+use crate::widgets::Button;
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage};
+use rune_kit::{ButtonVariant, Markdown, MarkdownStyle, MissingImage};
 
 use super::{
     Panel, Section, change, news, open,

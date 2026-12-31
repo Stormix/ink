@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
+use crate::widgets::Button;
 use rune::{El, Key, KeyEvent, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
+use rune_kit::{ButtonVariant, ControlSize, Dialog};
 
 use super::{
     PRESETS,
@@ -21,6 +22,8 @@ pub(in crate::settings) enum Editor {
         action: &'static Action,
         keys: String,
         error: Option<String>,
+        swap: Option<&'static Action>,
+        back_to: String,
     },
     Reset,
 }
@@ -32,10 +35,16 @@ pub(super) fn trigger(action: &Action) -> String {
 const RECORDER: &str = "shortcut/recorder";
 
 pub(super) fn open(s: &mut Ink, action: &'static Action, tx: &mut Tx) {
+    open_from(s, action, trigger(action), tx);
+}
+
+pub(super) fn open_from(s: &mut Ink, action: &'static Action, back_to: String, tx: &mut Tx) {
     s.ext.settings.shortcut_dialog = Some(Editor::Record {
         action,
         keys: String::new(),
         error: None,
+        swap: None,
+        back_to,
     });
     tx.focus(RECORDER, false);
 }
@@ -49,19 +58,7 @@ fn record(e: &KeyEvent, tx: &Tx) -> Option<String> {
     if !MAC && mods.logo || tx.key_modifier_state().alt_graph() {
         return None;
     }
-    let mut keys = String::new();
-    if mods.cmd {
-        keys.push_str("Ctrl+");
-    }
-    if MAC && mods.ctrl {
-        keys.push_str("Control+");
-    }
-    if mods.alt {
-        keys.push_str("Alt+");
-    }
-    if mods.shift {
-        keys.push_str("Shift+");
-    }
+    let mut keys = super::keyboard::chord(mods, "");
     let character = match &e.key {
         Key::Text(s) if s.chars().count() == 1 => s.chars().next()?,
         Key::Command(c) => *c,
@@ -130,6 +127,50 @@ fn conflict(action: &Action, keys: &str, tx: &Tx, event: Option<&KeyEvent>) -> O
     None
 }
 
+// A preset can share a chord across contexts. Swapping is only safe with two exclusive bindings.
+fn exchange(action: &Action, next: &str, tx: &Tx, event: &KeyEvent) -> Option<&'static Action> {
+    let p = prefs();
+    let current = action.bindings(&p);
+    if current.split_whitespace().count() != 1 {
+        return None;
+    }
+    let old = actions::parse(current)?;
+    let new = actions::parse(next)?;
+    let mut other = None;
+    for candidate in actions::all() {
+        if candidate.id == action.id {
+            continue;
+        }
+        let keys = candidate.bindings(&p);
+        for key in keys.split_whitespace() {
+            let Some(chord) = actions::parse(key.trim_start_matches('~')) else {
+                continue;
+            };
+            if chord.same_keys(&old, tx.key_platform()) {
+                return None;
+            }
+            if chord.same_keys(&new, tx.key_platform()) || chord.matches_tx(event, tx) {
+                if keys != key || !candidate.editable() || other.is_some() {
+                    return None;
+                }
+                other = Some(candidate);
+            }
+        }
+    }
+    for (_, _, keys) in GESTURES {
+        for key in keys.split_whitespace() {
+            if let Some(chord) = actions::parse(key.trim_start_matches('~'))
+                && (chord.same_keys(&old, tx.key_platform())
+                    || chord.same_keys(&new, tx.key_platform())
+                    || chord.matches_tx(event, tx))
+            {
+                return None;
+            }
+        }
+    }
+    other
+}
+
 pub(crate) fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(editor) = &mut s.ext.settings.shortcut_dialog else {
         return false;
@@ -148,6 +189,8 @@ pub(crate) fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         action,
         keys,
         error,
+        swap,
+        ..
     } = editor
     else {
         return e.key != Key::Enter;
@@ -160,8 +203,15 @@ pub(crate) fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     tx.focus(RECORDER, false);
+    *swap = None;
     if let Some(next) = record(e, tx) {
         *error = conflict(action, &next, tx, Some(e));
+        if error.is_some() && ink().wet.is_some() {
+            *swap = exchange(action, &next, tx, e);
+            if swap.is_some() {
+                *error = None;
+            }
+        }
         *keys = next;
     } else {
         keys.clear();
@@ -170,23 +220,33 @@ pub(crate) fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn assign(p: &mut super::Prefs, action: &Action, replacement: Option<String>) {
+    let preset = p.keymap.name();
+    let all = Arc::make_mut(&mut p.overrides);
+    if let Some(value) = replacement.filter(|v| v != action.preset_keys(p.keymap)) {
+        all.entry(preset.into())
+            .or_default()
+            .insert(action.id.into(), value);
+    } else if let Some(overrides) = all.get_mut(preset) {
+        overrides.remove(action.id);
+        if overrides.is_empty() {
+            all.remove(preset);
+        }
+    }
+}
+
 fn apply(s: &mut Ink, replacement: Option<String>) {
-    let Some(Editor::Record { action, .. }) = s.ext.settings.shortcut_dialog.take() else {
+    let Some(Editor::Record { action, swap, .. }) = s.ext.settings.shortcut_dialog.take() else {
         return;
     };
     change(|p| {
-        let preset = p.keymap.name();
-        let all = Arc::make_mut(&mut p.overrides);
-        if let Some(value) = replacement.filter(|v| v != action.preset_keys(p.keymap)) {
-            all.entry(preset.into())
-                .or_default()
-                .insert(action.id.into(), value);
-        } else if let Some(overrides) = all.get_mut(preset) {
-            overrides.remove(action.id);
-            if overrides.is_empty() {
-                all.remove(preset);
-            }
+        if let Some(other) = swap
+            && replacement.as_ref().is_some_and(|keys| !keys.is_empty())
+        {
+            let previous = action.bindings(p).to_owned();
+            assign(p, other, Some(previous));
         }
+        assign(p, action, replacement);
     });
 }
 
@@ -206,10 +266,13 @@ fn reset(s: &mut Ink, tx: &mut Tx) {
         action,
         error,
         keys,
+        swap,
+        ..
     }) = &mut s.ext.settings.shortcut_dialog
     else {
         return;
     };
+    *swap = None;
     *error = conflict(action, action.preset_keys(prefs().keymap), tx, None);
     if error.is_some() {
         keys.clear();
@@ -282,6 +345,8 @@ pub(in crate::settings) fn dialog(s: &Ink, layer: &mut Vec<El>) {
             action,
             keys,
             error,
+            swap,
+            back_to,
         } => {
             let current = action.bindings(&p);
             let detail = if current.is_empty() {
@@ -299,8 +364,15 @@ pub(in crate::settings) fn dialog(s: &Ink, layer: &mut Vec<El>) {
             } else {
                 shortcut_label(keys)
             };
+            let exchange = swap.map(|other| {
+                tf(
+                    "{0} will move to {1}. Press Enter to swap or Escape to cancel.",
+                    &[t(other.title), &shortcut_label(current)],
+                )
+            });
             let message = error
                 .as_deref()
+                .or(exchange.as_deref())
                 .unwrap_or_else(|| t("Press Enter to save or Escape to cancel."));
             let body = col()
                 .w_full()
@@ -352,7 +424,7 @@ pub(in crate::settings) fn dialog(s: &Ink, layer: &mut Vec<El>) {
                 .child(el().grow(1.))
                 .child(cancel)
                 .child(button(
-                    "Save",
+                    if swap.is_some() { "Swap" } else { "Save" },
                     "shortcut/save",
                     keys.is_empty() || error.is_some(),
                     |s, _| save(s),
@@ -361,7 +433,7 @@ pub(in crate::settings) fn dialog(s: &Ink, layer: &mut Vec<El>) {
                 "shortcut/dialog",
                 tf("Shortcut for {0}", &[t(action.title)]),
             )
-            .focus_return(trigger(action))
+            .focus_return(back_to.clone())
             .height(248.)
             .child(body)
             .footer(footer)

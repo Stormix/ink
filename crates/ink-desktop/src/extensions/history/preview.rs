@@ -87,12 +87,13 @@ pub(crate) fn busy(s: &Ink) -> bool {
 }
 
 pub(crate) fn ready(s: &Ink) -> bool {
-    s.ext.preview.as_ref().is_none_or(|p| {
-        !p.busy()
-            && !p.reading_events
-            && p.step != Step::Reading
-            && (p.failed_image || p.renderer.ready(p.view, p.version.revision()))
-    })
+    super::strip::ruler::ready(s)
+        && s.ext.preview.as_ref().is_none_or(|p| {
+            !p.busy()
+                && !p.reading_events
+                && p.step != Step::Reading
+                && (p.failed_image || p.renderer.ready(p.view, p.version.revision()))
+        })
 }
 
 pub(crate) fn dismiss(s: &mut Ink) {

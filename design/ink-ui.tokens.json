@@ -318,6 +318,50 @@
         "size": {"$type":"dimension","$value":"{input.type.ui.size}"},
         "weight": {"$type":"number","$value":500}
       }
+    },
+    "wet": {
+      "agent": {
+        "claude": {
+          "0": {"$type":"color","$value":"{input.ink.dark.presence.0}"},
+          "1": {"$type":"color","$value":"{input.ink.dark.presence_end.0}"}
+        },
+        "codex": {
+          "0": {"$type":"color","$value":"{input.ink.dark.presence.1}"},
+          "1": {"$type":"color","$value":"{input.ink.dark.presence_end.1}"}
+        },
+        "other": {
+          "0": {"$type":"color","$value":"#B07CFF"},
+          "1": {"$type":"color","$value":"#FF8AD8"}
+        }
+      },
+      "blue": {"$type":"color","$value":"#0A2BFF"},
+      "chosen": {"$type":"color","$value":"#2A2A2A"},
+      "deep": {"$type":"color","$value":"#0016A0"},
+      "dim": {"$type":"color","$value":"#8F8F8F"},
+      "edge": {"$type":"color","$value":"#2F6BFF"},
+      "error": {"$type":"color","$value":"#FF6B6B"},
+      "line": {"$type":"color","$value":"#4F97FF"},
+      "menu_padding": {"$type":"dimension","$value":{"unit":"px","value":8}},
+      "menu_row": {"$type":"dimension","$value":{"unit":"px","value":32}},
+      "pale": {"$type":"color","$value":"#C2DCFF"},
+      "track": {"$type":"color","$value":"#333333"},
+      "type": {
+        "display": {
+          "height": {"$type":"dimension","$value":{"unit":"px","value":34}},
+          "size": {"$type":"dimension","$value":"{input.type.display.size}"},
+          "weight": {"$type":"number","$value":"{input.type.display.weight}"}
+        },
+        "reading": {
+          "height": {"$type":"dimension","$value":{"unit":"px","value":22}},
+          "size": {"$type":"dimension","$value":{"unit":"px","value":15}},
+          "weight": {"$type":"number","$value":"{input.type.reading.weight}"}
+        },
+        "title": {
+          "height": {"$type":"dimension","$value":{"unit":"px","value":20}},
+          "size": {"$type":"dimension","$value":"{input.type.title.size}"},
+          "weight": {"$type":"number","$value":"{input.type.title.weight}"}
+        }
+      }
     }
   }
 }

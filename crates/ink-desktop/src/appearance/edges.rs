@@ -1,6 +1,7 @@
 //! The Glow and edges section: light around and inside a layer, a bevel and one soft side. The
 //! reference is `design/Glow bevel and soft edge.ink`.
 
+use crate::wet::Pours;
 use ink_model::{Appearance, Blend, Command, Node, SoftSide};
 use rune::{El, col, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
@@ -360,7 +361,7 @@ fn add_menu(s: &Ink, layer: &mut Vec<El>, missing: &[Edge]) -> El {
             }),
         );
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 fn insert(s: &mut Ink, edge: Edge) {
@@ -442,7 +443,12 @@ fn settings(s: &Ink, layer: &mut Vec<El>, edge: Edge) -> El {
     let body = match edge {
         Edge::OuterGlow | Edge::InnerGlow => {
             let color = picker::color(s, layer, Field::Edge(edge, EdgeDial::Color));
-            let opacity = build(s, Field::Edge(edge, EdgeDial::Opacity), "%", "Glow strength");
+            let opacity = build(
+                s,
+                Field::Edge(edge, EdgeDial::Opacity),
+                "%",
+                "Glow strength",
+            );
             vec![
                 blend_picker(s, layer, edge),
                 if is_tight() {
@@ -487,9 +493,8 @@ fn settings(s: &Ink, layer: &mut Vec<El>, edge: Edge) -> El {
                     knob(layer, EdgeDial::Depth, "Width", "Width of the sloped edge"),
                     knob(layer, EdgeDial::Light, "Light %", "Strength of the bevel"),
                 ),
-                light::notice(s, Follower::Bevel).unwrap_or_else(|| {
-                    knob(layer, EdgeDial::Angle, "∠", "Direction of the light")
-                }),
+                light::notice(s, Follower::Bevel)
+                    .unwrap_or_else(|| knob(layer, EdgeDial::Angle, "∠", "Direction of the light")),
             ]
         }
         Edge::SoftEdge => {
@@ -541,22 +546,23 @@ fn blend_picker(s: &Ink, layer: &mut Vec<El>, edge: Edge) -> El {
         Edge::OuterGlow => look.outer_glow.as_ref().map(|glow| glow.blend),
         _ => look.inner_glow.as_ref().map(|glow| glow.blend),
     };
-    select(
+    super::tiles::choose(
         s,
         layer,
         "glow-blend",
         "",
         &BLENDS,
         shared(s, glow).map(Blend::css),
-        move |s, name, _| {
+        edge.action(),
+        move |s, ids, name| {
             let blend = blend(name);
-            change(s, edge, |look| {
+            edit(s, ids, edge, |look| {
                 let glow = match edge {
                     Edge::OuterGlow => &mut look.outer_glow,
                     _ => &mut look.inner_glow,
                 };
                 glow.iter_mut().for_each(|glow| glow.blend = blend);
-            });
+            })
         },
     )
 }

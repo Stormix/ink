@@ -19,7 +19,31 @@ pub fn ticks(
     start: f32,
     end: f32,
 ) -> impl Iterator<Item = (f32, f32, i32)> {
-    let step = interval(zoom) / 10.;
+    subdivisions(origin, zoom, start, end, interval(zoom), 10)
+}
+
+pub fn ruler_ticks(
+    origin: f32,
+    zoom: f32,
+    start: f32,
+    end: f32,
+) -> impl Iterator<Item = (f32, f32, i32)> {
+    let major = [1., 2., 5., 10., 25., 50., 100., 250., 500.]
+        .into_iter()
+        .find(|major| major * zoom > 58.)
+        .unwrap_or(1000.);
+    subdivisions(origin, zoom, start, end, major, 5)
+}
+
+fn subdivisions(
+    origin: f32,
+    zoom: f32,
+    start: f32,
+    end: f32,
+    major: f32,
+    count: i64,
+) -> impl Iterator<Item = (f32, f32, i32)> {
+    let step = major / count as f32;
     let pitch = f64::from(step) * f64::from(zoom);
     let origin = f64::from(origin);
     let index = |at: f32| (f64::from(at) - origin) / pitch;
@@ -29,9 +53,33 @@ pub fn ticks(
         (
             (origin + i as f64 * pitch) as f32,
             i as f32 * step,
-            i.rem_euclid(10) as i32,
+            i.rem_euclid(count) as i32,
         )
     })
+}
+
+pub fn gaps(a: Rect, b: Rect) -> Vec<(Point, Point)> {
+    let axes = |r: Rect| [[r.x, r.x + r.width], [r.y, r.y + r.height]];
+    let (a, b) = (axes(a), axes(b));
+    let mut out = Vec::with_capacity(2);
+    for i in 0..2 {
+        let cross = 1 - i;
+        let center = (a[cross][0] + a[cross][1]) / 2.;
+        let clamped = center.clamp(b[cross][0], b[cross][1]);
+        let at = |v| {
+            if i == 0 {
+                point(v, clamped)
+            } else {
+                point(clamped, v)
+            }
+        };
+        let lo = a[i][1].min(b[i][1]);
+        let hi = a[i][0].max(b[i][0]);
+        if lo <= hi {
+            out.push((at(lo), at(hi)));
+        }
+    }
+    out
 }
 
 /// The facing edges for separated layers, or the insets when one box is inside the other.

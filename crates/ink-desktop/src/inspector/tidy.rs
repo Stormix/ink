@@ -1,10 +1,11 @@
 //! A spacing edit depends on all the selected bounds, including layers that stay still.
 
 use super::spacing::{self, layout::Target};
+use crate::widgets::Button;
 use ink_model::Command;
 use ink_scene::tidy::{Arrangement, Handle as Loose, Unavailable};
 use rune::El;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use crate::{
     canvas::Gesture,

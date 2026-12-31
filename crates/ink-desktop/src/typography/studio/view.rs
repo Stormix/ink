@@ -1,7 +1,8 @@
 use std::{borrow::Cow, time::Duration};
 
+use crate::widgets::Button;
 use rune::{El, GrowthSpec, Key, Pixels, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune_kit::{ButtonVariant, ControlSize, TextInput};
 
 use super::{Role, Session, apply, close, draw, rerank, session, state};
 use crate::{

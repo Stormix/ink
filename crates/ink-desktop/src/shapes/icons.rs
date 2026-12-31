@@ -6,12 +6,13 @@ use folders::Panel;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use crate::widgets::Button;
 use ink_model::{Kind, Node};
 use ink_paths::icons::{Catalog, Icon, LIBRARIES};
 use rune::{
     El, Key, LineCap, ScrollSpec, Shape, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
+use rune_kit::{ButtonVariant, ControlSize, Dialog};
 use serde_json::json;
 
 use crate::{

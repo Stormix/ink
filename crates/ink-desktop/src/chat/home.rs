@@ -17,6 +17,23 @@ pub(crate) struct Conversation {
     pub name: String,
     pub pair: Option<[Color; 2]>,
     pub status: Option<&'static str>,
+    pub waiting: bool,
+    pub working: bool,
+}
+
+pub(crate) fn working(s: &Ink) -> Option<[Color; 2]> {
+    let wet = ink().wet?;
+    tabs::home_tabs(s).find_map(|(tab, _, _)| {
+        let thread = tabs::chat(s, tab)?
+            .threads
+            .iter()
+            .find(|thread| thread.sending())?;
+        let pair = thread
+            .turns
+            .last()
+            .and_then(|turn| turn.slot.map(|slot| ink().participant(&turn.author, slot)));
+        Some(pair.unwrap_or_else(|| wet.agent(&thread.provider.name)))
+    })
 }
 
 pub(crate) fn conversations(s: &Ink, tab: u64) -> impl Iterator<Item = Conversation> + '_ {
@@ -31,14 +48,19 @@ pub(crate) fn conversations(s: &Ink, tab: u64) -> impl Iterator<Item = Conversat
                     Some(TabItemStatus::Failed) => Some(t("Failed")),
                     _ => None,
                 };
+                let status = if ink().wet.is_some() {
+                    super::signal::status(thread).or(status)
+                } else {
+                    status
+                };
                 let last = thread.turns.last();
                 let (name, pair) = if tab == s.tab_id {
                     let actor = last.map_or_else(|| thread.actor(s), |turn| turn.actor(s));
                     (actor.name, actor.pair)
                 } else {
-                    let pair = last
-                        .and_then(|turn| turn.slot)
-                        .map(|slot| ink().presence[slot]);
+                    let pair = last.and_then(|turn| {
+                        turn.slot.map(|slot| ink().participant(&turn.author, slot))
+                    });
                     (
                         last.map_or(thread.name.as_str(), |turn| turn.author.as_str()),
                         pair,
@@ -50,9 +72,23 @@ pub(crate) fn conversations(s: &Ink, tab: u64) -> impl Iterator<Item = Conversat
                     name: name.to_owned(),
                     pair,
                     status,
+                    waiting: super::signal::waiting(thread).is_some(),
+                    working: thread.sending(),
                 }
             })
     })
+}
+
+pub(crate) fn review(s: &mut Ink, id: u64, tx: &mut Tx) {
+    if let Some(thread) = s.chat.threads.iter().find(|thread| thread.id == id)
+        && let Some(change) = super::signal::waiting(thread)
+    {
+        let proposal = change.proposal.id.clone();
+        s.chat.switch(id);
+        super::previews::review(s, &proposal, tx);
+    } else {
+        super::open_chat(s, id, tx);
+    }
 }
 
 pub(crate) fn new_chat(s: &mut Ink, tab: u64, tx: &mut Tx) {

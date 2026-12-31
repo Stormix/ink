@@ -30,7 +30,22 @@ pub enum Lens {
     Overview(Camera),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum PolygonTool {
+    #[default]
+    Regular,
+    Triangle,
+    Star,
+    Line,
+}
+
 pub struct State {
+    pub polygon: PolygonTool,
+    pub line_descends: bool,
+    pub shape_preview: Option<usize>,
+    pub last_shape: usize,
+    pub(crate) shape_morph: Option<Box<crate::settings::toolbar::Morph>>,
+    pub pictures: Option<rune::ImageCache>,
     pub lens: Lens,
     /// Handles scale layers with everything in them instead of resizing their boxes.
     pub scaling: bool,
@@ -48,6 +63,12 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            polygon: PolygonTool::Regular,
+            line_descends: true,
+            shape_preview: None,
+            last_shape: 0,
+            shape_morph: None,
+            pictures: None,
             lens: Lens::Off,
             scaling: false,
             pointer: None,
@@ -767,12 +788,19 @@ fn pivots(s: &Ink) -> El {
         for x in [0., 0.5, 1.] {
             let on = s.ext.canvas_tools.pivot == [x, y];
             let (size, color) = if on {
-                (8., ink().selection)
+                (
+                    8.,
+                    if ink().wet.is_some() {
+                        ink().on_row
+                    } else {
+                        ink().selection
+                    },
+                )
             } else {
                 (4., k.c.icon_muted)
             };
-            line = line.child(
-                k.interactive(
+            let button = k
+                .interactive(
                     row()
                         .key(format!("pivot/{x}/{y}"))
                         .grow(1.)
@@ -780,12 +808,25 @@ fn pivots(s: &Ink) -> El {
                         .center()
                         .radius(k.radius.xs)
                         .role("radio")
+                        .checked(on)
                         .label(t(pivot_name([x, y]))),
                 )
                 .keyboard_focus_only()
                 .on_press(move |s: &mut Ink| s.ext.canvas_tools.pivot = [x, y])
-                .child(crate::widgets::dot(color, size)),
-            );
+                .child(crate::widgets::dot(color, size));
+            let button = if ink().wet.is_some() {
+                let base = if on { ink().row } else { ink().field };
+                crate::wet::wet(
+                    format!("pivot/{x}/{y}"),
+                    crate::wet::From::Foot,
+                    base,
+                    color,
+                    button.fill(base),
+                )
+            } else {
+                button
+            };
+            line = line.child(button);
         }
         grid = grid.child(line);
     }

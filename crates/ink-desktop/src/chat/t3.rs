@@ -1,13 +1,14 @@
 //! Window-wide provider discovery and T3 sign-in. Conversations stay on their own tabs.
 use std::borrow::Cow;
 
+use crate::widgets::Button;
 use ink_provider::{
     Driver, Provider,
     models::{self, Model},
     t3,
 };
 use rune::El;
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 pub(crate) use super::picker::refresh as check_models;
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::wet::Pours;
 use crate::{compare, link};
 use rune::SurfaceFit;
 
@@ -539,7 +540,7 @@ pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, E
                     &mut s.ext.requests.variations.review.as_mut().unwrap().picker
                 })
                 .on_choose(|s: &mut Ink, id, _| select(s, Some(id)))
-                .build(k, popups)
+                .pour(k, popups)
         } else {
             text(title)
                 .font(k.ty.ui_medium)

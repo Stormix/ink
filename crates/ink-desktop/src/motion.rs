@@ -44,6 +44,8 @@ struct Clock {
     /// Milliseconds since it began, without the time it was paused.
     elapsed: f64,
     running: bool,
+    /// End of a one-shot preview, even if the underlying animation loops.
+    preview_end: Option<f64>,
     /// When `elapsed` was last brought up to date.
     seen: Option<f64>,
     /// The picture that was made last.
@@ -113,6 +115,7 @@ fn clock(s: &mut Ink) -> &mut Clock {
         page,
         elapsed: 0.,
         running: false,
+        preview_end: None,
         seen: None,
         frame: None,
         videos: video::Reel::default(),
@@ -129,12 +132,14 @@ pub(crate) fn elapsed(s: &Ink) -> f64 {
 fn seek(s: &mut Ink, ms: f64) {
     let clock = clock(s);
     clock.elapsed = ms.max(0.);
+    clock.preview_end = None;
     clock.running = false;
     clock.seen = None;
 }
 
 fn pause(s: &mut Ink) {
     if let Some(clock) = &mut s.ext.motion.clock {
+        clock.preview_end = None;
         clock.running = false;
         clock.seen = None;
     }
@@ -160,10 +165,12 @@ fn toggle(s: &mut Ink) {
             t("Its motion styles don’t move for people who ask for less motion"),
         );
     }
+    let at_end = timeline::at_end(s);
     let clock = clock(s);
+    clock.preview_end = None;
     clock.running = !clock.running;
     clock.seen = None;
-    if clock.running && !scene.is_moving(clock.elapsed) {
+    if clock.running && (at_end || !scene.is_moving(clock.elapsed)) {
         clock.elapsed = 0.;
     }
 }
@@ -202,6 +209,14 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
     };
     let seen = clock.seen.replace(now).filter(|_| !is_away);
     clock.elapsed += (now - seen.unwrap_or(now)) * 1000.;
+    if let Some(end) = clock.preview_end
+        && clock.elapsed >= end
+    {
+        clock.elapsed = end;
+        clock.preview_end = None;
+        clock.running = false;
+        return true;
+    }
     clock.running = scene.is_moving(clock.elapsed);
     !clock.running
 }
@@ -233,7 +248,8 @@ pub fn picture(s: &mut Ink, now: f64, tx: &mut Tx) -> (Arc<Scene>, u64) {
     let is_rough = |frame: &Frame| settles && frame.scene.is_hurried();
     let keep = |frame: &&Frame| {
         let is_early = busy || is_unseen || now - frame.made < TICK / 2.;
-        (frame.of == of && !frame.late && !is_rough(frame)) || ((clock.running || frame.of == of) && is_early)
+        (frame.of == of && !frame.late && !is_rough(frame))
+            || ((clock.running || frame.of == of) && is_early)
     };
     let kept = clock.frame.as_ref().filter(keep);
     let is_late = kept.is_some_and(|frame| frame.late || is_rough(frame));

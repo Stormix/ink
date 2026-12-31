@@ -14,6 +14,10 @@ use std::{
 const MEASURE_PIXELS: u64 = 4_000_000;
 const PREVIEW_EDGE: u32 = 320;
 
+pub fn auto_measure((width, height): (u32, u32)) -> bool {
+    u64::from(width) * u64::from(height) <= MEASURE_PIXELS
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Look {
     pub scale: f32,
@@ -123,19 +127,8 @@ impl Key {
             ink_scene::picture_thumbnail(&scene, &ids, format, scale, background, PREVIEW_EDGE)
                 .map_err(anyhow::Error::msg)?;
         check(cancel)?;
-        let bytes = if self.format.is_some()
-            && u64::from(pixels.0) * u64::from(pixels.1) <= MEASURE_PIXELS
-        {
-            let made = ink_scene::picture_with_progress(
-                &scene,
-                &ids,
-                format,
-                scale,
-                background,
-                cancel,
-                |_| {},
-            )?;
-            Some(made.bytes.len())
+        let bytes = if self.format.is_some() && auto_measure(pixels) {
+            Some(self.look.raster_bytes(&scene, &ids, format, cancel)?)
         } else {
             None
         };
@@ -189,6 +182,25 @@ impl Key {
 }
 
 impl Look {
+    pub fn raster_bytes(
+        self,
+        scene: &Scene,
+        ids: &[&str],
+        format: ImageFormat,
+        cancel: &Cancel,
+    ) -> anyhow::Result<usize> {
+        let picture = ink_scene::picture_with_progress(
+            scene,
+            ids,
+            format,
+            self.scale,
+            self.background,
+            cancel,
+            |_| {},
+        )?;
+        Ok(picture.bytes.len())
+    }
+
     pub fn svg(
         self,
         document: &ink_model::Document,

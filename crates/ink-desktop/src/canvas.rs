@@ -1,5 +1,6 @@
 //! What the pointer does on the canvas.
 
+pub mod feedback;
 pub mod measure;
 mod selection;
 
@@ -11,7 +12,7 @@ use serde_json::json;
 
 use crate::{
     appearance,
-    canvas_tools::{self, Lens},
+    canvas_tools::{self, Lens, PolygonTool},
     edit::{self, frame_at, is_flowed, outermost},
     geometry::{
         Transform, center, contains, corners, from_corners, intersect, overlaps, point, sub,
@@ -169,6 +170,10 @@ pub fn handles(s: &Ink) -> Option<Handles> {
     {
         return None;
     }
+    bounds_handles(s)
+}
+
+pub(super) fn bounds_handles(s: &Ink) -> Option<Handles> {
     let (axes, area) = if let Some(id) = s.single() {
         let local = s.shown().local(id)?;
         (
@@ -186,7 +191,12 @@ pub fn handles(s: &Ink) -> Option<Handles> {
 }
 
 fn grip(s: &Ink, at: [f32; 2]) -> Option<Grip> {
-    handles(s)?.hit(at)
+    let handles = handles(s)?;
+    if crate::theme::ink().wet.is_some() {
+        handles.wet_hit(at)
+    } else {
+        handles.hit(at)
+    }
 }
 
 fn gap(s: &Ink, at: [f32; 2], mods: rune::Mods) -> Option<(tidy::Handle, Transform)> {
@@ -293,6 +303,11 @@ pub fn edit_content(s: &mut Ink, id: &str, tx: &mut Tx) {
     match node.map(|n| n.kind) {
         Some(Kind::Text) => write(s, id, tx),
         Some(Kind::Path) => path::begin(s, id),
+        _ if node.is_some_and(path::can_preview) => {
+            if s.single() != Some(id) || !appearance::turn_selected_model(s) {
+                path::begin(s, id);
+            }
+        }
         _ if s.single() == Some(id) => {
             appearance::turn_selected_model(s);
         }
@@ -321,6 +336,7 @@ pub fn write(s: &mut Ink, id: &str, tx: &mut Tx) {
 
 /// Preview the draft in the same scene that paints committed text.
 pub fn preview_writing(s: &mut Ink) {
+    feedback::typed(s);
     if let Some(Writing { id, edit, .. }) = &s.writing {
         let commands = s.set(id, patch([("text", json!(edit.text))]));
         s.preview(commands);
@@ -390,6 +406,10 @@ pub fn set_tool(s: &mut Ink, tool: Tool) {
         s.editing = None;
     }
     s.ext.canvas_tools.scaling = false;
+    if tool == Tool::Polygon {
+        s.ext.canvas_tools.polygon = PolygonTool::Regular;
+    }
+    s.canvas_ink.wash = None;
     s.tool = tool;
     s.hover = Hover::default();
 }
@@ -453,7 +473,9 @@ pub fn cancel(s: &mut Ink) {
     if let Gesture::Pan(camera) = std::mem::take(&mut s.gesture) {
         s.view.camera = camera;
     }
+    crate::prototype::cancel_drag(s);
     path::cancel(s);
+    s.canvas_ink.clear_gesture();
     s.guides.clear();
     s.cancel_preview();
 }
@@ -491,7 +513,11 @@ fn down(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx) {
             press(s, at, clicks, tx, base)
         }
         _ => {
-            let from = snapped(s, world);
+            let from = if drawing_line(s) {
+                world
+            } else {
+                snapped(s, world, tx.mods().cmd)
+            };
             Gesture::Draw {
                 from,
                 area: from_corners(from, from),
@@ -558,6 +584,14 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx, base: u64) -> Gest
             if let Some([a, _, c, _]) = outline(s) {
                 let middle = point((a.x + c.x) / 2., (a.y + c.y) / 2.);
                 let from = angle(middle, s.view.to_world(at));
+                if crate::theme::ink().wet.is_some() {
+                    let origin = s
+                        .single()
+                        .and_then(|id| s.shown().node(id))
+                        .map_or(0., |node| node.rotation);
+                    s.canvas_ink.dial = None;
+                    s.canvas_ink.turn(middle, origin, 0.);
+                }
                 return Gesture::Rotate {
                     middle,
                     from,
@@ -621,7 +655,12 @@ fn moved(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
         base,
     } = &s.gesture
     {
-        if travel < SLOP {
+        let threshold = if crate::theme::ink().wet.is_some() {
+            4.
+        } else {
+            SLOP
+        };
+        if travel < threshold {
             return;
         }
         let dragged = hit.as_ref().filter(|hit| s.selection.contains(hit));
@@ -687,7 +726,22 @@ fn moved(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
             ids.extend(picked.into_iter().filter(|id| !keep.contains(id)));
             s.select(ids);
         }
-        Gesture::Draw { from, area } => *area = drawn_box(*from, snapped(s, world), mods),
+        Gesture::Draw { from, area } => {
+            *area = if drawing_line(s) {
+                let mut by = sub(world, *from);
+                if mods.shift {
+                    let length = by.x.hypot(by.y);
+                    let step = std::f32::consts::FRAC_PI_4;
+                    let (sin, cos) = ((by.y.atan2(by.x) / step).round() * step).sin_cos();
+                    let clean = |v: f32| if v.abs() < 1e-6 { 0. } else { v * length };
+                    by = point(clean(cos), clean(sin));
+                }
+                s.ext.canvas_tools.line_descends = by.x * by.y >= 0.;
+                from_corners(*from, point(from.x + by.x, from.y + by.y))
+            } else {
+                drawn_box(*from, snapped(s, world, mods.cmd), mods)
+            };
+        }
         Gesture::Move {
             ids, copies, area, ..
         } => {
@@ -731,7 +785,21 @@ fn moved(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
             ..
         } => {
             let mut turn = angle(*middle, world) - *from;
-            if mods.shift {
+            if crate::theme::ink().wet.is_some() {
+                let origin = match parts.as_slice() {
+                    [part] => part.rotation,
+                    _ => 0.,
+                };
+                let angle = origin + turn;
+                let step = if mods.shift { 15. } else { 45. };
+                let snapped = (angle / step).round() * step;
+                if mods.shift
+                    || (!mods.cmd && settings::prefs().snap_layers && (snapped - angle).abs() < 3.)
+                {
+                    turn = snapped - origin;
+                }
+                s.canvas_ink.turn(*middle, origin, turn);
+            } else if mods.shift {
                 turn = (turn / 15.).round() * 15.;
             }
             s.preview(rotate(s, *middle, turn, parts));
@@ -747,6 +815,8 @@ fn up(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
         moved(s, from, at, tx);
     }
     s.guides.clear();
+    s.canvas_ink.gaps.clear();
+    s.canvas_ink.distances.clear();
     let commands = s.take_preview();
     match std::mem::take(&mut s.gesture) {
         Gesture::Gap { grab, handle } => {
@@ -788,7 +858,14 @@ fn up(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
         Gesture::Zoom { from, .. } => {
             canvas_tools::zoom_into(s, from_corners(from, s.view.to_world(at)), at, tx.mods());
         }
-        Gesture::Draw { area, .. } => draw(s, area, tx),
+        Gesture::Draw { area, from } => {
+            let revision = s.revision();
+            let tool = s.tool;
+            draw(s, area, from, tx);
+            if s.revision() != revision {
+                feedback::land(s, tool);
+            }
+        }
         Gesture::Idle | Gesture::Pan(_) | Gesture::Marquee { .. } => {}
     }
 }
@@ -887,15 +964,42 @@ fn move_by(
     };
     let flowed = ids.iter().any(|id| is_flowed(s.committed(), id));
     s.guides.clear();
+    s.canvas_ink.gaps.clear();
+    s.canvas_ink.distances.clear();
     let prefs = settings::prefs();
     if prefs.snap_layers && !mods.cmd && !flowed {
         let targets = snap::targets(s.committed(), ids);
-        let shift = snap::shift(placed(by), &targets, s.view.camera.zoom);
+        let mut shift = snap::shift(placed(by), &targets, s.view.camera.zoom);
+        if crate::theme::ink().wet.is_some() {
+            let allowed = [!mods.shift || by.x != 0., !mods.shift || by.y != 0.];
+            s.canvas_ink.gaps = snap::spacing(
+                placed(by),
+                &targets,
+                s.view.camera.zoom,
+                &mut shift,
+                allowed,
+            );
+            if !allowed[0] {
+                shift.x = 0.;
+            }
+            if !allowed[1] {
+                shift.y = 0.;
+            }
+        }
         by = point(by.x + shift.x, by.y + shift.y);
         s.guides = snap::guides(placed(by), &targets);
+        if crate::theme::ink().wet.is_some() {
+            s.guides
+                .retain(|(a, b)| !mods.shift || if a.x == b.x { by.x != 0. } else { by.y != 0. });
+            s.canvas_ink.distances.extend(
+                s.guides
+                    .iter()
+                    .map(|&line| snap::clearance(placed(by), &targets, line)),
+            );
+        }
     }
     // Land on whole units when nothing else decides.
-    if prefs.snap_pixels && s.guides.is_empty() && !flowed {
+    if prefs.snap_pixels && s.guides.is_empty() && s.canvas_ink.gaps.is_empty() && !flowed {
         by = point(
             (area.x + by.x).round() - area.x,
             (area.y + by.y).round() - area.y,
@@ -1031,7 +1135,8 @@ fn resize(
     };
     let prefs = settings::prefs();
     let mut by = sub(at, start);
-    if upright && prefs.snap_layers && !mods.cmd {
+    let wet = crate::theme::ink().wet.is_some();
+    if upright && prefs.snap_layers && !mods.cmd && !(wet && (mods.shift || mods.alt)) {
         let ids: Vec<String> = parts.iter().map(|part| part.id.clone()).collect();
         let targets = snap::targets(s.committed(), &ids);
         let corner = point(
@@ -1218,9 +1323,10 @@ pub fn rotate(s: &Ink, middle: Point, turn: f32, parts: &[Origin]) -> Vec<Comman
         .collect()
 }
 
-fn snapped(s: &Ink, at: Point) -> Point {
+fn snapped(s: &mut Ink, at: Point, bypass: bool) -> Point {
     let prefs = settings::prefs();
-    let frame = frame_at(s.shown(), at, &[]).filter(|_| prefs.snap_layers);
+    let wet = crate::theme::ink().wet.is_some();
+    let frame = frame_at(s.shown(), at, &[]).filter(|_| prefs.snap_layers && !(wet && bypass));
     let targets: Vec<Rect> = match frame {
         Some(frame) => {
             let children = s
@@ -1232,28 +1338,56 @@ fn snapped(s: &Ink, at: Point) -> Point {
                 .iter()
                 .chain([&frame])
                 .filter_map(|id| s.shown().item(id))
+                .filter(|i| !wet || i.visible)
                 .map(|i| i.bounds)
                 .collect()
         }
+        None if wet && prefs.snap_layers && !bypass => s
+            .shown()
+            .document
+            .roots
+            .iter()
+            .filter_map(|id| {
+                s.shown()
+                    .item(id)
+                    .filter(|item| item.visible)
+                    .map(|item| item.bounds)
+            })
+            .collect(),
         None => vec![],
     };
     let shift = snap::shift_point(at, &targets, s.view.camera.zoom);
     let at = point(at.x + shift.x, at.y + shift.y);
-    if prefs.snap_pixels {
+    let at = if prefs.snap_pixels {
         point(at.x.round(), at.y.round())
     } else {
         at
+    };
+    if wet {
+        s.guides = snap::guides(
+            Rect {
+                x: at.x,
+                y: at.y,
+                ..Rect::default()
+            },
+            &targets,
+        );
     }
+    at
 }
 
-/// The box being drawn, square with Shift and around its start with Alt.
+pub(crate) fn drawing_line(s: &Ink) -> bool {
+    s.tool == Tool::Polygon && s.ext.canvas_tools.polygon == PolygonTool::Line
+}
+
+/// The box being drawn, square with Shift. Traditional tools also center on Alt.
 fn drawn_box(from: Point, to: Point, mods: rune::Mods) -> Rect {
     let mut by = sub(to, from);
     if mods.shift {
         let side = by.x.abs().max(by.y.abs());
         by = point(side.copysign(by.x), side.copysign(by.y));
     }
-    let start = if mods.alt {
+    let start = if mods.alt && crate::theme::ink().wet.is_none() {
         point(from.x - by.x, from.y - by.y)
     } else {
         from
@@ -1261,18 +1395,32 @@ fn drawn_box(from: Point, to: Point, mods: rune::Mods) -> Rect {
     from_corners(start, point(from.x + by.x, from.y + by.y))
 }
 
-fn draw(s: &mut Ink, mut area: Rect, tx: &mut Tx) {
-    let clicked = area.width < 2. && area.height < 2.;
+fn draw(s: &mut Ink, mut area: Rect, from: Point, tx: &mut Tx) {
+    let wet = crate::theme::ink().wet.is_some();
+    let line = drawing_line(s);
+    let clicked = if (wet && !matches!(s.tool, Tool::Note | Tool::Text)) || line {
+        (area.width + area.height) * s.view.camera.zoom < 7.
+    } else {
+        area.width < 2. && area.height < 2.
+    };
     let tool = std::mem::replace(&mut s.tool, Tool::Select);
+    if clicked && !matches!(tool, Tool::Note | Tool::Text) {
+        if line {
+            (area.x, area.y) = (from.x, from.y);
+        } else {
+            (area.width, area.height) = match tool {
+                Tool::Frame if wet => (240., 320.),
+                Tool::Frame => (390., 844.),
+                _ => (100., 100.),
+            };
+            if wet {
+                area.x = from.x - area.width / 2.;
+                area.y = from.y - area.height / 2.;
+            }
+        }
+    }
     if shapes::draw(s, tool, area, clicked, tx) {
         return;
-    }
-    if clicked {
-        (area.width, area.height) = if tool == Tool::Frame {
-            (390., 844.)
-        } else {
-            (100., 100.)
-        };
     }
     let base = Node {
         x: area.x,

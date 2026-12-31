@@ -5,6 +5,19 @@ use ink_owner::activity::Event;
 pub const SPAN: u64 = 30 * 60_000;
 pub const WIDTH: f32 = 185.;
 pub const TRACK: f32 = 117.;
+pub const RULER: f32 = 316.;
+
+pub fn ruler_x(index: usize, count: usize) -> f32 {
+    if count <= 1 {
+        RULER
+    } else {
+        RULER * index as f32 / (count - 1) as f32
+    }
+}
+
+pub fn ruler_step(x: f32, count: usize) -> usize {
+    ((x / RULER).clamp(0., 1.) * count.saturating_sub(1) as f32).round() as usize
+}
 
 pub fn fits(page_end: f32, zoom_start: f32, ask: Option<(f32, f32)>) -> bool {
     let start = page_end.round() + 8.;

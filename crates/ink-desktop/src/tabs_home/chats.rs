@@ -1,9 +1,13 @@
 //! Only the left panel's search, provider choice and new-design message belong to Home.
 
+use crate::wet::Pours;
+use crate::widgets::Button;
 use ink_model::Document;
+use ink_owner::Place;
 use ink_provider::Provider;
 use rune::{Color, El, Key, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Menu, MenuItem, Placement, TextArea, TextInput};
+use rune_kit::{ButtonVariant, Menu, MenuItem, Placement, TextArea, TextInput};
+use std::collections::HashMap;
 
 use super::layout::{self, CHATS};
 use crate::{
@@ -25,6 +29,32 @@ pub(super) struct Chats {
     search: Option<TextEdit>,
     message: TextEdit,
     provider: Option<Provider>,
+}
+
+#[derive(Default)]
+pub(super) struct Activity {
+    pub waiting: Option<(u64, Conversation)>,
+    pub working: Option<(u64, Conversation)>,
+}
+
+pub(super) fn activity(s: &Ink) -> HashMap<Place, Activity> {
+    let mut active = HashMap::<Place, Activity>::new();
+    if ink().wet.is_some() {
+        for (tab, place) in tabs::places(s) {
+            let design = active.entry(place).or_default();
+            for chat in home::conversations(s, tab) {
+                if chat.waiting {
+                    design.waiting.get_or_insert((tab, chat));
+                } else if chat.working {
+                    design.working.get_or_insert((tab, chat));
+                }
+                if design.waiting.is_some() && design.working.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+    active
 }
 
 fn providers(s: &Ink) -> Vec<Provider> {
@@ -107,12 +137,12 @@ fn picker(s: &Ink, layer: &mut Vec<El>, provider: &Provider) -> El {
             row()
                 .h(28.)
                 .px(6.)
-                .max_w(148.)
+                .max_w(if ink().wet.is_some() { 136. } else { 148. })
                 .gap(6.)
                 .items_center()
                 .role("button")
                 .label(tf("Provider, {0}", &[&provider.name]))
-                .child(theme::unassigned())
+                .children(ink().wet.is_none().then(theme::unassigned))
                 .child(
                     text(provider.name.as_str())
                         .font(k.ty.ui_medium)
@@ -147,7 +177,7 @@ fn picker(s: &Ink, layer: &mut Vec<El>, provider: &Provider) -> El {
                 manage(s, tx);
             }),
         )
-        .build(&menu_kit(), layer)
+        .pour_up(&menu_kit(), layer)
 }
 
 fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -156,10 +186,24 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
     let base = col()
         .key("chat/composer")
         .w_full()
-        .h(88.)
         .shrink_by(0.)
         .fill(ink().context.ask);
-    let Some(provider) = chosen(s) else {
+    let provider = chosen(s);
+    let active = home::working(s);
+    let liquid = ink().wet.and_then(|wet| {
+        let pair = active.unwrap_or_else(|| wet.agent(provider.as_ref().map_or("", |p| &p.name)));
+        crate::wet::sea_in(pair, active.is_some(), draft.focused, draft.text.len())
+    });
+    let wet = liquid.is_some();
+    let base = if wet {
+        base.min_h(156.)
+            .hit()
+            .on_hover_change_any(crate::wet::near)
+            .children(liquid)
+    } else {
+        base.h(88.)
+    };
+    let Some(provider) = provider else {
         return base
             .px(12.)
             .py(14.)
@@ -182,10 +226,10 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
     let mut field_kit = k.clone();
     field_kit.metrics.text_area = Some(rune_kit::TextAreaMetrics {
         style: rune::TextStyle {
-            line_height: 19.,
-            ..k.ty.body
+            line_height: if wet { 16. } else { 19. },
+            ..if wet { ink().panel_title } else { k.ty.body }
         },
-        padding: 3.5,
+        padding: if wet { 5. } else { 3.5 },
     });
     let writing_to = provider.clone();
     let field = TextArea::new(draft)
@@ -193,7 +237,7 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
         .placeholder(t("What are you making?"))
         .plain()
         .width(None)
-        .auto_grow(1, 2)
+        .auto_grow(if wet { 2 } else { 1 }, if wet { 6 } else { 2 })
         .on_edit(move |s: &mut Ink| {
             let chats = &mut s.home.chats;
             // Discovery can reorder the providers while a message is being written.
@@ -237,10 +281,11 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
                 (1., blue.alpha(0.)),
             ],
         ));
+    let side = if wet { 34. } else { 28. };
     let button = row()
         .key("chat/send")
         .role("button")
-        .size(28., 28.)
+        .size(side, side)
         .center()
         .aria_disabled(blank)
         .label(t("Send to a new draft"))
@@ -253,22 +298,23 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
             k.c.submit_fg,
         )
     };
-    base.px(8.)
-        .pb(9.)
-        .child(glow)
-        .child(
-            col()
-                .w_full()
-                .h(51.)
-                .pt(9.)
-                .px(4.)
-                .justify_center()
-                .child(field),
-        )
+    let input = col()
+        .w_full()
+        .pt(if wet { 27. } else { 9. })
+        .px(if wet { 3. } else { 4. })
+        .child(field);
+    base.px(if wet { 12. } else { 8. })
+        .pb(if wet { 12. } else { 9. })
+        .children((!wet).then_some(glow))
+        .child(if wet {
+            input.min_h(110.)
+        } else {
+            input.h(51.).justify_center()
+        })
         .child(
             row()
                 .w_full()
-                .pr(2.)
+                .pr(if wet { 0. } else { 2. })
                 .items_center()
                 .child(
                     mini(
@@ -277,7 +323,7 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
                         "Add to a new draft",
                         |s, _| start(s, Intent::Attach),
                     )
-                    .size(26., 28.),
+                    .size(if wet { 36. } else { 26. }, 28.),
                 )
                 .child(
                     mini(
@@ -286,7 +332,7 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
                         "Dictate in a new draft",
                         |s, _| start(s, Intent::Dictate),
                     )
-                    .size(26., 28.),
+                    .size(if wet { 30. } else { 26. }, 28.),
                 )
                 .child(el().grow(1.))
                 .child(picker(s, layer, &provider))
@@ -296,6 +342,45 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
 
 fn conversation(tab: u64, chat: Conversation) -> El {
     let k = &*kit();
+    if let Some(wet) = ink().wet {
+        let id = chat.id;
+        let waiting = chat.waiting;
+        let key = format!("home-chat/{tab}/{id}");
+        let pair = chat.pair.unwrap_or_else(|| wet.agent(&chat.name));
+        let detail = chat.status.unwrap_or(&chat.name);
+        let button = keyboard_button(
+            k.interactive(row().w_full().h(44.).items_center().pl(44.).pr(3.).gap(6.)),
+        )
+        .key(&key)
+        .role("button")
+        .label(&chat.title)
+        .description(format!("{} {}", chat.name, chat.status.unwrap_or("")))
+        .child(
+            col()
+                .min_w(0.)
+                .grow(1.)
+                .gap(0.)
+                .child(
+                    text(&chat.title)
+                        .w_full()
+                        .font(k.ty.ui)
+                        .truncate()
+                        .help_when_truncated(&chat.title),
+                )
+                .child(text(detail).font(k.ty.ui).color(k.c.text_muted).truncate()),
+        )
+        .children((chat.working || waiting).then(|| chat::agent_drop(pair, 22.)))
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            if tabs::activate(s, tab) {
+                if waiting {
+                    home::review(s, id, tx);
+                } else {
+                    chat::open_chat(s, id, tx);
+                }
+            }
+        });
+        return crate::wet::quiet(key, crate::wet::From::Left, k.c.bg_base, button);
+    }
     let mut detail = row()
         .w_full()
         .gap(6.)
@@ -364,6 +449,7 @@ fn search(s: &Ink) -> El {
 
 pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> El {
     let k = &*kit();
+    let wet = ink().wet.is_some();
     let empty = tabs::is_empty(s);
     let search_open = !empty && s.home.chats.search.is_some();
     let query = s
@@ -376,7 +462,7 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
         .unwrap_or_default();
     let header = row()
         .w_full()
-        .h(42.)
+        .h(if wet { 28. } else { 42. })
         .pl(16.)
         .pr(10.)
         .items_center()
@@ -425,9 +511,9 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
     let mut list = col()
         .key("home-threads")
         .w_full()
-        .gap(24.)
+        .gap(if wet { 12. } else { 24. })
         .px(8.)
-        .pt(6.)
+        .pt(if wet { 12. } else { 6. })
         .pb(16.);
     let mut any = false;
     for (tab, name, cover) in tabs::home_tabs(s) {
@@ -448,7 +534,7 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
                     .key(format!("home-design/{tab}"))
                     .grow(1.)
                     .min_w(0.)
-                    .h(32.)
+                    .h(if wet { 36. } else { 32. })
                     .pl(8.)
                     .gap(12.)
                     .items_center()
@@ -510,16 +596,20 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
         - if writing { 24. } else { 0. };
     let scroll = col()
         .key("home-chat-scroll")
-        .h(space)
         .w_full()
         .scroll(ScrollSpec::default())
         .child(list);
+    let scroll = if ink().wet.is_some() {
+        scroll.grow(1.).min_h(0.).shrink()
+    } else {
+        scroll.h(space)
+    };
     col()
         .key("home-chats")
         .size(CHATS, height)
         .pt(48.)
         .fill(k.c.bg_base)
-        .border_sides([0., 1., 0., 0.], k.c.border_muted)
+        .border_sides([0., if wet { 0. } else { 1. }, 0., 0.], k.c.border_muted)
         .child(header)
         .children(search_open.then(|| el().h(38.).w_full().px(12.).child(search(s))))
         .child(k.scroll_bar(scroll))

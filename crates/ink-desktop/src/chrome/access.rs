@@ -1,4 +1,5 @@
 use super::*;
+use crate::wet::Pours;
 use ink_agent::{ChatAccess, GrantDuration, GrantInfo, Level};
 use rune::ScrollSpec;
 use rune_kit::Popover;
@@ -234,6 +235,14 @@ pub(super) fn activity_list(s: &Ink, layer: &mut Vec<El>) {
                 .key("activity/permissions"),
         )
         .child(el().grow(1.))
+        .children((ink().wet.is_some() && s.chat.replying()).then(|| {
+            Button::new(t("Stop all replies"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(|s: &mut Ink| s.chat.stop_replies())
+                .build(k)
+                .key("activity/stop-replies")
+                .help(t("Stop chats and team tasks in this design"))
+        }))
         .child(
             Button::new(t("Done"))
                 .variant(ButtonVariant::Contrast)
@@ -413,11 +422,13 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
         .h(110.)
         .shrink_by(0.)
         .gap(12.)
-        .child(
+        .child(if ink().wet.is_some() {
+            crate::chat::agent_drop(s.colors.pair(session), 40.)
+        } else {
             crate::theme::stripe(s.colors.pair(session))
                 .size(40., 8.)
-                .mt(13.),
-        )
+                .mt(13.)
+        })
         .child(
             col()
                 .grow(1.)
@@ -438,7 +449,28 @@ fn choice(s: &Ink, session: &str, level: Level, ask: bool, selected: bool) -> El
     } else {
         "Review"
     });
-    let thumbnail = brand::access_thumbnail(s.colors.pair(session), level, selected);
+    let thumbnail = if ink().wet.is_some() {
+        let step = if level == Level::Review {
+            1
+        } else if ask {
+            2
+        } else {
+            3
+        };
+        crate::chat::access_tank(
+            format!("agent/tank/{session}/{level:?}"),
+            s.colors.pair(session),
+            step,
+            if selected || level == Level::Review {
+                step
+            } else {
+                1
+            },
+            [104., 60.],
+        )
+    } else {
+        brand::access_thumbnail(s.colors.pair(session), level, selected)
+    };
     let target = session.to_owned();
     let tab = s.tab_id;
     crate::widgets::keyboard_button(k.interactive(col().size(104., 86.).items_center().gap(6.)))
@@ -446,13 +478,25 @@ fn choice(s: &Ink, session: &str, level: Level, ask: bool, selected: bool) -> El
         .role("radio")
         .checked(selected)
         .label(tf("{0}, {1}", &[name(s, session), label]))
+        .disabled(s.access.paused(&s.owner))
         .on_press(move |s: &mut Ink| {
-            if current(s, tab, &target) {
+            if current(s, tab, &target) && !s.access.paused(&s.owner) {
                 s.access.set_for(&target, &s.owner, Some(level));
             }
         })
         .child(thumbnail)
-        .child(text(label).font(k.ty.ui).color(k.c.text_weak))
+        .child(if selected && ink().wet.is_some() {
+            row()
+                .w_full()
+                .h(20.)
+                .center()
+                .gap(4.)
+                .fill(ink().row)
+                .child(crate::icons::icon(&icons::CHECK, 12.))
+                .child(text(label).font(k.ty.ui_medium).color(ink().on_row))
+        } else {
+            text(label).font(k.ty.ui).color(k.c.text_weak)
+        })
 }
 
 fn current(s: &Ink, tab: u64, session: &str) -> bool {
@@ -467,11 +511,12 @@ fn picker(s: &Ink, session: &str, ask: bool, layer: &mut Vec<El>) -> El {
     const CONTENT: &str = "activity/grants";
     let k = &*kit();
     let target = session.to_owned();
-    let open = s.ext.settings.access_menu.as_deref() == Some(session);
+    let open = s.ext.settings.access_menu.as_deref() == Some(session) && !s.access.paused(&s.owner);
     let title = tf("Access for {0}", &[name(s, session)]);
     let trigger = crate::widgets::keyboard_button(k.interactive(row().size(70., 26.).center()))
         .role("button")
         .label(&title)
+        .disabled(s.access.paused(&s.owner))
         .child(text(t("Access…")).font(k.ty.ui_medium))
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
             s.ext.settings.access_menu = (!open).then(|| target.clone());
@@ -541,7 +586,7 @@ fn picker(s: &Ink, session: &str, ask: bool, layer: &mut Vec<El>) -> El {
                 .font(k.ty.ui).color(k.c.text_muted).wrap().px(8.).mt(12.));
         popup = popup.child(body);
     }
-    popup.build(&menu_kit(), layer)
+    popup.pour_right(&menu_kit(), layer)
 }
 
 fn grant_group(s: &Ink, session: &str, comment: Option<&str>, title: String) -> El {
@@ -568,7 +613,7 @@ fn grant_group(s: &Ink, session: &str, comment: Option<&str>, title: String) -> 
             .child(text(t(label)).font(k.ty.ui))
             .on_press(move |s: &mut Ink| {
                 s.ext.settings.access_menu = None;
-                if !current(s, tab, &target) {
+                if !current(s, tab, &target) || s.access.paused(&s.owner) {
                     return;
                 }
                 if let Some(comment) = &assignment {

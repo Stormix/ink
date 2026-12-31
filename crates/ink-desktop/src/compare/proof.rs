@@ -2,6 +2,7 @@
 
 use std::{fs, io::Read, path::Path};
 
+use crate::widgets::Button;
 use anyhow::{Context, Result, ensure};
 use ink_owner::{Owner, ready::Status as ReadyStatus};
 pub(super) use ink_review::handoff::report::Difference;
@@ -11,7 +12,7 @@ use rune::{
     El, FileDialogOptions, ImageLimits, Pixels, ScrollSpec, SurfaceFit, Tx, col, el, image, row,
     text,
 };
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, Spinner};
+use rune_kit::{ButtonVariant, Dialog, SegmentedControl, Spinner};
 use serde::Deserialize;
 
 use crate::{

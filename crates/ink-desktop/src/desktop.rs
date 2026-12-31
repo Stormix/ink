@@ -44,6 +44,7 @@ pub mod typography;
 pub mod updates;
 pub mod video;
 pub mod voice;
+pub mod wet;
 pub mod widgets;
 
 use std::{path::PathBuf, process::exit, time::Duration};
@@ -114,14 +115,20 @@ fn setup(s: &mut Ink, waker: rune::Waker) {
 
 fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune::Waker)) {
     crash::install();
-    if std::env::args_os().nth(1).is_some_and(|flag| flag == "--design-sync") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--design-sync")
+    {
         if let Err(error) = design_files::command(std::env::args_os().skip(2)) {
             eprintln!("{error:#}");
             exit(2);
         }
         return;
     }
-    if std::env::args_os().nth(1).is_some_and(|flag| flag == "--design-tokens") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|flag| flag == "--design-tokens")
+    {
         if let Err(error) = theme::export_variables(std::env::args_os().skip(2)) {
             eprintln!("{error:#}");
             exit(2);
@@ -218,6 +225,7 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
     })
     .on_modifiers(|s: &mut Ink, mods, tx| {
         if !extensions::history::preview::active(s) {
+            crate::settings::shortcut_modifiers(s, mods);
             canvas::modifiers(s, mods, tx);
         }
     })

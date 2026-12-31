@@ -1,7 +1,9 @@
 //! Controls shared by every panel. They read their look from the kit.
 
+mod button;
 mod controls;
 
+pub use button::Button;
 pub use controls::{
     color_picker, labeled_slider, labeled_switch, radio_group, radio_item, slider, switch,
 };
@@ -21,6 +23,7 @@ use crate::{
         ink, kit, menu_kit,
         space::{self, EDGE},
     },
+    wet::{self, Pours as _},
 };
 
 /// A floating surface on the canvas.
@@ -128,7 +131,8 @@ pub fn panel_tab(
     } else {
         k.interactive(tab)
     };
-    tab.h(space::BAR)
+    let tab = tab
+        .h(space::BAR)
         .min_w(0.)
         .shrink()
         .px(panel_tab_inset(compact))
@@ -147,16 +151,23 @@ pub fn panel_tab(
                 .min_w(0.)
                 .shrink()
                 .truncate(),
-        )
+        );
+    wet::wet(
+        label,
+        wet::From::Foot,
+        if active { ink().row } else { k.c.bg_base },
+        color,
+        tab,
+    )
 }
 
 pub fn separator() -> El {
     el().w(1.).h(17.).mx(4.).fill(kit().c.border_strong)
 }
 
-pub fn soft_button(label: &str) -> rune_kit::Button {
+pub fn soft_button(label: &str) -> Button {
     let colors = ink().context;
-    rune_kit::Button::new(label).skin_with(move |skin| {
+    Button::new(label).skin_with(move |skin| {
         skin.hover(colors.secondary_hover)
             .pressed(colors.secondary_pressed)
     })
@@ -187,7 +198,7 @@ pub fn tool_button(
     on: bool,
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
-    IconButton::new(glyph)
+    let button = IconButton::new(glyph)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
         .pressed(on)
@@ -196,7 +207,8 @@ pub fn tool_button(
         .key(key)
         .label(t(label))
         .help(t(label))
-        .help_keys(keys.iter().cloned())
+        .help_keys(keys.iter().cloned());
+    wet::quiet(key, wet::From::Foot, kit().c.layer_01, button)
 }
 
 /// A small button in a panel.
@@ -207,11 +219,12 @@ pub fn mini(
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
     let k = &*kit();
-    keyboard_button(
+    let size = space::mini_size(ink().wet.is_some());
+    let button = keyboard_button(
         k.interactive_with(
             row()
-                .key(key)
-                .size(space::MINI, space::MINI)
+                .key(key.as_str())
+                .size(size, size)
                 .center()
                 .radius(k.radius.sm)
                 .role("button")
@@ -222,7 +235,8 @@ pub fn mini(
         ),
     )
     .on_press(press)
-    .child(icon(glyph, 16.).color(k.c.icon_muted))
+    .child(icon(glyph, 16.).color(k.c.icon_muted));
+    wet::wet(key, wet::From::Foot, k.c.bg_base, k.c.icon_muted, button)
 }
 
 /// `mini` for a command, with its name and keys in the tooltip.
@@ -500,6 +514,18 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
             | "line_height"
             | "letter_spacing"
     );
+    let full_wet = ink().wet.is_some() && !settings::prefs().compact;
+    let geometry = full_wet && matches!(key, "x" | "y" | "width" | "height" | "rotation");
+    let value_inset = if key == "rotation" { 45. } else { 28. };
+    let mono = if geometry {
+        rune::TextStyle {
+            size: k.text_size(11.),
+            ..k.ty.mono
+        }
+        .lh(k.text_size(14.))
+    } else {
+        k.ty.mono
+    };
     let narrow = is_tight() || cell;
     let mut tag = row()
         .key(format!("scrub/{key}"))
@@ -509,29 +535,58 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .items_center()
         .child(
             text(t(label))
-                .font(if cell { k.ty.mono } else { k.ty.ui })
+                .font(if cell { mono } else { k.ty.ui })
                 .color(k.c.text_muted),
         );
-    if !narrow {
+    if geometry {
+        tag = tag.pl(10.).pr(9.).w(value_inset).shrink_by(0.);
+    } else if !narrow {
         tag = tag.min_w(40.);
     } else if !cell && numeric && label.chars().count() == 1 {
         tag = tag.w(26.);
     }
     if numeric {
+        let liquid = ink().wet.is_some();
         tag = tag
             .cursor(rune::Cursor::ResizeEw)
             .on_drag(move |s: &mut Ink, d: &mut Drag, tx| match d.phase {
                 Phase::Down => {
+                    d.data_xy[0] = 0.;
                     s.finish_drafts();
                     s.cancel_preview();
                     let mut grab = inspector::grab(s);
                     grab.spacing = inspector::tidy::FIELDS.contains(&key);
                     s.grab = Some(grab);
                 }
-                Phase::Up if d.cancelled() => s.cancel_preview(),
+                Phase::Up if d.cancelled() => {
+                    if liquid {
+                        wet::scrub(key, false, tx);
+                    }
+                    s.cancel_preview();
+                }
                 phase => {
-                    let step = if tx.mods().shift { 10. } else { 1. } * inspector::step(key);
-                    let by = (d.dx / 2.).round() * step;
+                    let by = if liquid {
+                        if d.data_xy[0] == 0. && d.dx.abs() < 3. {
+                            if phase == Phase::Up {
+                                s.cancel_preview();
+                                tx.focus(format!("field/{key}"), false);
+                            }
+                            return;
+                        }
+                        if d.data_xy[0] == 0. || phase == Phase::Up {
+                            wet::scrub(key, phase != Phase::Up, tx);
+                            d.data_xy[0] = 1.;
+                        }
+                        let scale = if key == "rotation" && tx.mods().shift {
+                            15.
+                        } else {
+                            inspector::key_step(key, tx.mods().shift)
+                        };
+                        d.dx.round() * scale
+                    } else {
+                        let step = if tx.mods().shift { 10. } else { 1. } * inspector::step(key);
+                        (d.dx / 2.).round() * step
+                    };
                     if phase == Phase::Up && by == 0. {
                         s.cancel_preview();
                     } else {
@@ -543,18 +598,26 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     let style = if key == "name" {
         ink().panel_title
     } else if numeric {
-        k.ty.mono
+        mono
     } else if narrow {
         k.ty.ui
     } else {
         k.ty.text_small_medium
+    };
+    let scrub = geometry && !edit.focused;
+    let inset = if scrub {
+        value_inset
+    } else if label.is_empty() && !(full_wet && key == "opacity") {
+        7.
+    } else {
+        0.
     };
     let input = text_input(edit, style)
         .key(format!("field/{key}"))
         .single_line()
         .grow(1.)
         .min_w(0.)
-        .pl(if label.is_empty() { 7. } else { 0. })
+        .pl(inset)
         .pr(if narrow { 2. } else { 6. })
         .color(k.c.text_base)
         .placeholder(
@@ -596,20 +659,61 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
             }
             _ => false,
         });
-    row()
+    let base = if cell {
+        ink().context.cell
+    } else {
+        ink().field
+    };
+    let input = if scrub && key == "rotation" && !edit.text.is_empty() {
+        let value = edit.text.parse::<f32>().map_or_else(
+            |_| edit.text.clone(),
+            |v| {
+                let degrees = v.rem_euclid(360.);
+                format!(
+                    "{:.1}",
+                    if degrees > 180. {
+                        degrees - 360.
+                    } else {
+                        degrees
+                    }
+                )
+            },
+        );
+        input.h_full().color(Color::TRANSPARENT).child(
+            row()
+                .pin(Some(inset), Some(0.), Some(0.), Some(0.))
+                .items_center()
+                .a11y_hidden()
+                .child(
+                    text(format!("{}°", value.trim_end_matches(".0")))
+                        .font(style)
+                        .color(k.c.text_base)
+                        .truncate(),
+                ),
+        )
+    } else {
+        input
+    };
+    let field = row()
         .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
-        .fill(if cell {
-            ink().context.cell
-        } else {
-            ink().field
-        })
+        .fill(base)
         .hover(ink().context.field_hover)
-        .focus_within_ring(1., 0., k.c.border_focus)
-        .help(t(help))
-        .children((!label.is_empty()).then_some(tag))
-        .child(input)
+        .focus_within_ring(1., 0., k.c.border_focus);
+    let field = if scrub {
+        field.child(input).child(tag.w_full().absolute(0., 0.))
+    } else {
+        field
+            .children((!label.is_empty()).then_some(tag))
+            .child(input)
+    };
+    let field = if geometry { field } else { field.help(t(help)) };
+    if numeric {
+        wet::field(key, base, field)
+    } else {
+        field
+    }
 }
 
 /// `field` for a number that can follow a variable. It shows the variable's name while it does.
@@ -662,7 +766,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
             ),
         ));
     }
-    out
+    wet::segments(key, false, None, out)
 }
 
 /// One of a few choices, as icons.
@@ -702,7 +806,7 @@ pub fn choices(
             k.interactive(button)
         });
     }
-    out
+    wet::segments(key, false, current, out)
 }
 
 /// A menu's trigger that looks like a field with a value.
@@ -813,7 +917,7 @@ pub fn select_menu(
                 }),
         );
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

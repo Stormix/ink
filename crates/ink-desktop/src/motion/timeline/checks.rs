@@ -6,14 +6,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::widgets::Button;
 use ink_scene::film::{
     Cancel, FilmError,
     checks::{ABOUT, CheckLimits, CheckOptions, Finding, Level, Report, check_motion},
 };
 use rune::{Align, El, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Progress};
+use rune_kit::{ButtonVariant, Checkbox, ControlSize, Progress};
 
-use super::{SIDE, Sizes, can_show, seconds, seek, toggle};
+use super::{Sizes, can_show, seconds, seek, toggle};
 use crate::{
     icons,
     inspector::note,
@@ -75,6 +76,10 @@ pub const CHECK: Action = Action {
 
 pub fn is_open(s: &Ink) -> bool {
     s.ext.motion.timeline.checks.open
+}
+
+pub(super) fn close(s: &mut Ink) {
+    s.ext.motion.timeline.checks.open = false;
 }
 
 /// Swaps the keys and the checks.
@@ -224,7 +229,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
         return scroll("checks", sizes.width, vec![list, own]);
     }
     let edge = [0., 0., 0., 1.];
-    let side = scroll("checks-side", SIDE, vec![own]);
+    let side = scroll("checks-side", sizes.side, vec![own]);
     row()
         .w_full()
         .h(sizes.body())
@@ -241,6 +246,11 @@ fn results(s: &Ink, height: f32) -> El {
         );
     }
     let Some(done) = done(s) else {
+        if ink().wet.is_some()
+            && let Some(summary) = summary(s, false)
+        {
+            return summary;
+        }
         return message(
             height,
             "See how the motion reads",
@@ -275,6 +285,175 @@ fn results(s: &Ink, height: f32) -> El {
             .gap(8.)
             .children(below),
     )
+}
+
+struct Moment {
+    of: super::Of,
+    property: ink_model::Animated,
+    index: usize,
+    name: String,
+}
+
+pub(super) fn reading(s: &Ink) -> El {
+    summary(s, true).unwrap_or_else(|| {
+        row().h(48.).items_center().px(PAD).child(
+            text(t("Nothing moves on this page yet"))
+                .font(kit().ty.ui)
+                .color(kit().c.text_base),
+        )
+    })
+}
+
+fn summary(s: &Ink, compact: bool) -> Option<El> {
+    use ink_model::KeyValue::Number;
+    let mut first = f32::INFINITY;
+    let mut end = 0_f64;
+    let mut peak = 2_500.;
+    let mut fastest = None;
+    let mut flashing = None;
+    for item in super::moving(s) {
+        let node = &item.node;
+        for (name, animation) in super::keys::known(&node.design.motion) {
+            end = end.max(animation.end().unwrap_or(f64::INFINITY));
+            for track in &animation.tracks {
+                let moment = |index| Moment {
+                    of: super::Of {
+                        layer: node.id.clone(),
+                        name: name.clone(),
+                    },
+                    property: track.property.clone(),
+                    index,
+                    name: node.name.clone(),
+                };
+                let mut reversals = 0;
+                let mut previous = 0_f32;
+                for (i, pair) in track.keys.windows(2).enumerate() {
+                    let (a, b) = (&pair[0], &pair[1]);
+                    let at = |key: &ink_model::Keyframe| super::keys::when(animation, key.at);
+                    if a.value != b.value {
+                        first = first.min(at(a).min(at(b)).max(0.));
+                    }
+                    let (Number(from), Number(to)) = (&a.value, &b.value) else {
+                        continue;
+                    };
+                    let delta = to - from;
+                    let duration = (b.at - a.at) * animation.ms;
+                    match track.property.as_str() {
+                        "x" | "y" if duration > 0. => {
+                            let speed = delta.abs() * 1_000. / duration;
+                            if speed > peak {
+                                peak = speed;
+                                fastest = Some(moment(i));
+                            }
+                        }
+                        "opacity" => {
+                            if duration > 340. || delta == 0. {
+                                reversals = 0;
+                                previous = 0.;
+                                continue;
+                            }
+                            if delta * previous < 0. {
+                                reversals += 1;
+                            } else {
+                                reversals = 0;
+                            }
+                            if reversals > 2 && flashing.is_none() {
+                                flashing = Some(moment(i));
+                            }
+                        }
+                        _ => {}
+                    }
+                    previous = delta;
+                }
+            }
+        }
+    }
+    if !first.is_finite() {
+        return None;
+    }
+    let k = &*kit();
+    let start = if first <= 100. {
+        t("Starts within 100 ms").to_owned()
+    } else {
+        tf("Nothing happens for {0}", &[&seconds(first)])
+    };
+    let duration = if !end.is_finite() {
+        t("It never stops. People should be able to stop it").to_owned()
+    } else if end > 4_000. {
+        t("It takes longer than 4 s").to_owned()
+    } else {
+        tf("It ends in {0}", &[&seconds(end as f32)])
+    };
+    let speed = fastest.as_ref().map_or_else(
+        || t("Nothing is too fast to follow").to_owned(),
+        |at| tf("{0} is too fast to follow", &[&at.name]),
+    );
+    let flash = flashing.as_ref().map_or_else(
+        || t("Nothing flashes").to_owned(),
+        |at| tf("{0} flashes", &[&at.name]),
+    );
+    let mut list = col().w_full().shrink_by(0.).px(PAD).py(10.).gap(2.).child(
+        text(t("How the motion reads"))
+            .h(22.)
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base),
+    );
+    for (index, (title, warning, target)) in [
+        (start, first > 100., None),
+        (speed, fastest.is_some(), fastest),
+        (flash, flashing.is_some(), flashing),
+        (duration, end > 4_000., None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let glyph = if warning {
+            &icons::ALERT
+        } else {
+            &icons::CHECK
+        };
+        let line = row()
+            .w_full()
+            .h(32.)
+            .items_center()
+            .gap(8.)
+            .child(icon(glyph, 16.).color(k.c.icon_muted))
+            .child(
+                text(title.clone())
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .help(title.clone());
+        let line = if let Some(target) = target {
+            k.interactive(
+                line.key(format!("timeline/show/{index}"))
+                    .role("button")
+                    .label(tf("Show key for {0}", &[&target.name]))
+                    .keyboard_focus_only()
+                    .child(text(t("Show")).font(k.ty.ui_medium).color(k.c.text_base)),
+            )
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.open = None;
+                close(s);
+                find_layer(s, &target.of.layer);
+                s.ext.motion.timeline.toggled.remove(&target.of.layer);
+                super::lanes::show(s, &target.of, &target.property, target.index);
+                tx.focus(super::PANEL, false);
+            })
+        } else {
+            line
+        };
+        list = list.child(line);
+    }
+    if compact {
+        return Some(list);
+    }
+    Some(list.child(note(
+        "Based on this page’s keys. Run a check to inspect the rendered frames.",
+    )))
 }
 
 fn message(height: f32, title: &str, about: &str) -> El {

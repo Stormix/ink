@@ -1,6 +1,7 @@
 //! The controls around a page that the panel and the canvas both show. Each surface passes what
 //! its own page can do, so neither can leave one out without saying so.
 
+use crate::wet::Pours;
 use ink_agent::web::canvas::Shot;
 use rune::{Easing, El, Icon, LoopSpec, TextEdit, Transition, Tx, el, row};
 use rune_kit::{Menu, MenuItem, Placement, TextInput};
@@ -161,7 +162,7 @@ pub(super) fn capture_menu(
         .group_label(t("Add to canvas"))
         .item(item("Visible part", &icons::IMAGE, Shot::Visible, true))
         .item(item("Full page", &icons::LAYOUT_COLUMN, Shot::Full, true))
-        .build(&menu_kit(), layer)
+        .pour(&menu_kit(), layer)
 }
 
 /// How far a capture is, along the bottom of the card or the strip that shows it.

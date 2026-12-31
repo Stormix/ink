@@ -2,6 +2,10 @@
 
 You can message providers directly from Ink and work alongside external MCP clients at the same time. Choose programs you trust because they can send messages and design content to their providers.
 
+With Wet ink selected, open **Settings → Agents** in a design and choose **Stop everyone** to pause agent access to that design. Ink stops chat replies and team tasks, blocks agent reads and edits, and ends temporary grants and pending previews. You can keep editing. Other tabs keep their own access settings.
+
+Choose **Let them work** to resume. Standing permissions still apply. Send a new message to continue a stopped reply and grant temporary access again if needed. Closing the design ends the pause.
+
 ## Chat in Ink
 
 Open a design and write in the message box at the foot of the left panel. To see the conversation, click **Chat** at the top right or choose **More actions → Show chat** in a narrow window. You can also press Alt+4 or search for **Show chat** with Ctrl+K.
@@ -343,6 +347,8 @@ These options change what agents can do. By default they can edit open documents
 `ink-mcp` can start before or after a document opens. It looks for new documents every two seconds and when an agent lists them. It logs to stderr.
 
 ## Tools
+
+When editing [prototype links](prototypes.md), choose `"ink"` for the transition kind of a `go` action to reveal the next screen with a wave. You can also set a scrolling frame’s `design.prototype.fold` height and use arithmetic in text during [playback](code-mode.md#test-a-prototype).
 
 For a selection, pass one layer ID as `focus` to `get_document` or Code Mode’s `get_state`. Include `page_id` to catch a move to another page. The response follows that layer up to its enclosing frame and includes master IDs, local overrides, bindings and relevant guidance. Use `inspect` on a returned ID for details. Focus leaves canvas access and the designer’s selection unchanged.
 

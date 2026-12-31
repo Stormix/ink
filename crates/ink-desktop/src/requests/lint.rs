@@ -8,11 +8,12 @@ use std::{
     sync::{Arc, Weak},
 };
 
+use crate::widgets::Button;
 use ink_model::Document;
 use ink_review::lint::{self, Fix, Report, tokens};
 use ink_scene::film::Cancel;
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
+use rune_kit::{ButtonVariant, Checkbox, ControlSize};
 
 use crate::{
     extensions::history,

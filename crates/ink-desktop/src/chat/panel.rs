@@ -1,7 +1,10 @@
+use crate::wet::Pours;
+mod add;
+use crate::widgets::Button;
 use ink_provider::Driver;
 use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement, Select, SelectOption, TextArea,
+    ButtonVariant, ControlSize, Menu, MenuItem, Placement, Select, SelectOption, TextArea,
 };
 
 use super::{
@@ -293,10 +296,16 @@ pub fn message_box_height(s: &Ink) -> f32 {
     }
     let base = place::full_height(!thread.mentions.images.is_empty(), thread.queued.is_some());
     let scope = has_scope(s, thread);
+    let wet = ink().wet.is_some();
     let warning = thread.access == Access::Off && mentions::has_layer(&thread.draft);
     let voice_draft = thread.dictation.is_some() && thread.has_draft();
-    base - if scope { 0. } else { 24. }
-        + if warning { 32. } else { 0. }
+    base + if wet {
+        44.
+    } else if scope {
+        0.
+    } else {
+        -24.
+    } + if warning { 32. } else { 0. }
         + if voice_draft { 30. } else { 0. }
         + if thread.context.is_some() { 36. } else { 0. }
 }
@@ -304,8 +313,13 @@ pub fn message_box_height(s: &Ink) -> f32 {
 /// Keep the sent message in sight without switching away from the design tab.
 pub fn working(s: &Ink) -> Option<El> {
     let thread = s.chat.threads.first()?;
-    if !thread.sending() || conversation_shown(s) || thread.parent.is_some() || s.left_body() < 180.
-    {
+    if conversation_shown(s) || thread.parent.is_some() || s.left_body() < 180. {
+        return None;
+    }
+    if ink().wet.is_some() {
+        return super::signal::view(s, thread);
+    }
+    if !thread.sending() {
         return None;
     }
     let turn = thread.turns.last()?;
@@ -373,7 +387,11 @@ pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El 
     }
     let fit = Fit {
         width,
-        lines: place::lines(column),
+        lines: if ink().wet.is_some() && column >= 600. {
+            6
+        } else {
+            place::lines(column)
+        },
         folded: false,
         named: !conversation_shown(s) || s.chat.history,
     };
@@ -410,6 +428,12 @@ fn nobody(s: &Ink) -> El {
         .shrink_by(0.)
         .hit()
         .on_background_press(|_: &mut Ink| {});
+    let base = if ink().wet.is_some() {
+        base.on_hover_change_any(crate::wet::near)
+            .children(crate::wet::sea("", false, false, 0))
+    } else {
+        base
+    };
     if s.ext.settings.t3.scanning {
         return base.child(
             row()
@@ -712,7 +736,7 @@ fn queued_message(thread: &Thread) -> Option<El> {
     )
 }
 
-fn stop_button(thread: &Thread, compact: bool) -> El {
+pub(super) fn stop_button(thread: &Thread, compact: bool) -> El {
     let k = &*kit();
     let id = thread.id;
     let label = t(if thread.stopping() {
@@ -743,6 +767,11 @@ fn stop_button(thread: &Thread, compact: bool) -> El {
         accent_button(base)
     } else {
         k.interactive(base.fill(k.c.layer_03))
+    };
+    let base = if compact && ink().wet.is_some() {
+        base.size(32., 32.)
+    } else {
+        base
     };
     if thread.stopping() {
         return base.aria_disabled(true);
@@ -994,13 +1023,13 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                     s.chat.switch(id);
                 }
             })
-            .build(&menu_kit(), layer),
+            .pour_up(&menu_kit(), layer),
         );
     }
     tabs
 }
 
-fn plan(s: &mut Ink, tx: &mut Tx) {
+pub(super) fn plan(s: &mut Ink, tx: &mut Tx) {
     let thread = s.chat.active();
     if thread.sending() || thread.parent.is_some() {
         return;
@@ -1018,6 +1047,10 @@ fn plus(s: &Ink, thread: &Thread, layer: &mut Vec<El>, height: f32) -> El {
         .help_anchor("chat/composer")
         .help_above()
         .child(icon(&icons::PLUS, 16.).color(k.c.icon_muted));
+    if ink().wet.is_some() {
+        super::comments::menu(s, layer);
+        return add::tiles(s, thread, trigger.size(30., 32.), layer);
+    }
     let menu = Menu::new("chat/plus")
         .label(t("Add to the draft"))
         .trigger(trigger)
@@ -1068,7 +1101,7 @@ fn plus(s: &Ink, thread: &Thread, layer: &mut Vec<El>, height: f32) -> El {
             .disabled(thread.parent.is_some() || thread.sending())
             .on_select_tx(plan),
         )
-        .build(&menu_kit(), layer);
+        .pour_up(&menu_kit(), layer);
     super::comments::menu(s, layer);
     menu
 }
@@ -1122,6 +1155,11 @@ fn actions(s: &Ink, thread: &Thread, follow_up: Option<FollowUp>) -> El {
         .min_w(BUTTON)
         .center()
         .aria_disabled(!enabled);
+    let button = if ink().wet.is_some() && variation.is_none() {
+        button.size(34., 34.)
+    } else {
+        button
+    };
     let (button, fg) = if enabled {
         (
             keyboard_button(accent_button(button)).on_press(send),
@@ -1193,7 +1231,11 @@ fn controls(
     follow_up: Option<FollowUp>,
     action: El,
 ) -> El {
-    let mic = voice::button(s).map(|el| el.help_anchor("chat/composer"));
+    let wet = ink().wet.is_some();
+    let mic = voice::button(s).map(|el| {
+        let el = el.help_anchor("chat/composer");
+        if wet { el.size(30., 32.).ml(2.) } else { el }
+    });
     let variation = thread.variation_target().is_some();
     let action_width = if follow_up.is_some() {
         98.
@@ -1202,7 +1244,7 @@ fn controls(
     } else {
         28.
     };
-    let room = fit.width - 18. - 52. - action_width - 4.;
+    let room = fit.width - action_width - if wet { 100. } else { 74. };
     let usage = if room >= 135. {
         agent_menu::near_limit(thread)
     } else {
@@ -1217,10 +1259,10 @@ fn controls(
     row()
         .key("chat/controls")
         .w_full()
-        .h(CONTROLS)
+        .h(if wet { 34. } else { CONTROLS })
         .items_center()
-        .pl(8.)
-        .pr(10.)
+        .pl(if wet { 16. } else { 8. })
+        .pr(if wet { 12. } else { 10. })
         .child(plus(s, thread, layer, height))
         .children(mic)
         .children(status.map(|el| el.ml(8.).min_w(0.).shrink()))
@@ -1253,6 +1295,7 @@ fn queue_button() -> El {
 fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let k = &*kit();
     let Fit { width, folded, .. } = fit;
+    let wet = !folded && ink().wet.is_some();
     let effective = thread.scope(&s.access);
     let height = message_box_height(s);
     layer.extend(voice::card(s).or_else(|| voice::notice(s)));
@@ -1264,6 +1307,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
+    } else if wet && crate::requests::changes::active(s).is_some() {
+        tf("Ask {0} for another go", &[agent_menu::name(s, thread)])
+    } else if wet && settings::is_open(s) {
+        t("Say what should be different").to_owned()
     } else {
         if thread.sending() {
             tf(
@@ -1277,10 +1324,11 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let mut field_kit = k.clone();
     field_kit.metrics.text_area = Some(rune_kit::TextAreaMetrics {
         style: rune::TextStyle {
-            line_height: 19.,
+            size: if wet { 13. } else { k.ty.body.size },
+            line_height: if ink().wet.is_some() { 16. } else { 19. },
             ..k.ty.body
         },
-        padding: 3.5,
+        padding: if wet { 8. } else { 3.5 },
     });
     let field = TextArea::new(&thread.draft)
         .label(t("Message"))
@@ -1317,7 +1365,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             false
         })
         .build(&field_kit)
-        .px(1.)
+        .px(if wet { 0. } else { 1. })
         .key(COMPOSER);
     let follow_up = ask::follow_up(
         thread.sending(),
@@ -1342,13 +1390,26 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let files = images::strip(&thread.mentions.images, width - 24., false);
     let queued = queued_message(thread);
     let warning = thread.access == Access::Off && mentions::has_layer(&thread.draft);
-    let scope = (!folded && has_scope(s, thread)).then(|| scope(s, thread, fit.named, queue_later));
+    let scope = (!folded && has_scope(s, thread)).then(|| {
+        scope(
+            s,
+            thread,
+            fit.named && (!wet || !selection::visible(s, thread)),
+            queue_later,
+        )
+    });
     let show_text = meter.is_none() || thread.has_draft();
     let mut words = row()
         .key("chat/field")
         .w_full()
         .items_center()
-        .min_h(if folded { 28. } else { FIELD })
+        .min_h(if wet {
+            32.
+        } else if folded {
+            28.
+        } else {
+            FIELD
+        })
         .child(
             field
                 .grow(1.)
@@ -1385,6 +1446,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     };
     let top = if folded {
         10.
+    } else if wet && scope.is_none() {
+        41.
     } else if scope.is_some() {
         11.
     } else {
@@ -1397,13 +1460,20 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         .fill(ink().context.ask)
         .preserve_focus_on_press(true)
         .pt(top)
-        .pb(if folded { 10. } else { 9. })
+        .pb(if ink().wet.is_some() {
+            if folded { 6. } else { 12. }
+        } else if folded {
+            10.
+        } else {
+            9.
+        })
         .child(light::view(s, thread, width))
         .child(
             col()
                 .key("chat/draft")
                 .w_full()
-                .px(12.)
+                .pl(if wet { 16. } else { 12. })
+                .pr(12.)
                 .children(scope.map(|el| el.mb(6.)))
                 .children(super::handoff::attachment(thread).map(|el| el.mb(8.)))
                 .children(files.map(|el| el.mb(8.)))
@@ -1426,7 +1496,18 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                         )
                 })),
         )
-        .child(tail.mt(if folded { 12. } else { 8. }));
+        .child(tail.mt(if wet {
+            37.
+        } else if folded {
+            12.
+        } else {
+            8.
+        }));
+    let frame = if ink().wet.is_some() {
+        frame.hit().on_hover_change_any(crate::wet::near)
+    } else {
+        frame
+    };
     if folded { frame } else { frame.min_h(height) }
 }
 

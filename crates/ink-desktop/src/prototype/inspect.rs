@@ -8,6 +8,7 @@ mod steps;
 mod values;
 
 pub use fields::{Editing, checkbox, finish, text_box};
+pub(super) use steps::motion_name;
 
 use std::collections::BTreeMap;
 
@@ -274,8 +275,27 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     let Some(id) = s.single() else {
         return vec![];
     };
-    let mut body = steps::steps(s, layer, CLICK, "On click");
     let entries = &node.design.interactions;
+    let mut body = vec![];
+    if let Some(action) = entries.get(CLICK).and_then(Entry::known)
+        && let Some(source) = s.shown().ancestry(id).last()
+        && let Some((to, transition)) =
+            action.actions.iter().find_map(|step| match step.known()? {
+                ink_model::Action::Go { to, transition } => Some((to, *transition.known()?)),
+                _ => None,
+            })
+        && source != to
+        && s.full().is_screen(to)
+    {
+        body.extend(links::preview(
+            s,
+            "prototype-link-preview",
+            source,
+            to,
+            transition,
+        ));
+    }
+    body.extend(steps::steps(s, layer, CLICK, "On click"));
     // Only a component can show anything else for a moment, or a frame that opens.
     for held in &HELD {
         let useful = !variants_here(s, id).is_empty()

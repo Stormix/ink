@@ -1,5 +1,6 @@
 //! One image of a chat over the whole window, to look at it properly.
 
+use crate::wet::Pours;
 use std::path::PathBuf;
 
 use rune::{
@@ -343,7 +344,7 @@ fn sizes(s: &Ink, zoom: Zoom, fill: Color, layer: &mut Vec<El>) -> El {
         let to = Zoom::Exact(scale);
         menu = menu.item(item(to.label(), to));
     }
-    menu.build(&dark_menu_kit(), layer)
+    menu.pour(&dark_menu_kit(), layer)
 }
 
 pub fn build(s: &Ink, layer: &mut Vec<El>) {

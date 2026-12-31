@@ -1,8 +1,9 @@
 use super::{Review, Token, additions::additions, close, commit, edit, refresh, toggle, values};
+use crate::widgets::Button;
 use crate::{
     chat::previews,
     icons::{self, icon},
-    settings::{t, tn},
+    settings::{t, tf, tn},
     state::Ink,
     theme::{
         ink, kit,
@@ -13,7 +14,7 @@ use crate::{
 use ink_engine::{LayerChange, LayerKind};
 use ink_review::lint::{Report, Status};
 use rune::{El, Image, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox};
+use rune_kit::{ButtonVariant, Checkbox};
 
 pub(super) fn caption(label: impl Into<String>) -> El {
     let k = &*kit();
@@ -37,7 +38,9 @@ fn photo(image: &Image) -> El {
 pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
     let k = &*kit();
     let height = s.view.size[1];
-    let header_height = if review.proposal.is_none() {
+    let header_height = if review.show_parts() {
+        65. + crate::chrome::right_header_space(s)
+    } else if review.proposal.is_none() {
         132.
     } else {
         142.
@@ -50,20 +53,63 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
         .w_full()
         .px(ROW)
         .pb(EDGE)
-        .gap(if compact || review.proposal.is_none() {
-            4.
-        } else {
-            22.
-        })
+        .gap(
+            if compact || review.proposal.is_none() || review.show_parts() {
+                4.
+            } else {
+                22.
+            },
+        )
         .key(format!("changes/list/{}/{}", review.key(), review.checks))
-        .h((height - header_height - 104.).max(60.))
+        .h((height - header_height - footer_height(review)).max(60.))
         .scroll(ScrollSpec::default());
+    let warning = review
+        .ready
+        .as_ref()
+        .and_then(|ready| ready.pictures.warning.as_ref())
+        .map(|warning| {
+            let mut notice = col()
+                .key("changes/warning")
+                .w_full()
+                .px(ROW)
+                .py(8.)
+                .gap(6.)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.)
+                        .child(icon(&icons::ALERT, 16.).color(k.c.warning.icon))
+                        .child(
+                            text(&warning.message)
+                                .font(k.ty.ui)
+                                .color(k.c.warning.fg)
+                                .min_w(0.)
+                                .grow(1.)
+                                .wrap_anywhere(),
+                        ),
+                );
+            if let Some(shortcut) = &warning.shortcut {
+                let id = shortcut.id.clone();
+                notice = notice.child(
+                    Button::new(&shortcut.label)
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(move |s: &mut Ink| toggle(s, &id))
+                        .build(k)
+                        .key("changes/warning/fix")
+                        .w_full()
+                        .help_when_truncated(&shortcut.label),
+                );
+            }
+            notice
+        });
     if review.checks
         && let Some(ready) = &review.ready
     {
         list = list.child(findings(review, ready));
     } else {
-        if review.proposal.is_some() && review.set.layers().len() > 5 {
+        if review.show_parts() {
+            list = super::parts::list(s, review, list).children(warning);
+        } else if review.proposal.is_some() && review.set.layers().len() > 5 {
             list = by_frame(s, review, list);
         } else {
             for layer in review.set.layers() {
@@ -149,13 +195,23 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
 
 fn header(s: &Ink, review: &Review) -> El {
     let k = &*kit();
+    let parts = review.show_parts();
+    let title = if parts {
+        let (_, total) = review.counts();
+        tf(
+            "{0}’s {1}",
+            &[&review.author, &tn(total, "{0} change", "{0} changes")],
+        )
+    } else {
+        review.author.clone()
+    };
     let mut by = row()
         .w_full()
         .items_center()
         .h(28.)
         .gap(6.)
         .child(review.mark())
-        .child(single(&review.author))
+        .child(single(&title).font(if parts { ink().title } else { k.ty.ui_medium }))
         .child(el().grow(1.));
     if let Some((index, count)) = previews::position(s, review.key()).filter(|(_, n)| *n > 1) {
         by = by
@@ -172,8 +228,26 @@ fn header(s: &Ink, review: &Review) -> El {
                 "Next proposal",
                 |s, tx| previews::step(s, tx, true),
             ));
-    } else if let Some(time) = &review.time {
+    } else if !parts && let Some(time) = &review.time {
         by = by.child(caption(time).font(k.ty.mono));
+    }
+    let close_button = mini(
+        format!("chat/review-back/{}", review.key()),
+        &icons::CLOSE,
+        "Close changes",
+        close,
+    );
+    if parts {
+        let detail = match &review.time {
+            Some(time) => tf("to {0}, at {1}", &[&review.title, time]),
+            None => review.title.clone(),
+        };
+        return col()
+            .w_full()
+            .pt(14. + crate::chrome::right_header_space(s))
+            .px(EDGE)
+            .child(by.h(26.).child(close_button.size(28., 28.)))
+            .child(caption(&detail).truncate().help_when_truncated(detail));
     }
     let total = review.set.layers().len();
     let n = review.choices.selected.len();
@@ -210,19 +284,14 @@ fn header(s: &Ink, review: &Review) -> El {
                 .items_center()
                 .gap(12.)
                 .child(text(t("Changes")).font(ink().title))
-                .child(mini(
-                    format!("chat/review-back/{}", review.key()),
-                    &icons::CLOSE,
-                    "Close changes",
-                    close,
-                )),
+                .child(close_button),
         )
         .child(by)
         .child(single(&review.title))
         .child(caption(&status).truncate().help_when_truncated(status))
 }
 
-fn disclosure(id: String, label: &str, count: String, open: bool) -> El {
+pub(super) fn disclosure(id: String, label: &str, count: String, open: bool) -> El {
     let k = &*kit();
     keyboard_button(
         k.interactive(
@@ -317,7 +386,7 @@ fn by_frame(s: &Ink, review: &Review, mut list: El) -> El {
     list
 }
 
-fn layer_row(s: &Ink, review: &Review, layer: &LayerChange, compact: bool) -> El {
+pub(super) fn layer_row(s: &Ink, review: &Review, layer: &LayerChange, compact: bool) -> El {
     let k = &*kit();
     let id = layer.id.clone();
     let blocked = review.choices.blocked.contains(&id);
@@ -652,6 +721,22 @@ fn findings(review: &Review, ready: &super::Ready) -> El {
     list
 }
 
+fn footer_height(review: &Review) -> f32 {
+    if !review.show_parts() {
+        104.
+    } else if review.checks
+        || review.error.is_some()
+        || review
+            .ready
+            .as_ref()
+            .is_some_and(|r| issues(&r.report) != (0, 0))
+    {
+        95.
+    } else {
+        67.
+    }
+}
+
 fn footer(s: &Ink, review: &Review) -> El {
     let k = &*kit();
     let n = review.choices.count();
@@ -664,6 +749,22 @@ fn footer(s: &Ink, review: &Review) -> El {
             t("Undo changes").into()
         } else {
             tn(n, "Undo {0} change", "Undo {0} changes")
+        }
+    } else if review.show_parts() {
+        let (taken, available) = review.counts();
+        if taken == 0 {
+            t("Nothing ticked").into()
+        } else if available == 1 {
+            t("Take change").into()
+        } else if taken == 2 && available == 2 {
+            t("Take both").into()
+        } else if taken == available {
+            tf("Take all {0}", &[&available.to_string()])
+        } else {
+            tf(
+                "Take {0} of {1}",
+                &[&taken.to_string(), &available.to_string()],
+            )
         }
     } else if review.new_frames() {
         tn(frame_count(review), "Add {0} frame", "Add {0} frames")
@@ -697,7 +798,7 @@ fn footer(s: &Ink, review: &Review) -> El {
                 &icons::ALERT,
             ),
             _ => (
-                format!("{warnings_label} · {suggestions_label}"),
+                format!("{warnings_label}, {suggestions_label}"),
                 &icons::ALERT,
             ),
         }
@@ -757,6 +858,47 @@ fn footer(s: &Ink, review: &Review) -> El {
         "Only checked layers will change."
     };
     let id = review.key().to_owned();
+    let parts = review.show_parts();
+    let action_height = if parts { 36. } else { 32. };
+    let cancel = Button::new(t(secondary))
+        .variant(ButtonVariant::Ghost)
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            if !live {
+                previews::decline(s, &id);
+            }
+            close(s, tx);
+        })
+        .build(k)
+        .key(format!("chat/decline/{}", review.key()))
+        .h(action_height);
+    if parts {
+        let h = footer_height(review);
+        let apply = super::parts::take(review, &primary, enabled);
+        let cancel = cancel.w(if narrow { 78. } else { 85. }).min_w(0.);
+        return col()
+            .w_full()
+            .h(h)
+            .px(EDGE)
+            .pt(15.)
+            .children((h > 67.).then(|| checks.help(t(hint))))
+            .child(
+                row()
+                    .w_full()
+                    .gap(6.)
+                    .items_center()
+                    .child(apply)
+                    .child(cancel),
+            );
+    }
+    let apply = Button::new(primary)
+        .variant(ButtonVariant::Contrast)
+        .disabled(!enabled)
+        .on_press(commit)
+        .build(k)
+        .key(format!("chat/apply/{}", review.key()))
+        .min_w(0.)
+        .grow(1.)
+        .h(action_height);
     col()
         .w_full()
         .h(104.)
@@ -771,29 +913,7 @@ fn footer(s: &Ink, review: &Review) -> El {
                 .w_full()
                 .gap(6.)
                 .items_center()
-                .child(
-                    Button::new(primary)
-                        .variant(ButtonVariant::Contrast)
-                        .disabled(!enabled)
-                        .on_press(commit)
-                        .build(k)
-                        .key(format!("chat/apply/{id}"))
-                        .min_w(0.)
-                        .grow(1.)
-                        .h(32.),
-                )
-                .child(
-                    Button::new(t(secondary))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                            if !live {
-                                previews::decline(s, &id);
-                            }
-                            close(s, tx);
-                        })
-                        .build(k)
-                        .key(format!("chat/decline/{}", review.key()))
-                        .h(32.),
-                ),
+                .child(apply)
+                .child(cancel),
         )
 }

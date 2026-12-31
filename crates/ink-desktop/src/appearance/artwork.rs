@@ -1,6 +1,7 @@
 //! Layers that cover the materials of a 3D model. The reference is **Artwork** in
 //! `design/3D model.ink`.
 
+use crate::wet::Pours;
 use ink_model::ModelView;
 use rune::{El, row, text};
 use rune_kit::{Menu, MenuItem};
@@ -125,5 +126,5 @@ pub fn chooser(
             choose(s, &id);
         }));
     }
-    menu.build(&menu_kit(), layer)
+    menu.pour(&menu_kit(), layer)
 }

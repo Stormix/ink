@@ -13,6 +13,7 @@ use super::{
 use crate::{
     icons,
     inspector::note,
+    prototype::fold,
     settings::{t, tf},
     state::{Ink, patch},
     widgets::{mini, select, select_names},
@@ -144,6 +145,11 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
             Some(Scroll::Horizontal) => "horizontal",
             Some(Scroll::Both) => "both",
         };
+        let height = s
+            .shown()
+            .item(id)
+            .map_or(node.height, |item| item.local.height);
+        let add_fold = is_top && design.fold().is_none() && crate::theme::ink().wet.is_some();
         body.push(select(
             s,
             layer,
@@ -151,7 +157,18 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
             "Scrolls",
             &options,
             Some(current),
-            |s, value, _| {
+            move |s, value, _| {
+                if add_fold && matches!(value, "vertical" | "both") {
+                    if !s.finish_drafts() {
+                        return;
+                    }
+                    let Some(id) = s.single() else { return };
+                    let design =
+                        json!({ "prototype": { "scroll": value, "fold": fold::initial(height) } });
+                    let commands = s.set(id, patch([("design", design)]));
+                    s.apply_from(s.revision(), "Change scrolling", commands);
+                    return;
+                }
                 let value = if value == NONE {
                     Value::Null
                 } else {
@@ -160,6 +177,43 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
                 set(s, "Change scrolling", "scroll", value);
             },
         ));
+        if is_top && matches!(current, "vertical" | "both") {
+            let shown = design
+                .fold()
+                .map(|value| value.round().to_string())
+                .unwrap_or_default();
+            body.push(
+                rune::row()
+                    .w_full()
+                    .items_center()
+                    .child(
+                        rune::text(t("Fold"))
+                            .font(crate::theme::kit().ty.ui)
+                            .grow(1.),
+                    )
+                    .child(text_box(
+                        s,
+                        "prototype-fold".into(),
+                        "Auto",
+                        &shown,
+                        move |s, value| {
+                            let value = value.trim();
+                            if value.is_empty() {
+                                set(s, "Reset fold", "fold", Value::Null);
+                            } else if let Ok(value) = value.parse::<f32>()
+                                && value.is_finite()
+                            {
+                                set(
+                                    s,
+                                    "Change fold",
+                                    "fold",
+                                    json!(value.round().clamp(1., height.floor().max(1.))),
+                                );
+                            }
+                        },
+                    )),
+            );
+        }
     }
     let parent = s
         .shown()
@@ -418,17 +472,21 @@ fn tie(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
 fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     let own = node.design.shows_when();
     let id = node.id.clone();
-    let mut body = vec![checkbox("Show it only when…", own.is_some(), move |s, on| {
-        let value = if on {
-            json!(Tests {
-                tests: vec![first_test(s, &id)],
-                any: false,
-            })
-        } else {
-            Value::Null
-        };
-        set(s, "Change when it shows", "visible", value);
-    })];
+    let mut body = vec![checkbox(
+        "Show it only when…",
+        own.is_some(),
+        move |s, on| {
+            let value = if on {
+                json!(Tests {
+                    tests: vec![first_test(s, &id)],
+                    any: false,
+                })
+            } else {
+                Value::Null
+            };
+            set(s, "Change when it shows", "visible", value);
+        },
+    )];
     if let Some(own) = own {
         body.extend(tests(
             s,
@@ -452,8 +510,10 @@ fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
 
 /// How many settings are on, without those that other sections show.
 fn count(node: &Node) -> usize {
-    let elsewhere =
-        |name: &str| matches!(name, "states" | "pair" | "tests" | "reactions" | "drag") || name.starts_with(ink_model::IN);
+    let elsewhere = |name: &str| {
+        matches!(name, "states" | "pair" | "tests" | "reactions" | "drag")
+            || name.starts_with(ink_model::IN)
+    };
     let names = node.design.prototype.keys();
     names.filter(|name| !elsewhere(name)).count()
 }

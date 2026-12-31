@@ -8,6 +8,84 @@ use selection::Selection;
 #[path = "../../../../crates/ink-desktop/src/requests/changes/values.rs"]
 mod values;
 
+#[path = "../../../../crates/ink-desktop/src/requests/changes/warnings.rs"]
+mod warnings;
+
+#[tear_pbt::test]
+fn text_warning_requires_more_than_three_by_two_pixels(dx: u8, dy: u8) {
+    let a = ink_model::Rect {
+        x: 0.,
+        y: 0.,
+        width: 10.,
+        height: 10.,
+    };
+    let b = ink_model::Rect {
+        x: f32::from(dx),
+        y: f32::from(dy),
+        ..a
+    };
+    prop_assert_eq!(warnings::overlaps(a, b), dx < 7 && dy < 8);
+    prop_assert_eq!(warnings::overlaps(b, a), dx < 7 && dy < 8);
+}
+
+#[test]
+fn text_overlap_shortcut_rechecks_the_exact_subset() {
+    let mut doc = document();
+    let words = doc.nodes.get_mut("words").unwrap();
+    words.text = "Ink".into();
+    words.width = 100.;
+    words.height = 40.;
+    words.font_size = 24.;
+    words.fill = Some(ink_model::Fill::Solid {
+        color: "#171717".into(),
+    });
+    let mut second = words.clone();
+    second.id = "second".into();
+    second.name = "Caption".into();
+    second.x = 200.;
+    doc.roots.push(second.id.clone());
+    doc.nodes.insert(second.id.clone(), second);
+    let engine = Engine::new(doc).unwrap();
+    let edit = batch(
+        "clash".into(),
+        0,
+        vec![
+            update("second", json!({"x": 0})),
+            update("inner", json!({"name": "Separate"})),
+        ],
+    );
+    let (set, _) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
+    let preview = engine
+        .preview_changes(&set, &["second".into(), "inner".into()])
+        .unwrap();
+    let before = ink_scene::resolve(preview.before());
+    let after = ink_scene::resolve(preview.after());
+    let warning = warnings::check(
+        &preview,
+        &set,
+        &Default::default(),
+        [&before, &after],
+        DEFAULT_PAGE,
+        |ids| engine.preview_changes(&set, ids).ok(),
+    )
+    .unwrap();
+    assert!(warning.message.contains("Caption"));
+    let fix = warning.shortcut.unwrap();
+    assert_eq!(fix.id, "second");
+    assert_eq!(fix.label, "Keep my Caption");
+    let invalid = warnings::check(
+        &preview,
+        &set,
+        &Default::default(),
+        [&before, &after],
+        DEFAULT_PAGE,
+        |_| Some(preview.clone()),
+    )
+    .unwrap();
+    assert!(invalid.shortcut.is_none());
+    assert_eq!(engine.document().revision, 0);
+}
+
 #[tear_pbt::test]
 fn layout_review_shows_only_the_alignment_that_changed(live: bool) {
     let mut engine = Engine::new(document()).unwrap();
@@ -67,6 +145,47 @@ fn replacement_undo_requires_the_same_name_and_location(same_name: bool, same_pa
 }
 
 #[tear_pbt::test]
+fn matching_edits_can_be_taken_together_or_individually(value: u8, pick_first: bool) {
+    let mut engine = Engine::new(document()).unwrap();
+    let edit = batch(
+        "grouped".into(),
+        0,
+        vec![
+            update("inner", json!({"rotation": u32::from(value) + 1})),
+            update("words", json!({"rotation": u32::from(value) + 1})),
+            update("outer", json!({"name": "Separate"})),
+        ],
+    );
+    let (changes, _) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
+    let mut choices = Selection::new(&changes, None);
+    let parts = choices.parts(&changes);
+    prop_assert_eq!(parts.len(), 2);
+    let pair = parts.iter().find(|p| p.len() == 2).unwrap();
+    prop_assert!(choices.toggle_part(pair));
+    prop_assert_eq!(choices.ids(), vec!["outer".to_owned()]);
+    let id = &pair[usize::from(pick_first)];
+    prop_assert!(choices.toggle(id));
+    let partial = engine.preview_changes(&changes, &choices.ids()).unwrap();
+    prop_assert_eq!(partial.selected().len(), 2);
+    prop_assert!(partial.selected().contains(id));
+    prop_assert!(choices.toggle_part(pair));
+    prop_assert_eq!(choices.selected.len(), 3);
+    prop_assert!(choices.toggle_part(&["outer".into()]));
+    let preview = engine.preview_changes(&changes, &choices.ids()).unwrap();
+    prop_assert_eq!(preview.selected(), pair.as_slice());
+    engine
+        .apply_changes("editor", "grouped", &preview, false, None)
+        .unwrap();
+    prop_assert_eq!(engine.history().count(), 1);
+    prop_assert_eq!(
+        &engine.document().nodes["outer"],
+        &document().nodes["outer"]
+    );
+    engine.undo("editor", "undo", None, false).unwrap();
+    prop_assert_eq!(engine.document(), &at(&document(), 2));
+}
+
+#[tear_pbt::test]
 fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value: u8) {
     let mut engine = Engine::new(document()).unwrap();
     let create = |id: &str, parent: &str| Command::Create {
@@ -95,6 +214,13 @@ fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value:
         engine.propose(DEFAULT_PAGE, &edit).unwrap().0
     };
     let mut choices = Selection::new(&set, None);
+    let parts = choices.parts(&set);
+    prop_assert_eq!(parts.len(), 2);
+    let linked = parts.iter().find(|part| part.len() == 2).unwrap();
+    prop_assert!(choices.toggle_part(linked));
+    prop_assert_eq!(choices.checked("art"), live);
+    prop_assert_eq!(choices.checked("card"), live);
+    prop_assert!(choices.toggle_part(linked));
     if live {
         prop_assert!(choices.toggle("art"));
         prop_assert!(choices.toggle("words"));
@@ -117,6 +243,7 @@ fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value:
     }
     let fresh = engine.refresh_changes(&set).unwrap();
     let mut choices = Selection::new(&fresh, Some(&choices));
+    prop_assert!(!choices.toggle_part(linked));
     for id in ["card", "art"] {
         prop_assert!(choices.blocked.contains(id));
         prop_assert!(!choices.checked(id));

@@ -3,13 +3,14 @@
 
 use std::cell::RefCell;
 
+use crate::widgets::Button;
 use ink_model::Shader;
 use ink_scene::{
     EffectList, EffectSource, EffectTarget, check_shader, effect_code, effect_places,
     effect_problems,
 };
 use rune::{El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{ButtonVariant, ControlSize};
 
 use super::{Job, Report, clean, finish, note, with_ending, write_new};
 use crate::{

@@ -60,6 +60,7 @@
   const fields = new Map();
   /** What texts that show values hold when those are empty. */
   const drawn = new Map();
+  const formulas = new Map();
   const shades = new Map();
   const stage = make('ink-stage');
   const lane = make('ink-lane');
@@ -102,6 +103,7 @@
     }
     all(attic, '[data-scroll]').forEach(port);
     for (const box of all(attic, '[data-text]')) drawn.set(box, [...box.childNodes]);
+    for (const box of all(attic, '[data-formulas]')) formulas.set(box, parse(box.dataset.formulas));
     const live = ['input', 'shows', 'tie', 'visible', 'states'];
     settled = layers.filter((el) => live.some((name) => name in (entryOf(el).prototype ?? {})));
     for (const el of layers) {
@@ -390,7 +392,42 @@
     }
   }
 
+  function calculate(el, { raw, tokens }) {
+    const direct = read(el, raw.trim());
+    if (direct) return text(direct.value);
+    const stack = [];
+    for (const token of tokens) {
+      if (typeof token === 'number') stack.push(token);
+      else if (typeof token === 'object') {
+        const n = number(read(el, token.value)?.value);
+        if (n === null) return null;
+        stack.push(n);
+      } else if (token === '~') stack.push(-stack.pop());
+      else {
+        const b = stack.pop(), a = stack.pop();
+        const result = token === '+' ? a + b : token === '-' ? a - b : token === '*' ? a * b : a / b;
+        if (!Number.isFinite(result)) return null;
+        stack.push(result);
+      }
+    }
+    const rounded = Math.round(stack.pop() * 100) / 100;
+    return Number.isFinite(rounded) ? String(rounded) : null;
+  }
+
   function showValues() {
+    for (const [box, [source, parts]] of formulas) {
+      if (!lane.contains(box) || isOff(box)) continue;
+      let start = 0, out = '';
+      for (const part of parts) {
+        const raw = '{' + part.raw + '}';
+        const at = source.indexOf(raw, start);
+        out += source.slice(start, at) + (calculate(box, part) ?? raw);
+        start = at + raw.length;
+      }
+      const value = out + source.slice(start);
+      if (value === source) box.replaceChildren(...drawn.get(box));
+      else box.textContent = value;
+    }
     const live = settled.filter((el) => lane.contains(el) && !isOff(el));
     for (const el of live) {
       const { visible } = own(el).settings;
@@ -519,10 +556,10 @@
 
   /** Scales the screen down to the window. One that scrolls only has to fit its width. */
   function fit({ screen, room: [across, down] }) {
-    const { width, height, scroll } = screens.get(screen);
+    const { width, height, scroll, fold } = screens.get(screen);
     const cut = scroll === 'vertical' || scroll === 'both';
     const ratio = Math.max(Math.min(1, across / width, cut ? 1 : down / height), 0.01);
-    const seen = cut ? Math.min(height, Math.round(down / ratio)) : height;
+    const seen = cut ? Math.min(height, fold ?? height, Math.round(down / ratio)) : height;
     now.ratio = ratio;
     now.size = [width, seen];
     const middle = (all, own) => px(Math.max(0, (all - own * ratio) / 2));
@@ -1295,6 +1332,34 @@
     }
   }
 
+  // Both screens use the same wave in stage coordinates, even at different scales.
+  function inkFrames(box, [x, y], front, outside = false) {
+    const depth = x ? stage.clientWidth : stage.clientHeight;
+    const span = x ? stage.clientHeight : stage.clientWidth;
+    const point = (u, distance) => {
+      const d = x + y > 0 ? depth - distance : distance;
+      const left = (x ? d : span * u) - box.left;
+      const top = (x ? span * u : d) - box.top;
+      return `${100 * left / Math.max(1, box.width)}% ${100 * top / Math.max(1, box.height)}%`;
+    };
+    const edge = outside ? depth : 0;
+    return Array.from({ length: 41 }, (_, index) => {
+      const t = index / 40;
+      const part = front ? Math.min(1, t * 1.28) : Math.max(0, (t - 0.19) / 0.81);
+      const along = depth * part * part * (3 - 2 * part);
+      const amplitude = Math.min(38, depth * 0.05) * Math.sin(Math.PI * part);
+      const phase = front ? t : t + 2;
+      const points = [point(0, edge)];
+      for (let i = 0; i <= 24; i++) {
+        const u = i / 24;
+        const wave = 0.6 * Math.sin(7 * u + 6 * phase) + 0.4 * Math.sin(13 * u - 9 * phase);
+        points.push(point(u, along + amplitude * wave));
+      }
+      points.push(point(1, edge));
+      return { clipPath: `polygon(${points.join(',')})` };
+    });
+  }
+
   function begin() {
     const { move, copy, copies = [], shift } = pending ?? {};
     pending = null;
@@ -1319,7 +1384,23 @@
         const scale = el.style.transform;
         return { transform: `translate(${by * x * stage.clientWidth}px,${by * y * stage.clientHeight}px) ${scale === 'none' ? '' : scale}` };
       };
-      if (kind === 'push' || kind === 'slide') animate(upper, [moved(upper, 1), moved(upper, 0)]);
+      if (kind === 'ink') {
+        const band = make('ink-ghost');
+        Object.assign(band.style, {
+          position: 'absolute', inset: '0',
+          background: 'linear-gradient(to bottom right,#0016a0,#0a2bff 62%,#2f6bff)',
+        });
+        const clip = make('ink-ghost');
+        Object.assign(clip.style, { position: 'absolute', inset: '0' });
+        clip.append(band);
+        upper.before(clip);
+        ghosts.push(clip);
+        const rect = stage.getBoundingClientRect();
+        animate(lower, inkFrames(lower.getBoundingClientRect(), [x, y], true, true));
+        animate(clip, inkFrames(rect, [x, y], true));
+        animate(band, inkFrames(rect, [x, y], false, true));
+        animate(upper, inkFrames(upper.getBoundingClientRect(), [x, y], false));
+      } else if (kind === 'push' || kind === 'slide') animate(upper, [moved(upper, 1), moved(upper, 0)]);
       else animate(upper, fade);
       if (kind === 'push') animate(lower, [moved(lower, 0), moved(lower, -1)]);
     } else {
@@ -1333,8 +1414,8 @@
         animate(part, slides ? [away, { transform: 'none' }] : fade);
       }
     }
-    ghosts.forEach((part) => part.inkPlace());
-    const mine = { animations, ghosts };
+    ghosts.forEach((part) => part.inkPlace?.());
+    const mine = { animations, ghosts, navigating: Boolean(move) };
     running = mine;
     Promise.all(animations.map((animation) => animation.finished)).then(() => {
       if (running === mine) land();
@@ -1575,6 +1656,7 @@
     stage.addEventListener('pointerdown', (event) => {
       if (!event.isPrimary || event.button !== 0) return;
       pointer = at(event);
+      if (running?.navigating) return;
       finish();
       meanwhile(() => point(pointer));
       if (!running) act(() => press(pointer, inField(event)));

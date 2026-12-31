@@ -49,8 +49,8 @@ pub use access::{Access, GrantDuration, GrantInfo, Level, LibraryFile};
 pub use connection::Connection;
 pub use naming::Naming;
 pub use server::{
-    Addition, AdditionKind, ChatAccess, ChatCall, ChatGrant, LivePreview, Proposal, ProposalReview,
-    Server, Verification, serve, serve_with,
+    Addition, AdditionKind, ChatAccess, ChatCall, ChatGrant, DeclinedProposal, LivePreview,
+    Proposal, ProposalReview, Server, Verification, serve, serve_with,
 };
 pub use shader_proof::{Finding, ProofFrame, ShaderProof, seconds};
 pub use space::variation_offsets;

@@ -28,7 +28,7 @@ const SEARCH: &str = "design/search";
 
 #[derive(Default)]
 pub(super) struct State {
-    gallery: bool,
+    gallery: Option<bool>,
     popular: bool,
     revision: Option<u64>,
     query: String,
@@ -62,6 +62,10 @@ impl Entry {
 }
 
 impl State {
+    fn gallery(&self) -> bool {
+        self.gallery.unwrap_or_else(|| ink().wet.is_some())
+    }
+
     fn refresh(&mut self, doc: &Document, query: &str) -> bool {
         if self.revision == Some(doc.revision) && self.query == query {
             return false;
@@ -178,7 +182,7 @@ pub(super) fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
 
 fn view(s: &Ink, layer: &mut Vec<El>) -> El {
     let state = &s.ext.design.components;
-    let (gallery, popular) = (state.gallery, state.popular);
+    let (gallery, popular) = (state.gallery(), state.popular);
     let label = t("Component view");
     let mut trigger = small(&icons::IMAGE, label);
     if gallery {
@@ -189,14 +193,14 @@ fn view(s: &Ink, layer: &mut Vec<El>) -> El {
             menu = menu.item(
                 item(t(name), move |s, tx| {
                     let state = &mut s.ext.design.components;
-                    if on != state.gallery {
+                    if on != state.gallery() {
                         let top = state
                             .rows
                             .iter()
                             .take(state.seen.start)
                             .map(|row| row.height(on))
                             .sum();
-                        state.gallery = on;
+                        state.gallery = Some(on);
                         tx.scroll_to_instant(LIST, 0., top);
                     }
                 })
@@ -293,7 +297,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             .growth(GrowthSpec::default())
             .virtual_rows(
                 browser.rows.len(),
-                if browser.gallery { 100. } else { 34. },
+                if browser.gallery() { 100. } else { 34. },
                 |s: &Ink, i| Cow::Owned(s.ext.design.components.rows[i].key()),
                 |s: &Ink, i| match &s.ext.design.components.rows[i] {
                     Entry::Master(hit, count) => line(s, i, hit, *count),
@@ -308,7 +312,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             )
             .virtual_row_estimates(|s: &Ink, i| {
                 let state = &s.ext.design.components;
-                state.rows[i].height(state.gallery)
+                state.rows[i].height(state.gallery())
             })
             .on_visible_rows(|s: &mut Ink, range| {
                 let state = &mut s.ext.design.components;
@@ -338,7 +342,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
 
 fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
     let k = &*kit();
-    let gallery = s.ext.design.components.gallery;
+    let gallery = s.ext.design.components.gallery();
     let (insert, show) = (hit.id.clone(), hit.id.clone());
     let mut caption = row()
         .items_center()
@@ -393,10 +397,8 @@ fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
             focus_row(s, Some(index), e.key == Key::Down, tx);
             true
         })
-        .hover(k.c.hover)
         .cursor(rune::Cursor::Grab)
         .drag_payload(Component(hit.id.clone()))
-        .drag_preview_label(hit.name.as_str())
         .on_payload_drag_start(|s: &mut Ink, _, _| s.ext.design.components.dismiss())
         .hover_delays(Duration::from_millis(300), Duration::from_millis(140))
         .on_hover_change({
@@ -415,5 +417,19 @@ fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
     if gallery {
         content = content.h(100.).py(4.).child(previews::tile(s, &hit.id));
     }
-    content.child(caption)
+    let content = content.child(caption);
+    if ink().wet.is_none() {
+        return content
+            .hover(k.c.hover)
+            .drag_preview_label(hit.name.as_str());
+    }
+    let id = hit.id.clone();
+    let name = hit.name.clone();
+    let content = content.drag_preview(move |s: &Ink| previews::drag(s, &id, &name));
+    let key = format!("component/{}/{}", s.tab_id, hit.id);
+    if gallery {
+        crate::wet::edged_row(key, |edge| content.children(edge))
+    } else {
+        crate::wet::row(key, k.c.bg_base, k.c.text_base, content)
+    }
 }

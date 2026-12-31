@@ -14,10 +14,12 @@ mod preferences;
 mod prefs;
 mod providers;
 mod shortcuts;
+mod show;
 mod themes;
 pub mod toolbar;
 mod voice;
 mod window;
+mod workspace;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -33,8 +35,8 @@ pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 pub use i18n::{t, tf, tn};
 use prefs::Motion;
 pub use prefs::{INSPECTOR_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs, preview};
-pub(crate) use shortcuts::capture;
 pub(crate) use shortcuts::preset_picker;
+pub(crate) use shortcuts::{capture, shortcut_modifiers};
 
 /// The inspector's width in its compact view.
 const COMPACT_WIDTH: f32 = 232.;
@@ -149,6 +151,7 @@ pub struct State {
     query: TextEdit,
     /// The highlighted palette row.
     cursor: usize,
+    preview: palette::Preview,
     name_style: rune_kit::SelectState,
     custom_names: TextEdit,
     pub renaming_agent: Option<String>,
@@ -175,6 +178,8 @@ pub struct State {
     wheel: rune_kit::SelectState,
     direction: rune_kit::SelectState,
     activity: window::Activity,
+    show: show::Show,
+    wash: workspace::Wash,
     writes_finished: usize,
     /// Whether this window has said that Ink was updated.
     greeted: bool,
@@ -250,7 +255,15 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let writes = prefs::writes_finished();
     let saved = std::mem::replace(&mut s.ext.settings.writes_finished, writes) != writes
         && matches!(s.ext.settings.open, Some(Panel::Settings(_)));
-    navigate::step(s, now, tx) || followed || greeted || due || saved
+    crate::wet::voice(crate::voice::level(s));
+    let feedback = crate::canvas::feedback::poll(s, now, tx);
+    let animated = (feedback && !crate::chrome::refresh_canvas(s))
+        | crate::wet::poll(now, tx)
+        | workspace::poll(s, now, tx)
+        | crate::path::poll(s, now, tx)
+        | toolbar::poll(s, now, tx)
+        | show::poll(s, now, tx);
+    navigate::step(s, now, tx) || followed || greeted || due || saved || animated
 }
 
 /// Says once in this window that the last run crashed, or else that Ink was updated.
@@ -282,6 +295,23 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
 
 pub fn showing(s: &Ink) -> Option<Panel> {
     s.ext.settings.open
+}
+
+pub(crate) fn with_tabs(s: &Ink) -> bool {
+    matches!(showing(s), Some(Panel::Settings(_)))
+        && theme::ink().wet.is_some()
+        && !window::narrow(s)
+}
+
+pub(crate) fn with_composer(s: &Ink) -> bool {
+    with_tabs(s)
+        && !s.ext.settings.sidebar_collapsed
+        && s.view.size[1] >= 600.
+        && crate::chat::composer_shown(s)
+}
+
+pub fn workspace_wash(s: &Ink) -> Option<El> {
+    workspace::view(s)
 }
 
 pub fn is_open(s: &Ink) -> bool {
@@ -333,7 +363,10 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             state.connection.refresh();
             state.connection.look(&s.pipe);
         }
-        Panel::Palette => tx.focus(palette::INPUT, false),
+        Panel::Palette => {
+            state.preview.opened();
+            tx.focus(palette::INPUT, false);
+        }
         Panel::Update => {}
         Panel::Settings(section) => {
             state.section = section;
@@ -355,12 +388,20 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
                 return;
             }
             match section {
+                Section::Canvas | Section::Files if theme::ink().wet.is_some() => {
+                    show::opened(s, tx)
+                }
                 Section::Agents => {
                     s.ext.settings.providers = providers::Editor::default();
                     crate::chat::t3::refresh(s);
                 }
-                Section::Voice => voice::opened(s),
-                Section::Shortcuts => tx.focus(shortcuts::INPUT, false),
+                Section::Voice => {
+                    if theme::ink().wet.is_some() {
+                        show::opened(s, tx);
+                    }
+                    voice::opened(s);
+                }
+                Section::Shortcuts => tx.focus(shortcuts::initial_focus(), false),
                 Section::About => crate::brand::load_type(tx),
                 _ => {}
             }

@@ -1,5 +1,8 @@
 //! The color popover, and picking a color from anywhere on the screen.
 
+mod palette;
+
+use crate::wet::Pours;
 use std::sync::mpsc::{Receiver, channel};
 
 use rune::{Color, El, Tx, col, el, row, text};
@@ -30,6 +33,7 @@ pub struct State {
     /// What the popover shows. Kept apart from the document so that greys keep their hue.
     shown: Option<(Hsv, f32)>,
     sampling: Option<(Field, sample::Sampler, Receiver<sample::Sample>)>,
+    palette: palette::Palette,
 }
 
 pub fn split(code: &str) -> (Hsv, f32) {
@@ -60,6 +64,7 @@ fn current(s: &Ink, field: Field) -> (Hsv, f32) {
 
 fn pick(s: &mut Ink, field: Field, color: (Hsv, f32), done: bool) {
     s.ext.appearance.picker.shown = Some(color);
+    s.ext.appearance.picker.palette.sync(color.0);
     let ids = inspector::grab(s).ids;
     let commands = write_color(s, &ids, field, &join(color));
     send(s, field.action(), commands, done);
@@ -78,6 +83,8 @@ fn toggle(s: &mut Ink, field: Field) {
     s.cancel_preview();
     s.ext.appearance.picker.field = Some(field);
     s.ext.appearance.picker.shown = None;
+    let (hsv, _) = current(s, field);
+    s.ext.appearance.picker.palette.open(hsv);
     s.open = Some(OPEN);
 }
 
@@ -114,17 +121,21 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                 .border(1., k.c.border_strong),
         );
     let open = is_open(s, field);
-    let inset = if matches!(field, Field::Color(_, Part::Solid) | Field::Words | Field::Texture(_)) {
+    let inset = if matches!(
+        field,
+        Field::Color(_, Part::Solid) | Field::Words | Field::Texture(_)
+    ) {
         17.
     } else {
         27.
     };
+    let wet = ink().wet.is_some();
     let mut popover = Popover::new(format!("color/{field:?}"))
         .label(t("Colour"))
         .open(open)
         .placement(Placement::LeftStart)
         .gutter(inset + 10.)
-        .padding(12.)
+        .padding(if wet { 8. } else { 12. })
         .focus_return_key(swatch_key)
         .trigger(keyboard_button(trigger))
         .on_close(|s: &mut Ink| {
@@ -140,19 +151,31 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
             ColorPicker::new(hsv)
                 .on_change(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), false))
                 .on_commit(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), true))
-                .on_cancel(|s: &mut Ink, _, _| s.cancel_preview()),
-            PICKER_WIDTH,
-            140.,
+                .on_cancel(move |s: &mut Ink, _, _| cancel(s, field)),
+            if wet { 212. } else { PICKER_WIDTH },
+            if wet { 148. } else { 140. },
         );
         let opacity = crate::widgets::labeled_slider(
             Slider::new("appearance-alpha", alpha)
                 .value_text(format!("{}%", (alpha * 100.).round()))
+                .on_cancel(move |s: &mut Ink| cancel(s, field))
                 .on_change(move |s: &mut Ink, alpha, done| {
                     let (hsv, _) = current(s, field);
                     pick(s, field, (hsv, alpha), done);
                 }),
             t("Strength"),
         );
+        if wet {
+            let body = col()
+                .w(212.)
+                .gap(8.)
+                .children(gradients::preview(s, field))
+                .child(picker)
+                .child(palette::controls(s, field))
+                .children(s.ext.appearance.picker.palette.strength.then_some(opacity))
+                .child(palette::swatches(s, field));
+            return popover.width(228.).child(body).pour_left(k, layer);
+        }
         let screen = row()
             .gap(8.)
             .items_center()
@@ -180,10 +203,16 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                 .children(sample::AVAILABLE.then_some(screen)),
         );
     }
-    popover.build(k, layer)
+    popover.pour_left(k, layer)
 }
 
 pub(super) const PICKER_WIDTH: f32 = 208.;
+
+fn cancel(s: &mut Ink, field: Field) {
+    s.cancel_preview();
+    let (hsv, _) = current(s, field);
+    s.ext.appearance.picker.palette.sync(hsv);
+}
 
 /// A swatch and the color's code, which also takes CSS names, `rgb()` and `hsl()`.
 /// It shows the variable instead while the color follows one.
@@ -246,14 +275,15 @@ pub fn stop(s: &mut Ink) -> bool {
     stopped
 }
 
-pub fn poll(s: &mut Ink, _: &mut Tx) -> bool {
+pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
+    let moving = s.open == Some(OPEN) && s.ext.appearance.picker.palette.poll(tx);
     let Some((field, _, samples)) = &s.ext.appearance.picker.sampling else {
-        return false;
+        return moving;
     };
     let field = *field;
     // Only the newest color matters, and the last report ends the sampling.
     let Some(newest) = samples.try_iter().last() else {
-        return false;
+        return moving;
     };
     let (_, alpha) = current(s, field);
     let color = |[r, g, b]: [u8; 3]| {

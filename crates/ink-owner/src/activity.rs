@@ -204,6 +204,32 @@ impl Owner {
         Ok(live.activity.clone())
     }
 
+    /// Recent activity for the close dialog, including undo and redo since the last save.
+    pub fn unsaved_activity(&self, limit: usize) -> Vec<(Arc<Event>, Option<String>)> {
+        if !matches!(self.authority, Authority::Local) {
+            return vec![];
+        }
+        let live = self.live.lock();
+        let saved = live.saved.unwrap_or(0);
+        live.activity
+            .events
+            .iter()
+            .rev()
+            .take_while(|event| event.lineage == live.activity.lineage && event.revision > saved)
+            .take(limit)
+            .map(|event| {
+                let label = live
+                    .history
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.revision == event.revision)
+                    .filter(|entry| !entry.label.is_empty())
+                    .map(|entry| entry.label.clone());
+                (event.clone(), label)
+            })
+            .collect()
+    }
+
     /// Clear this design and its current recovery copy, serialized with saves and commits.
     pub fn clear_activity(&self) -> Result<()> {
         ensure!(

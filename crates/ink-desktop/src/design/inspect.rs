@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use crate::widgets::Button;
 use ink_model::{
     Bindable, Command, ComponentSlot, Document, Kind, Node, Point, SlotContent, Theme,
     VariantFamily, bindable, set_design, set_layer,
 };
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, Menu};
+use rune_kit::{ButtonVariant, Menu};
 use serde_json::json;
 
 use super::{

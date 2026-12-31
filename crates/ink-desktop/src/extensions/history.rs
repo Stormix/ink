@@ -9,10 +9,11 @@ pub(crate) mod time;
 
 use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Weak};
 
+use crate::widgets::Button;
 use ink_engine::Entry;
 use ink_owner::activity::{Action, Event};
 use rune::{Align, Color, El, TextEdit, Tx, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{ButtonVariant, ControlSize, SegmentedControl};
 
 pub(super) use inspect::{PreviousView, back_button};
 pub use inspect::{inspect, inspect_usage, return_to_view};
@@ -85,7 +86,7 @@ fn label(entry: &Entry) -> &str {
     })
 }
 
-pub(crate) fn summary(event: &Event) -> String {
+pub fn summary(event: &Event) -> String {
     match &event.action {
         Action::Undo(ids) => {
             return match ids.as_slice() {
@@ -124,11 +125,12 @@ pub(crate) fn summary(event: &Event) -> String {
     }
 }
 
-pub(crate) fn pair(event: &Event) -> Option<[Color; 2]> {
+pub fn pair(event: &Event) -> Option<[Color; 2]> {
     match event.slot {
         None => Some([kit().c.text_base; 2]),
         Some(slot) if event.palette == ink_owner::ACTIVITY_PALETTE => {
-            ink().presence.get(slot).copied()
+            let theme = ink();
+            (slot < theme.presence.len()).then(|| theme.participant(&event.author, slot))
         }
         _ => None,
     }

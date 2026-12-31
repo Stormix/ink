@@ -19,6 +19,25 @@ pub fn outline(node: &Node) -> Option<PathData> {
     sized(node, node.width, node.height)
 }
 
+/// The same leaf with editable anchors, retaining its identity, paint and placement.
+pub fn outlined(node: &Node) -> Option<Node> {
+    if !matches!(node.kind, Kind::Rectangle | Kind::Ellipse) || !node.children.is_empty() {
+        return None;
+    }
+    let mut path = node.clone();
+    path.path = outline(node)?;
+    path.appearance.stroke.align = Some(node.stroke_align());
+    path.kind = Kind::Path;
+    path.shape = ink_model::ShapeStyle {
+        icon: path.shape.icon.take(),
+        ..Default::default()
+    };
+    path.even_odd = false;
+    path.view_box = None;
+    path.radius = 0.;
+    Some(path)
+}
+
 /// `outline` at the size after layout.
 pub fn sized(node: &Node, width: f32, height: f32) -> Option<PathData> {
     if let Some(curves) = curves(node, width, height) {
@@ -72,7 +91,11 @@ fn is_whole(arc: ArcShape) -> bool {
 /// Corner radii of a rectangle or frame, clockwise from the top left. Radii that meet on a side
 /// shrink together, as in CSS.
 pub fn radii(node: &Node, width: f32, height: f32) -> [f32; 4] {
-    fit_radii(node.shape.corners.unwrap_or([node.radius; 4]), width, height)
+    fit_radii(
+        node.shape.corners.unwrap_or([node.radius; 4]),
+        width,
+        height,
+    )
 }
 
 pub fn fit_radii(radii: [f32; 4], width: f32, height: f32) -> [f32; 4] {
