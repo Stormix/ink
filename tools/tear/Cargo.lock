@@ -1098,6 +1098,7 @@ dependencies = [
  "open-pencil-fig",
  "rawzip",
  "roxmltree",
+ "serde",
  "serde_json",
  "usvg 0.51.0",
  "uuid",

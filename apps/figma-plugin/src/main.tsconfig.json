@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2020"],
+    "typeRoots": ["../node_modules/@figma"],
+    "types": ["plugin-typings"]
+  },
+  "files": ["main.ts"]
+}

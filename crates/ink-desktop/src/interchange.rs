@@ -16,7 +16,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
 use serde_json::json;
 
 use crate::{
-    appearance, files, icons,
+    appearance, figma_sync, files, icons,
     icons::icon,
     settings::{Action, Group, ready, t, tf, tn},
     state::Ink,
@@ -37,6 +37,8 @@ pub struct State {
     figma: VecDeque<Picker>,
     export: Option<Export>,
     report: Option<Report>,
+    /// Listens for the Figma plugin while it is connected or may connect.
+    pub sync: Option<figma_sync::Server>,
     /// What is running, by job number.
     busy: BTreeMap<u64, Job>,
     job: u64,
@@ -205,6 +207,15 @@ pub const ACTIONS: &[Action] = &[
         words: "open fig svg pen json interchange",
         ready: ready::always,
         run: open,
+    },
+    Action {
+        id: "connect-figma",
+        title: "Connect to Figma",
+        group: Group::File,
+        keys: "",
+        words: "sync plugin import",
+        ready: ready::always,
+        run: figma_sync::connect,
     },
     Action {
         id: "place-svg",
@@ -401,7 +412,7 @@ pub fn open_path(s: &mut Ink, path: PathBuf) {
 }
 
 /// Opens a finished import in its own tab and lists what changed.
-fn show(s: &mut Ink, name: &str, result: Imported) {
+pub fn show(s: &mut Ink, name: &str, result: Imported) {
     match result {
         Ok((document, notes)) => {
             report(s, tf("Imported {0}", &[name]), &notes);
@@ -777,7 +788,7 @@ fn write_pen(export: Export, tx: &mut Tx) {
 
 // Panel
 
-fn note(message: &str) -> El {
+pub fn note(message: &str) -> El {
     let k = &*kit();
     text(message)
         .font(k.ty.ui)
@@ -882,6 +893,7 @@ pub fn panel(s: &Ink) -> El {
     }
     import.push(note(t("The original file is never changed.")));
     body.push(section("Import", vec![], import));
+    body.push(figma_sync::panel(state.sync.as_ref()));
     if in_design {
         let save = button("export-pen", "Save a new Pen file…", neutral, save_pen).w_full();
         body.push(section("Export", vec![], vec![save]));
