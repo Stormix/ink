@@ -18,7 +18,7 @@
 - **Windows x64** · [Installer](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Setup-Windows-x64.exe) or [portable ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Windows-x64.zip). The [installer](docs/installer.md) runs without administrator access. Windows may warn you because the executables are unsigned.
 - **Mac with Apple Silicon, macOS 14+** · [Disk image](https://github.com/stormixlabs/ink/releases/latest/download/Ink-macOS-arm64.dmg) or [ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-macOS-arm64.zip). This experimental build is ad hoc signed. See [opening Ink on macOS](docs/macos.md).
 
-[Release notes](https://github.com/stormixlabs/ink/releases/latest) · [SHA-256 checksums](https://github.com/stormixlabs/ink/releases/latest/download/SHA256SUMS.txt)
+[Release notes](https://github.com/stormixlabs/ink/releases/latest) · [SHA-256 checksums](https://github.com/stormixlabs/ink/releases/latest/download/SHA256SUMS.txt) · [Code signing policy](docs/code-signing.md)
 
 To send layers from Figma, [download the Figma plugin ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Figma-Plugin.zip) and [install it in Figma desktop](docs/pen.md#figma-plugin).
 
