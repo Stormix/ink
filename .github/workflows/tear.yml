@@ -35,7 +35,9 @@ concurrency:
 jobs:
   tear:
     name: ${{ matrix.part == 'models' && 'Models' || format('Properties {0}', matrix.part) }}
-    runs-on: windows-2025
+    # Set TEAR_RUNNER to a Blacksmith label to try it on pull requests. Four jobs there use most of
+    # a month's free minutes, and jobs fail once those run out.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.TEAR_RUNNER || 'windows-2025' }}
     # The nightly search runs ten times as many cases.
     timeout-minutes: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 180 || 45 }}
     strategy:
@@ -50,6 +52,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The version that comes with the machine can be too old for Rune.
+      - name: Set up Rust
+        shell: bash
+        run: |
+          rustc -V
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc -V
 
       # Keeps compiled dependencies, but not Ink's own crates. The property jobs share one cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
