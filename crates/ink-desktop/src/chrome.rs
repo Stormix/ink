@@ -975,6 +975,7 @@ fn notice(s: &Ink) -> Option<El> {
             Offer::News => "What’s new",
             Offer::CrashReport => "Show report",
             Offer::Figma(_) => "Allow",
+            Offer::FigmaReview => "Review",
         };
         out = out.child(
             Button::new(t(label))
@@ -987,6 +988,7 @@ fn notice(s: &Ink) -> Option<El> {
                         Offer::News => settings::open(s, Panel::Settings(Section::News), tx),
                         Offer::CrashReport => crate::crash::reveal(s, tx),
                         Offer::Figma(request) => crate::figma_sync::allow(s, request),
+                        Offer::FigmaReview => crate::figma_sync::review::show(s),
                     }
                 })
                 .build(k)
@@ -1028,6 +1030,9 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
     {
         close_dialog(s, *id, layer);
         return;
+    }
+    if let Confirm::Figma(review) = action {
+        return crate::figma_sync::review::build(s, review, layer);
     }
     let cancel = crate::widgets::soft_button(t("Cancel"))
         .on_press(dismiss)
@@ -1072,7 +1077,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         return;
     }
     let (title, detail, discard, act) = match action {
-        Confirm::ExportPen(..) => return,
+        Confirm::ExportPen(..) | Confirm::Figma(_) => return,
         Confirm::CloseTab(id) => (
             tabs::unsaved_text(s, &[*id]),
             t(LOSES).to_owned(),

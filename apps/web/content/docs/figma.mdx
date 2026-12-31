@@ -1,16 +1,18 @@
 ---
 title: Figma plugin
 icon: plug
-description: Send selected layers or a whole page from Figma to a new, editable Ink design. The transfer stays on your computer.
+description: Send selected layers or a whole page from Figma to an editable Ink design, and send again to update it. The transfer stays on your computer.
 ---
 
 ## Install the plugin
 
-You need [Ink 0.3.2 or later](/docs/install) and the Figma desktop app on the same computer.
+You need [Ink 0.3.3 or later](/docs/install) and the Figma desktop app on the same computer.
 
 1. [Download the Figma plugin ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Figma-Plugin.zip) and unzip it into a folder you can keep. Leave the `dist` folder next to `manifest.json`.
 2. Open a design in Figma. From the main menu, choose **Plugins → Development → Import plugin from manifest**.
 3. Select `manifest.json` in the folder you unzipped. Figma adds **Ink** to the **Development** menu.
+
+If you installed the plugin before Ink 0.3.3, download it again and replace the files in the same folder.
 
 ## Send layers to Ink
 
@@ -18,13 +20,21 @@ You need [Ink 0.3.2 or later](/docs/install) and the Figma desktop app on the sa
 2. Choose **Plugins → Development → Ink**. Check the selection count or **Whole page** in the plugin, then choose **Send to Ink**.
 3. The first time you send layers, compare the number in the plugin with the number in Ink. Choose **Allow** in Ink only if they match.
 
-Each send opens a new design. Earlier imports stay as you left them, and edits in Ink never change the Figma file.
+The first send opens a new design. Edits in Ink never change the Figma file.
+
+## Update the design
+
+Choose **Send to Ink** again to update the same design, even if you closed it or saved it somewhere else. Each page in the Figma file goes to its own page in Ink. If the design is gone from Home, Ink starts a new one.
+
+If you select layers, the plugin sends the whole frames around them and leaves the rest of the page as it was. Frames you deleted from that page in Figma are also deleted in Ink.
+
+An update keeps your work in Ink, and you can undo it in one step. If you changed the same thing in both places, Ink keeps its version. Choose **Review** in the message to compare both versions and pick one.
 
 ## Check the import
 
 Review the import report for missing fonts and images. Component instances become frames. Variables and shared styles keep their current values.
 
-If a page exceeds 60,000 layers or 256 MB, select fewer frames and send them in batches. Each batch opens separately.
+If a page exceeds 60,000 layers or 256 MB, select fewer frames and send them in batches. Each batch updates the same design.
 
 ## Disconnect or reconnect
 

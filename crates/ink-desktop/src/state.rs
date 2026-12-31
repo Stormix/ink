@@ -97,6 +97,8 @@ pub enum Offer {
     CrashReport,
     /// Approves this particular Figma pairing request.
     Figma(uuid::Uuid),
+    /// Asks about what Ink and Figma both changed.
+    FigmaReview,
 }
 
 pub struct Retry {
@@ -134,6 +136,8 @@ pub enum Confirm {
     LoadImages(crate::appearance::Pending),
     /// Letting a Blender window add models to a design.
     Blender(crate::blender::Pairing),
+    /// Choosing between Ink’s and Figma’s version of the same things.
+    Figma(crate::figma_sync::review::Review),
 }
 
 // Edits that take time remember where they started, so a change someone else makes meanwhile

@@ -173,7 +173,8 @@ impl Client {
             json!({"jsonrpc":"2.0", "id":self.id, "method":method, "params":params})
         )
         .map_err(transport)?;
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // Only a hang guard. A call took over 10 seconds on a slow CI machine.
+        let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let mut message = self
                 .output

@@ -44,7 +44,8 @@ fn session(count: u8, turns: &[Turn], room: Room, check: impl Fn(&[Page], &[Step
         if typed % 5 == 0 && pages[at].phase == Phase::Live {
             pages[at].unsaved = true;
         }
-        now += f64::from(wait) * 2.;
+        // The editor plans a few times a second, and time passes between two plans.
+        now += 0.25 + f64::from(wait) * 2.;
         let steps = life::plan(&mut pages, room, now);
         check(&pages, &steps, now);
         follow(&mut pages, &steps, now);

@@ -1,13 +1,18 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use ink_model::{BooleanOp, Kind, Layout, Node, ShapeStyle, Sizing, StrokeAlign};
-use kurbo::{BezPath, Shape};
+use kurbo::{Affine, BezPath, ParamCurve, PathSeg, Shape, Vec2};
 use linesweeper::{BinaryOp, FillRule, binary_op_with_eps};
 
 use crate::cleanup::clean;
 use crate::convert::{from_bez, to_bez};
 use crate::geometry::{placement, refit, transform};
 use crate::shape::outline;
+
+/// How many edges a result is checked beside.
+const CHECKED: usize = 128;
+/// How far beside an edge, as a part of the artwork's size.
+const BESIDE: f64 = 2e-3;
 
 /// Clipping treats points this close as equal. Paths are stored as `f32`, so edges that should
 /// coincide differ by rounding that grows with their distance from the origin.
@@ -82,7 +87,85 @@ pub fn boolean(nodes: &[Node], operation: BooleanOp) -> Result<Node, String> {
     Ok(node)
 }
 
+/// Clips one pair of shapes, and checks the result because the clipper can crash or lose an area
+/// where edges meet closely. It sweeps in one direction, so the same shapes turned usually work.
 fn combine(
+    a: &BezPath,
+    b: &BezPath,
+    rule: FillRule,
+    op: BinaryOp,
+    size: f64,
+    tolerance: f64,
+) -> Result<BezPath, String> {
+    let mut best: Option<(usize, BezPath)> = None;
+    let mut failure = None;
+    for turn in [
+        Affine::IDENTITY,
+        Affine::new([0., 1., -1., 0., 0., 0.]),
+        Affine::rotate(0.5),
+    ] {
+        match clip(&(turn * a), &(turn * b), rule, op, size, tolerance) {
+            Ok(path) => {
+                let path = turn.inverse() * path;
+                let wrong = mistakes(a, b, &path, rule, op, size);
+                if wrong == 0 {
+                    return Ok(path);
+                }
+                if best.as_ref().is_none_or(|(least, _)| wrong < *least) {
+                    best = Some((wrong, path));
+                }
+            }
+            Err(error) => failure = failure.or(Some(error)),
+        }
+    }
+    best.map(|(_, path)| path)
+        .ok_or_else(|| failure.unwrap_or_default())
+}
+
+/// How many points just beside the edges are not in `result` as `op` says. A lost area leaves out
+/// one of its edges, and a wrong turn adds an edge where there was none.
+fn mistakes(
+    a: &BezPath,
+    b: &BezPath,
+    result: &BezPath,
+    rule: FillRule,
+    op: BinaryOp,
+    size: f64,
+) -> usize {
+    let inside = |path: &BezPath, point| match rule {
+        FillRule::EvenOdd => path.winding(point) % 2 != 0,
+        _ => path.winding(point) != 0,
+    };
+    let edges: Vec<PathSeg> = [a, b, result]
+        .iter()
+        .flat_map(|path| path.segments())
+        .collect();
+    // Large artwork is checked beside some of its edges, which keeps this cheaper than clipping.
+    let step = edges.len().div_ceil(CHECKED).max(1);
+    let beside = size * BESIDE;
+    edges
+        .iter()
+        .step_by(step)
+        .flat_map(|edge| {
+            let middle = edge.eval(0.5);
+            let along = edge.eval(0.51) - edge.eval(0.49);
+            let across = Vec2::new(-along.y, along.x) * (beside / along.hypot().max(f64::EPSILON));
+            [middle + across, middle - across]
+        })
+        .filter(|&point| {
+            let (a, b) = (inside(a, point), inside(b, point));
+            let expected = match op {
+                BinaryOp::Union => a || b,
+                BinaryOp::Intersection => a && b,
+                BinaryOp::Difference => a && !b,
+                BinaryOp::Xor => a != b,
+            };
+            (result.winding(point) != 0) != expected
+        })
+        .count()
+}
+
+fn clip(
     a: &BezPath,
     b: &BezPath,
     rule: FillRule,
@@ -109,7 +192,7 @@ fn combine(
 /// Combine paths in drawing coordinates, preserving holes even when fill rules differ.
 pub fn union_paths(shapes: Vec<(BezPath, bool)>) -> Result<BezPath, String> {
     let (path, origin) = combine_paths(shapes, BooleanOp::Union)?;
-    Ok(kurbo::Affine::translate(origin) * path)
+    Ok(Affine::translate(origin) * path)
 }
 
 fn combine_paths(
@@ -145,7 +228,7 @@ pub(crate) fn try_combine(
     };
     let mut result: Option<BezPath> = None;
     for (shape, even_odd) in shapes {
-        let mut shape = kurbo::Affine::translate(-origin) * shape;
+        let mut shape = Affine::translate(-origin) * shape;
         if even_odd {
             // Clipping takes one rule for both sides, so settle this shape's own holes first.
             let rule = FillRule::EvenOdd;

@@ -5,6 +5,9 @@
 //! here can reach the port and ask, so both sides show a number to compare, and nothing else about
 //! a request is trusted.
 
+pub mod design;
+pub mod review;
+
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
@@ -25,7 +28,7 @@ use serde_json::{Value, json};
 use crate::{
     interchange,
     link::Link,
-    settings::{self, t, tf},
+    settings::{self, t, tf, tn},
     state::{Ink, Notice, Offer},
     theme::kit,
     widgets::section,
@@ -423,23 +426,13 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
             };
             let token = token.to_owned();
             let body = read_body(reader, &head, MAX_DESIGN)?;
-            let (document, notes) = live::import(&body).map_err(|error| (422, error))?;
-            if shared.stopped.load(Ordering::Acquire) || !shared.pairing().admits(&token) {
-                return refuse(401, "Connect to Ink first");
-            }
-            let answer = json!({
-                "name": document.name,
-                "layers": document.nodes.len(),
-                "notes": notes,
-            });
-            shared.link.post(Box::new(move |s, _| {
-                if !connected(s, &token) {
-                    return;
-                }
-                let name = document.name.clone();
-                interchange::show(s, &name, Ok((document, notes)));
-            }));
-            Ok(answer)
+            design::receive(
+                &design::Sender {
+                    link: &shared.link,
+                    token,
+                },
+                &body,
+            )
         }
         _ => refuse(404, "Ink has nothing here"),
     }
@@ -527,7 +520,8 @@ pub fn connect(s: &mut Ink, _: &mut Tx) {
     crate::extensions::open_interchange(s);
 }
 
-pub fn panel(server: Option<&Server>) -> El {
+pub fn panel(s: &Ink) -> El {
+    let server = s.ext.interchange.sync.as_ref();
     let k = &*kit();
     let button = |key: &'static str, label: &str, press: fn(&mut Ink, &mut Tx)| {
         Button::new(t(label))
@@ -540,7 +534,7 @@ pub fn panel(server: Option<&Server>) -> El {
     };
     let note = interchange::note;
     let pairing = server.map(|server| server.shared.pairing());
-    let lines = match pairing.as_deref() {
+    let mut lines = match pairing.as_deref() {
         None => vec![
             button("figma-connect", "Connect to Figma", connect),
             note(t("Lets the Ink plugin in Figma send layers here.")),
@@ -565,7 +559,7 @@ pub fn panel(server: Option<&Server>) -> El {
             } else if pairing.token.is_some() {
                 vec![
                     note(t(
-                        "Figma is connected. Press Send to Ink in the plugin to open layers here.",
+                        "Figma is connected. Press Send to Ink in the plugin to open a design here or update it.",
                     )),
                     button("figma-stop", "Disconnect", stop),
                 ]
@@ -579,5 +573,10 @@ pub fn panel(server: Option<&Server>) -> El {
             }
         }
     };
+    let questions = review::count(s);
+    if questions > 0 && !s.at_home {
+        let label = tn(questions, "Review {0} change", "Review {0} changes");
+        lines.push(button("figma-review", &label, |s, _| review::show(s)));
+    }
     section("Figma plugin", vec![], lines)
 }

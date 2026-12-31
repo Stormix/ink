@@ -40,6 +40,8 @@ pub struct State {
     report: Option<Report>,
     /// Listens for the Figma plugin while it is connected or may connect.
     pub sync: Option<figma_sync::Server>,
+    /// What Ink and Figma both changed and nobody chose yet, by document ID.
+    pub questions: BTreeMap<String, Vec<figma::merge::Clash>>,
     /// What is running, by job number.
     busy: BTreeMap<u64, Job>,
     job: u64,
@@ -333,7 +335,7 @@ pub fn waiting(s: &Ink) -> bool {
     !s.ext.interchange.figma.is_empty()
 }
 
-fn report(s: &mut Ink, title: String, notes: &[String]) {
+pub fn report(s: &mut Ink, title: String, notes: &[String]) {
     s.ext.interchange.report = Some(Report {
         title,
         notes: notes.to_vec(),
@@ -413,12 +415,19 @@ pub fn open_path(s: &mut Ink, path: PathBuf) {
 }
 
 /// Opens a finished import in its own tab and lists what changed.
-pub fn show(s: &mut Ink, name: &str, result: Imported) {
+/// Opens an import as a new design, and then goes on in its tab.
+pub fn show(
+    s: &mut Ink,
+    name: &str,
+    result: Imported,
+    then: impl FnOnce(&mut Ink, u64) + Send + 'static,
+) {
     match result {
         Ok((document, notes)) => {
             report(s, tf("Imported {0}", &[name]), &notes);
             files::add_document(s, document, notes.clone(), move |s, tab| {
                 typography::fetch_missing(s, tab, None, notes);
+                then(s, tab);
             });
         }
         Err(error) => s.fail(tf("{0} couldn’t be opened", &[name]), error),
@@ -442,7 +451,7 @@ fn import_pages(s: &mut Ink, picker: Picker) {
             let pages: Vec<usize> = chosen.into_iter().collect();
             file.import(&pages, &title)
         },
-        move |s, result, _| show(s, &name, result),
+        move |s, result, _| show(s, &name, result, |_, _| {}),
     );
 }
 
@@ -894,7 +903,7 @@ pub fn panel(s: &Ink) -> El {
     }
     import.push(note(t("The original file is never changed.")));
     body.push(section("Import", vec![], import));
-    body.push(figma_sync::panel(state.sync.as_ref()));
+    body.push(figma_sync::panel(s));
     if in_design {
         let save = button("export-pen", "Save a new Pen file…", neutral, save_pen).w_full();
         body.push(section("Export", vec![], vec![save]));

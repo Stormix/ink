@@ -7,6 +7,9 @@ use ink_owner::Owner;
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "support/budget.rs"]
+mod budget;
+
 const PAGE: &str = "page-1";
 
 #[derive(Clone, Copy, Debug, Arbitrary)]
@@ -82,7 +85,12 @@ const RIPPLE: &str = "void mainImage(out vec4 color, in vec2 point) {
 
 /// The sheet has the pixels the design has after the patch, and asking changes nothing.
 #[tear_pbt::test]
-fn the_sheet_shows_what_the_patch_makes(scene: Scene, effect: bool, last: bool) {
+fn the_sheet_shows_what_the_patch_makes() {
+    let inputs = (Scene::arbitrary(), bool::arbitrary(), bool::arbitrary());
+    budget::check(inputs, check_sheet);
+}
+
+fn check_sheet((scene, effect, last): (Scene, bool, bool)) {
     let before = document(scene);
     let entries = usize::from(scene.filled) + usize::from(scene.more);
     let (stack, number) = match (effect, last) {
@@ -247,7 +255,11 @@ fn other_edits_have_no_frames(scene: Scene, color: [u8; 3]) {
 
 /// A number past the end, none or several are refused before anything is drawn.
 #[tear_pbt::test]
-fn a_wrong_place_is_refused(scene: Scene, past: u8) {
+fn a_wrong_place_is_refused() {
+    budget::check((Scene::arbitrary(), u8::arbitrary()), check_wrong_place);
+}
+
+fn check_wrong_place((scene, past): (Scene, u8)) {
     let before = document(scene);
     let folder = tempfile::tempdir().unwrap();
     let group = group(&folder);

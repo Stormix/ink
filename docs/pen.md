@@ -136,7 +136,13 @@ Use [Ink 0.3.2 or later](https://ink.stormix.dev/docs/install/) and Figma deskto
 3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Send to Ink**.
 4. The first time, both windows show a number. Choose **Allow** in Ink only if the numbers match.
 
-Each send opens a new design. Earlier imports and the Figma file stay unchanged. Layers keep the same ID every time.
+The first time opens a new design. After that, **Send to Ink** updates the same one, also when it is closed or was saved somewhere else. Every page of the Figma file goes to its own page. Nothing goes back to Figma. If the design is gone from Home, the plugin starts a new one.
+
+With layers selected, the plugin sends the whole frames around them and leaves the rest of the page as it was. Frames that are gone from the page in Figma go in Ink too.
+
+An update adds what changed in Figma since the last one, as one step to undo. Work done in Ink stays. If both sides changed the same property, or one deleted a layer that the other changed, Ink keeps what it has and asks. **Review** in the message, or in the import panel, lists each one with both versions. Whatever you leave for later comes up again with the next update.
+
+A copy of a Figma file updates the same design as the original, because Figma copies the plugin's name for the file too.
 
 To build [the plugin](../apps/figma-plugin) from source, run `pnpm install --frozen-lockfile` and `pnpm --filter @ink/figma-plugin check` at the repository root. In step 2, select `apps/figma-plugin/manifest.json`.
 

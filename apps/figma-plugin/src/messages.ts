@@ -2,13 +2,18 @@
 // only the page can reach Ink.
 
 /** Goes up together with `VERSION` in crates/ink-pen/src/figma/live.rs. */
-export const VERSION = 1;
+export const VERSION = 2;
 
 export interface Design {
   version: typeof VERSION;
   file: string;
+  /** The same for every design from this file. */
+  fileId: string;
   page: string;
+  pageId: string;
   layers: object[];
+  /** Every layer directly on the page, from back to front, when `layers` has only some of them. */
+  order?: string[];
   /** Base64 by Figma's image hash. */
   images: Record<string, string>;
 }

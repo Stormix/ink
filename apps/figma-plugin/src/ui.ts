@@ -64,7 +64,7 @@ function count(layers: number): string {
 function showSelection() {
   show({
     title: selected === 0 ? "Whole page" : `${count(selected)} selected`,
-    hint: selected === 0 ? "Select layers to send only those." : "",
+    hint: selected === 0 ? "Select layers to send only their frames." : "Ink gets the whole frame around them.",
   });
 }
 
@@ -130,9 +130,16 @@ async function deliver(design: Design) {
     ? answer.notes.filter((note): note is string => typeof note === "string")
     : [];
   const layers = typeof answer.layers === "number" ? answer.layers : 0;
+  const questions = typeof answer.questions === "number" ? answer.questions : 0;
+  const lines = [answer.updated === true ? "Ink updated the design." : "Ink opened a new design."];
+  if (questions > 0) {
+    const things = questions === 1 ? "1 thing" : `${questions} things`;
+    lines.push(`${things} changed on both sides. Choose in Ink.`);
+  }
+  if (changes.length > 0) lines.push("Ink shows these differently:");
   show({
     title: `Sent ${count(layers)} to Ink`,
-    hint: changes.length > 0 ? "Ink shows these differently:" : "Ink opened a new design.",
+    hint: lines.join(" "),
     notes: changes,
   });
 }
