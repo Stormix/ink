@@ -5,8 +5,8 @@ You can help by reproducing a bug, trying an open pull request, improving the do
 ## Before you start
 
 - **Security problems** go in a [private report](SECURITY.md), never a public issue.
-- **Bugs** start with something you saw happen. Search [issues](https://github.com/Stormix/ink/issues) and [pull requests](https://github.com/Stormix/ink/pulls), and add your findings there if someone has already reported it. Otherwise use the [bug report form](https://github.com/Stormix/ink/issues/new?template=bug-report.yml).
-- **New behavior** starts with a [feature request](https://github.com/Stormix/ink/issues/new?template=feature-request.yml). Wait for a maintainer to agree before you build a feature, a broad refactor or a dependency change.
+- **Bugs** start with something you saw happen. Search [issues](https://github.com/stormixlabs/ink/issues) and [pull requests](https://github.com/stormixlabs/ink/pulls), and add your findings there if someone has already reported it. Otherwise use the [bug report form](https://github.com/stormixlabs/ink/issues/new?template=bug-report.yml).
+- **New behavior** starts with a [feature request](https://github.com/stormixlabs/ink/issues/new?template=feature-request.yml). Wait for a maintainer to agree before you build a feature, a broad refactor or a dependency change.
 
 Ink is an early MVP, so file formats, tools and priorities can still change.
 

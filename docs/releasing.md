@@ -66,7 +66,7 @@ GitHub creates `vX.Y.Z` at the commit it built and publishes those same [package
 
 ## Updates
 
-Ink checks [GitHub Releases](https://github.com/Stormix/ink/releases) on startup and daily while open. Turn off **Look for new versions** to check only when you choose **Check for updates**. Downloads start when you choose **Update**. Ink asks about unsaved designs before it closes and reopens.
+Ink checks [GitHub Releases](https://github.com/stormixlabs/ink/releases) on startup and daily while open. Turn off **Look for new versions** to check only when you choose **Check for updates**. Downloads start when you choose **Update**. Ink asks about unsaved designs before it closes and reopens.
 
 Ink verifies the Ed25519 signature on `latest.json` and accepts only a newer version. The signed text keeps the Windows setup file’s size and SHA-256 at the top level for older clients. The `macos_arm64` object gives the size and SHA-256 of `Ink-macOS-arm64.zip`. Ink checks both values before running setup or unpacking the ZIP.
 

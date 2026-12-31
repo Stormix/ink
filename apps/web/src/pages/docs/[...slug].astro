@@ -18,7 +18,7 @@ const heading = intro ? 'Welcome to Ink' : title;
 const outline = toc.filter(item => item.depth === 2);
 if (intro) outline.unshift({ title: heading, url: '#welcome', depth: 2 });
 const current = sections.find(s => s.links.some(l => l.url === page.url))!;
-const repository = 'https://github.com/Stormix/ink';
+const repository = 'https://github.com/stormixlabs/ink';
 const links = [
   { title: 'GitHub', href: repository },
   { title: 'Download', href: '/docs/install' },

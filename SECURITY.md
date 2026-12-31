@@ -2,7 +2,7 @@
 
 ## Report a vulnerability privately
 
-Email [hello@stormix.co](mailto:hello@stormix.co) with “Ink security” in the subject. If the [Security tab](https://github.com/Stormix/ink/security) shows **Report a vulnerability**, you can use that form instead.
+Email [hello@stormix.co](mailto:hello@stormix.co) with “Ink security” in the subject. If the [Security tab](https://github.com/stormixlabs/ink/security) shows **Report a vulnerability**, you can use that form instead.
 
 Keep the details out of public issues and pull requests until you and the maintainer have agreed on disclosure. Include what you can of the following.
 
@@ -30,4 +30,4 @@ These are the boundaries Ink intends to keep. A way around one of them is worth 
 
 ## Downloads
 
-Get Ink from [GitHub Releases](https://github.com/Stormix/ink/releases) and compare the file with `SHA256SUMS.txt`. The Windows programs are unsigned, and the macOS app is ad hoc signed without notarization, so a system warning is expected. The checksums detect a damaged or altered download, but they do not prove who built it.
+Get Ink from [GitHub Releases](https://github.com/stormixlabs/ink/releases) and compare the file with `SHA256SUMS.txt`. The Windows programs are unsigned, and the macOS app is ad hoc signed without notarization, so a system warning is expected. The checksums detect a damaged or altered download, but they do not prove who built it.

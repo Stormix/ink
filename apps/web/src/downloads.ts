@@ -1,6 +1,6 @@
 import { version } from '../package.json';
 
-const releases = 'https://github.com/Stormix/ink/releases';
+const releases = 'https://github.com/stormixlabs/ink/releases';
 export const release = releases + '/latest';
 export const tag = `v${version}`;
 export const releaseNotes = `${releases}/tag/${tag}`;

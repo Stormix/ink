@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Report one problem per issue. For security problems, follow the [private reporting guide](https://github.com/Stormix/ink/blob/main/SECURITY.md).
+        Report one problem per issue. For security problems, follow the [private reporting guide](https://github.com/stormixlabs/ink/blob/main/SECURITY.md).
         Remove secrets and private designs from anything you attach.
   - type: checkboxes
     id: checks

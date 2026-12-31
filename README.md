@@ -3,7 +3,7 @@
   <h1>Ink</h1>
   <p>A native design editor for you and your coding agents.<br>Draw a screen, ask for a variation, and edit both side by side on the same canvas.</p>
 
-[![Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml/badge.svg)](https://github.com/Stormix/ink/actions/workflows/build.yml)
+[![Build Ink](https://github.com/stormixlabs/ink/actions/workflows/build.yml/badge.svg)](https://github.com/stormixlabs/ink/actions/workflows/build.yml)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-998cfc)](LICENSE)
 [![MCP server](https://img.shields.io/badge/MCP-server-7dd3fc)](docs/agents.md#connect-a-harness)
 
@@ -15,12 +15,12 @@
 
 ## Download Ink
 
-- **Windows x64** · [Installer](https://github.com/Stormix/ink/releases/latest/download/Ink-Setup-Windows-x64.exe) or [portable ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Windows-x64.zip). The [installer](docs/installer.md) runs without administrator access. Windows may warn you because the executables are unsigned.
-- **Mac with Apple Silicon, macOS 14+** · [Disk image](https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.dmg) or [ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.zip). This experimental build is ad hoc signed. See [opening Ink on macOS](docs/macos.md).
+- **Windows x64** · [Installer](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Setup-Windows-x64.exe) or [portable ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Windows-x64.zip). The [installer](docs/installer.md) runs without administrator access. Windows may warn you because the executables are unsigned.
+- **Mac with Apple Silicon, macOS 14+** · [Disk image](https://github.com/stormixlabs/ink/releases/latest/download/Ink-macOS-arm64.dmg) or [ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-macOS-arm64.zip). This experimental build is ad hoc signed. See [opening Ink on macOS](docs/macos.md).
 
-[Release notes](https://github.com/Stormix/ink/releases/latest) · [SHA-256 checksums](https://github.com/Stormix/ink/releases/latest/download/SHA256SUMS.txt)
+[Release notes](https://github.com/stormixlabs/ink/releases/latest) · [SHA-256 checksums](https://github.com/stormixlabs/ink/releases/latest/download/SHA256SUMS.txt)
 
-To send layers from Figma, [download the Figma plugin ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Figma-Plugin.zip) and [install it in Figma desktop](docs/pen.md#figma-plugin).
+To send layers from Figma, [download the Figma plugin ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Figma-Plugin.zip) and [install it in Figma desktop](docs/pen.md#figma-plugin).
 
 ## Try it with an agent
 
@@ -157,7 +157,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 ### Builds and releases
 
-[Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) packages [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md), portable ZIPs, the [Figma plugin](docs/pen.md#figma-plugin) and the [Blender add-on](docs/blender.md) for each release. Download them from [GitHub Releases](https://github.com/Stormix/ink/releases).
+[Build Ink](https://github.com/stormixlabs/ink/actions/workflows/build.yml) packages [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md), portable ZIPs, the [Figma plugin](docs/pen.md#figma-plugin) and the [Blender add-on](docs/blender.md) for each release. Download them from [GitHub Releases](https://github.com/stormixlabs/ink/releases).
 
 Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. When dependencies change, run `.\tools\inkdev\run.ps1 notices` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
 

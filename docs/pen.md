@@ -131,7 +131,7 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 
 Use [Ink 0.3.2 or later](https://ink.stormix.dev/docs/install/) and Figma desktop on the same computer. See the [setup and troubleshooting guide](https://ink.stormix.dev/docs/figma/).
 
-1. [Download the Figma plugin ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Figma-Plugin.zip) and extract it. Keep `manifest.json` and the `dist` folder together.
+1. [Download the Figma plugin ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Figma-Plugin.zip) and extract it. Keep `manifest.json` and the `dist` folder together.
 2. Open a design in Figma, choose **Plugins → Development → Import plugin from manifest** and select the extracted `manifest.json`.
 3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Send to Ink**.
 4. The first time, both windows show a number. Choose **Allow** in Ink only if the numbers match.
