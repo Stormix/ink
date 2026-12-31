@@ -1,5 +1,5 @@
 ---
-import { blenderAddOn, installers, release, releaseNotes, tag } from '../downloads';
+import { blenderAddOn, figmaPlugin, installers, release, releaseNotes, tag } from '../downloads';
 import PlatformIcon from './PlatformIcon.astro';
 ---
 
@@ -17,6 +17,11 @@ import PlatformIcon from './PlatformIcon.astro';
     <p>Experimental · macOS 14 or later. You may need to <a href="https://github.com/Stormix/ink/blob/main/docs/macos.md">allow Ink in System Settings</a>.</p>
     <a class="btn b sm" id="mac-installer" href={installers.mac}>Disk image (.dmg)</a>
     <a class="btn g sm" href={release + '/download/Ink-macOS-arm64.zip'}>App ZIP</a>
+  </div>
+  <div class="platform">
+    <h3>Figma plugin</h3>
+    <p>Send layers from Figma to a new Ink design. <a href="/docs/figma/">Install the plugin</a></p>
+    <a class="btn g sm" href={figmaPlugin}>Figma plugin ZIP</a>
   </div>
   <div class="platform">
     <h3>Blender add-on</h3>

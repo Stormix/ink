@@ -1,0 +1,33 @@
+---
+title: Figma plugin
+icon: plug
+description: Send selected layers or a whole page from Figma to a new, editable Ink design. The transfer stays on your computer.
+---
+
+## Install the plugin
+
+You need [Ink 0.3.2 or later](/docs/install) and the Figma desktop app on the same computer.
+
+1. [Download the Figma plugin ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Figma-Plugin.zip) and unzip it into a folder you can keep. Leave the `dist` folder next to `manifest.json`.
+2. Open a design in Figma. From the main menu, choose **Plugins → Development → Import plugin from manifest**.
+3. Select `manifest.json` in the folder you unzipped. Figma adds **Ink** to the **Development** menu.
+
+## Send layers to Ink
+
+1. Open Ink. In Figma, select the layers you want to send. Clear the selection to send the entire current page.
+2. Choose **Plugins → Development → Ink**. Check the selection count or **Whole page** in the plugin, then choose **Send to Ink**.
+3. The first time you send layers, compare the number in the plugin with the number in Ink. Choose **Allow** in Ink only if they match.
+
+Each send opens a new design. Earlier imports stay as you left them, and edits in Ink never change the Figma file.
+
+## Check the import
+
+Review the import report for missing fonts and images. Component instances become frames. Variables and shared styles keep their current values.
+
+If a page exceeds 60,000 layers or 256 MB, select fewer frames and send them in batches. Each batch opens separately.
+
+## Disconnect or reconnect
+
+Ink remembers the plugin after you allow it. To stop receiving layers and forget the connection, open **Import** in Ink and choose **Disconnect** under **Figma plugin**.
+
+If the plugin says **Ink didn’t answer**, make sure Ink is open on this computer. If you disconnected, choose **Connect to Figma** in **Import**, then send again and compare the numbers.

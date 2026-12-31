@@ -129,14 +129,16 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 
 ## Figma plugin
 
-The plugin in [apps/figma-plugin](../apps/figma-plugin) sends layers from Figma to Ink without a file.
+Use [Ink 0.3.2 or later](https://ink.stormix.dev/docs/install/) and Figma desktop on the same computer. See the [setup and troubleshooting guide](https://ink.stormix.dev/docs/figma/).
 
-1. Run `pnpm install` and `pnpm --filter @ink/figma-plugin build` once.
-2. In the Figma desktop app, choose **Plugins → Development → Import plugin from manifest** and pick `apps/figma-plugin/manifest.json`.
-3. Open Ink. In Figma, select layers, or nothing for the whole page, run the plugin and press **Send to Ink**.
-4. The first time, both windows show a number. Press **Allow** in Ink if they match.
+1. [Download the Figma plugin ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Figma-Plugin.zip) and extract it. Keep `manifest.json` and the `dist` folder together.
+2. Open a design in Figma, choose **Plugins → Development → Import plugin from manifest** and select the extracted `manifest.json`.
+3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Send to Ink**.
+4. The first time, both windows show a number. Choose **Allow** in Ink only if the numbers match.
 
-Each time opens a new design. It does not update an earlier one yet, and nothing goes back to Figma. Layers keep the same ID every time.
+Each send opens a new design. Earlier imports and the Figma file stay unchanged. Layers keep the same ID every time.
+
+To build [the plugin](../apps/figma-plugin) from source, run `pnpm install --frozen-lockfile` and `pnpm --filter @ink/figma-plugin check` at the repository root. In step 2, select `apps/figma-plugin/manifest.json`.
 
 Ink listens on `127.0.0.1:47615` while it is open. After **Allow**, the plugin sends a secret that both keep, so Ink doesn’t ask again. **Disconnect** in the import panel forgets the plugin and stops listening until you choose **Connect to Figma**. The plugin can send up to 256 MB and 60,000 layers at a time.
 

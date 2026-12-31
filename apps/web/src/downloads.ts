@@ -9,3 +9,4 @@ export const installers = {
   mac: release + '/download/Ink-macOS-arm64.dmg',
 };
 export const blenderAddOn = release + '/download/Ink-Blender-Add-on.zip';
+export const figmaPlugin = release + '/download/Ink-Figma-Plugin.zip';

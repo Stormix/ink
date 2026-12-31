@@ -37,6 +37,32 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: inkdev release
 
+  figma:
+    name: Figma plugin
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm --filter @ink/figma-plugin install --frozen-lockfile
+      - run: pnpm --filter @ink/figma-plugin check
+      - name: Package the plugin
+        working-directory: apps/figma-plugin
+        run: zip -MM Ink-Figma-Plugin.zip manifest.json dist/main.js dist/ui.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: apps/figma-plugin/Ink-Figma-Plugin.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: ${{ matrix.name }}
     needs: check
@@ -218,7 +244,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: build
+    needs: [build, figma]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -271,7 +297,7 @@ jobs:
           fi
 
           git archive --format=zip -o Ink-Blender-Add-on.zip HEAD:tools/blender/ink_link
-          files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip Ink-Blender-Add-on.zip)
+          files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip Ink-Blender-Add-on.zip Ink-Figma-Plugin.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           # Installed copies update themselves only from a signed list. See docs/releasing.md.
           if [[ -n "$INK_UPDATE_KEY" ]]; then
