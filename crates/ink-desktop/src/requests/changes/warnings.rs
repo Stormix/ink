@@ -1,4 +1,3 @@
-use crate::settings::tf;
 use ink_engine::{ChangePreview, ChangeSet, LayerKind};
 use ink_model::{Point, Rect};
 use ink_review::lint::{self, Report, Status};
@@ -142,9 +141,9 @@ pub(super) fn check(
                 return None;
             }
             let label = if selected(&layer.id) {
-                tf("Keep my {0}", &[&layer.name])
+                format!("Keep my {}", layer.name)
             } else {
-                tf("Take {0} too", &[&layer.name])
+                format!("Take {} too", layer.name)
             };
             Some(Shortcut {
                 id: layer.id.clone(),
@@ -152,9 +151,9 @@ pub(super) fn check(
             })
         });
         return Some(Warning {
-            message: tf(
-                "{0} has low contrast against the background.",
-                &[&subject.node.name],
+            message: format!(
+                "{} has low contrast against the background.",
+                subject.node.name
             ),
             shortcut,
         });
@@ -170,11 +169,11 @@ pub(super) fn check(
         let scene = ink_scene::resolve(&view);
         (!collision(&scene, &a.node.id, &b.node.id)).then(|| Shortcut {
             id: id.clone(),
-            label: tf("Keep my {0}", &[&item.node.name]),
+            label: format!("Keep my {}", item.node.name),
         })
     });
     Some(Warning {
-        message: tf("“{0}” overlaps “{1}”.", &[&a.node.name, &b.node.name]),
+        message: format!("“{}” overlaps “{}”.", a.node.name, b.node.name),
         shortcut,
     })
 }
