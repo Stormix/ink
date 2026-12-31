@@ -13,6 +13,7 @@ mod design_files;
 pub mod edit;
 pub mod exports;
 pub mod extensions;
+pub mod figma_sync;
 pub mod files;
 pub mod geometry;
 pub mod icons;
@@ -177,6 +178,9 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
         }
         if checks {
             updates::start(&mut ink);
+        }
+        if checks || figma_sync::has_own_port() {
+            figma_sync::resume(&mut ink);
         }
         blender::start(&mut ink);
         if options.dev_session {

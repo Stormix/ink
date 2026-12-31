@@ -1,0 +1,13 @@
+{
+  "name": "Ink",
+  "id": "ink-figma-sync",
+  "api": "1.0.0",
+  "main": "dist/main.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["http://localhost:47615"],
+    "reasoning": "Sends the layers you choose to the Ink app on this computer. Nothing goes online."
+  }
+}

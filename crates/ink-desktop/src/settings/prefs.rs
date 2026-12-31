@@ -207,6 +207,10 @@ pub struct Prefs {
     pub seen_version: String,
     /// The crash report Ink last told the user about.
     pub seen_crash: String,
+    /// The secret of the Figma plugin that was connected last. Empty without one.
+    pub figma_token: String,
+    /// Whether the Figma plugin may find this window.
+    pub figma_listens: bool,
 }
 
 impl Default for Prefs {
@@ -260,6 +264,8 @@ impl Default for Prefs {
             welcomed: false,
             seen_version: String::new(),
             seen_crash: String::new(),
+            figma_token: String::new(),
+            figma_listens: true,
         }
     }
 }
@@ -280,11 +286,13 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 48] {
+    fn entries(&self) -> [(&'static str, Value); 50] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
             ("agent_custom_names", Text(self.custom_names.clone())),
+            ("figma_token", Text(self.figma_token.clone())),
+            ("figma_listens", Bool(self.figma_listens)),
             ("agent_allow_names", Bool(self.allow_agent_names)),
             ("agent_show_client", Bool(self.show_client)),
             ("chat_edits", Bool(self.chat_edits)),
@@ -366,6 +374,8 @@ impl Prefs {
         Self {
             name_style: NameStyle::named(&text("agent_name_style")).unwrap_or_default(),
             custom_names: text("agent_custom_names"),
+            figma_token: text("figma_token"),
+            figma_listens: flag("figma_listens", base.figma_listens),
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
             chat_edits: flag("chat_edits", base.chat_edits),

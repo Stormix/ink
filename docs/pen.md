@@ -9,6 +9,7 @@ Pen 2.0.6 opened one Ink export made for the purpose with every layer in place. 
 | Pen `.pen` | Published JSON only | – | New JSON file only |
 | Pen schema `.json` | Yes | – | New file only |
 | Figma `.fig` | Yes, with a choice of pages | Layers copied in Figma | – |
+| Figma, running | [Sent by its plugin](#figma-plugin) | – | – |
 | SVG `.svg` | Yes, or placed on a page | SVG markup | See [export](export.md) |
 
 In the editor, use **More → Import and interchange**, the Open dialog, or drop a file on the window. Every import and save lists what was changed or left out, with missing content first. Asking for a file that is already being imported does nothing, and neither does saving a design for Pen twice at once.
@@ -125,6 +126,21 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 - Variables become the values they had. Wrapping rows and grids keep their positions only.
 - Copied layers usually do not include their images. Those fills are left out and listed.
 - Limits: 256 MB per file, 384 MB unpacked, 64 MB per image and 60,000 layers.
+
+## Figma plugin
+
+The plugin in [apps/figma-plugin](../apps/figma-plugin) sends layers from Figma to Ink without a file.
+
+1. Run `pnpm install` and `pnpm --filter @ink/figma-plugin build` once.
+2. In the Figma desktop app, choose **Plugins → Development → Import plugin from manifest** and pick `apps/figma-plugin/manifest.json`.
+3. Open Ink. In Figma, select layers, or nothing for the whole page, run the plugin and press **Send to Ink**.
+4. The first time, both windows show a number. Press **Allow** in Ink if they match.
+
+Each time opens a new design. It does not update an earlier one yet, and nothing goes back to Figma. Layers keep the same ID every time.
+
+Ink listens on `127.0.0.1:47615` while it is open. After **Allow**, the plugin sends a secret that both keep, so Ink doesn’t ask again. **Disconnect** in the import panel forgets the plugin and stops listening until you choose **Connect to Figma**. The plugin can send up to 256 MB and 60,000 layers at a time.
+
+The plugin keeps styled words, lists, wrapping rows, size limits and grids with equal columns and no gaps in the layer order. The import report lists missing fonts and images. Instances become plain frames. Variables and shared styles keep their current values.
 
 ## SVG
 
