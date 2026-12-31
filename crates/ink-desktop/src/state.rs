@@ -99,6 +99,8 @@ pub enum Offer {
     Figma(uuid::Uuid),
     /// Asks about what Ink and Figma both changed.
     FigmaReview,
+    /// Lists what Figma didn't get from Ink.
+    FigmaStays,
 }
 
 pub struct Retry {

@@ -1,7 +1,7 @@
 ---
 title: Figma plugin
 icon: plug
-description: Send selected layers or a whole page from Figma to an editable Ink design, and send again to update it. The transfer stays on your computer.
+description: Keep a design in Figma and Ink up to date. Figma changes come to Ink, and simple Ink edits go back. The transfer stays on your computer.
 ---
 
 ## Install the plugin
@@ -12,23 +12,36 @@ You need [Ink 0.3.3 or later](/docs/install) and the Figma desktop app on the sa
 2. Open a design in Figma. From the main menu, choose **Plugins → Development → Import plugin from manifest**.
 3. Select `manifest.json` in the folder you unzipped. Figma adds **Ink** to the **Development** menu.
 
-If you installed the plugin before Ink 0.3.3, download it again and replace the files in the same folder.
+Update Ink and the plugin together. To update the plugin, download it again and replace the files in the same folder.
 
 ## Send layers to Ink
 
 1. Open Ink. In Figma, select the layers you want to send. Clear the selection to send the entire current page.
-2. Choose **Plugins → Development → Ink**. Check the selection count or **Whole page** in the plugin, then choose **Send to Ink**.
-3. The first time you send layers, compare the number in the plugin with the number in Ink. Choose **Allow** in Ink only if they match.
+2. Choose **Plugins → Development → Ink**. Check the selection count or **Whole page** in the plugin, then choose **Sync with Ink**.
+3. The first time you sync, compare the number in the plugin with the number in Ink. Choose **Allow** in Ink only if they match.
 
-The first send opens a new design. Edits in Ink never change the Figma file.
+The first sync opens a new design.
 
-## Update the design
+## Sync again
 
-Choose **Send to Ink** again to update the same design, even if you closed it or saved it somewhere else. Each page in the Figma file goes to its own page in Ink. If the design is gone from Home, Ink starts a new one.
+Choose **Sync with Ink** again to bring both sides up to date, even if you closed it or saved it somewhere else. Each page in the Figma file goes to its own page in Ink. If the design is gone from Home, Ink starts a new one.
 
 If you select layers, the plugin sends the whole frames around them and leaves the rest of the page as it was. Frames you deleted from that page in Figma are also deleted in Ink.
 
-An update keeps your work in Ink, and you can undo it in one step. If you changed the same thing in both places, Ink keeps its version. Choose **Review** in the message to compare both versions and pick one.
+A sync keeps your work in Ink, and you can undo it in one step on each side. If you changed the same thing in both places, Ink keeps its version. Choose **Review** in the message to compare both versions and pick one.
+
+## What goes back to Figma
+
+Simple edits you make in Ink go to Figma in the same sync:
+
+- Words, and plain fill and stroke colors
+- Size and position
+- Gaps and padding in auto layout
+- New frames, rectangles, ellipses and text
+
+Everything else stays in Ink, such as shadows, gradients and deleted layers, and Figma keeps what it had. The plugin and the import panel in Ink list those changes by layer.
+
+If you undo a Figma update in Ink, the next sync sends the simple parts of that undo to Figma.
 
 ## Check the import
 
@@ -40,4 +53,4 @@ If a page exceeds 60,000 layers or 256 MB, select fewer frames and send them in 
 
 Ink remembers the plugin after you allow it. To stop receiving layers and forget the connection, open **Import** in Ink and choose **Disconnect** under **Figma plugin**.
 
-If the plugin says **Ink didn’t answer**, make sure Ink is open on this computer. If you disconnected, choose **Connect to Figma** in **Import**, then send again and compare the numbers.
+If the plugin says **Ink didn’t answer**, make sure Ink is open on this computer. If you disconnected, choose **Connect to Figma** in **Import**, then sync again and compare the numbers.

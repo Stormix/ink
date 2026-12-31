@@ -976,6 +976,7 @@ fn notice(s: &Ink) -> Option<El> {
             Offer::CrashReport => "Show report",
             Offer::Figma(_) => "Allow",
             Offer::FigmaReview => "Review",
+            Offer::FigmaStays => "Details",
         };
         out = out.child(
             Button::new(t(label))
@@ -989,6 +990,7 @@ fn notice(s: &Ink) -> Option<El> {
                         Offer::CrashReport => crate::crash::reveal(s, tx),
                         Offer::Figma(request) => crate::figma_sync::allow(s, request),
                         Offer::FigmaReview => crate::figma_sync::review::show(s),
+                        Offer::FigmaStays => crate::extensions::open_interchange(s),
                     }
                 })
                 .build(k)

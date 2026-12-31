@@ -1,5 +1,7 @@
 import { Reader } from "./layers";
 import { type Design, type FromMain, type FromPage, VERSION, describe, isRecord } from "./messages";
+import { inkId } from "./names";
+import { Writer } from "./writer";
 
 const TOKEN = "token";
 const FILE = "file";
@@ -14,6 +16,8 @@ function isFromPage(value: unknown): value is FromPage {
     case "ready":
     case "read":
       return true;
+    case "write":
+      return Array.isArray(value.edits);
     case "token":
       return value.token === null || typeof value.token === "string";
     default:
@@ -45,28 +49,57 @@ function chosen(): readonly SceneNode[] {
   return children.filter((node) => selected.has(node.id));
 }
 
-async function read(): Promise<Design> {
-  // Someone can go to another page while the images load.
-  const page = figma.currentPage;
-  const nodes = chosen();
+/** What Ink got last. Its edits are about that. */
+interface Last {
+  page: PageNode;
+  roots: string[];
+  images: Record<string, string>;
+  /** Each layer the way Ink knows it. */
+  layers: Map<string, string>;
+}
+
+let last: Last | undefined;
+
+async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<string, string>): Promise<Design> {
   const about = {
     file: figma.root.name,
     fileId: fileId(),
     page: page.name,
     pageId: page.id,
-    order: nodes.length < page.children.length ? page.children.map((node) => node.id) : undefined,
+    order: nodes.length < page.children.length ? page.children.map((node) => ({ id: node.id, ink: inkId(node) })) : undefined,
   };
   const reader = new Reader();
   const layers = nodes.map((node) => reader.read(node));
-  const images: Record<string, string> = {};
+  const known = new Map<string, string>();
+  const see = (node: SceneNode) => {
+    known.set(node.id, JSON.stringify(reader.own(node)));
+    if ("children" in node) node.children.forEach(see);
+  };
+  nodes.forEach(see);
+  last = { page, roots: nodes.map((node) => node.id), images, layers: known };
   await Promise.all(
     [...reader.images].map(async (hash) => {
+      if (hash in images) return;
       const image = figma.getImageByHash(hash);
       // Ink names the layers whose image is missing.
       if (image) images[hash] = figma.base64Encode(await image.getBytesAsync());
     }),
   );
   return { version: VERSION, ...about, layers, images };
+}
+
+/** Makes the edits that Ink answered with, and reads the same layers again. */
+async function write(edits: unknown[]): Promise<Design> {
+  if (!last) throw new Error("Sync again first");
+  const { page, roots, images, layers } = last;
+  const reader = new Reader();
+  const writer = new Writer(page.id, (node) => layers.get(node.id) === JSON.stringify(reader.own(node)));
+  const settled = await writer.apply(edits);
+  // All of it is one step to undo.
+  if (settled.done.length > 0) figma.commitUndo();
+  const ids = new Set([...roots, ...writer.roots]);
+  const nodes = page.children.filter((node) => ids.has(node.id));
+  return { ...(await read(page, nodes, images)), settled };
 }
 
 function selected() {
@@ -81,13 +114,16 @@ async function handle(message: FromPage) {
       return selected();
     }
     case "read":
-      return send({ type: "design", design: await read() });
+      // Someone can go to another page while the images load.
+      return send({ type: "design", design: await read(figma.currentPage, chosen(), {}) });
+    case "write":
+      return send({ type: "design", design: await write(message.edits) });
     case "token":
       return figma.clientStorage.setAsync(TOKEN, message.token);
   }
 }
 
-figma.showUI(__html__, { width: 280, height: 232, themeColors: true });
+figma.showUI(__html__, { width: 280, height: 272, themeColors: true });
 figma.on("selectionchange", selected);
 figma.on("currentpagechange", selected);
 figma.ui.onmessage = (message: unknown) => {

@@ -44,7 +44,7 @@ pub fn color(text: &str) -> Option<String> {
     }
 }
 
-fn channels(color: &str) -> [f32; 4] {
+pub fn channels(color: &str) -> [f32; 4] {
     let at = |index: usize| {
         color
             .get(index..index + 2)
