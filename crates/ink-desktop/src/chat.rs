@@ -22,6 +22,7 @@ mod picker;
 pub mod place;
 pub mod previews;
 mod reading;
+mod recovery;
 mod runs;
 mod selection;
 mod skill_draft;
@@ -175,6 +176,7 @@ struct Turn {
     reply: String,
     started_at: u64,
     reply_at: Option<u64>,
+    recovery: recovery::Recovery,
     live_edits: Vec<u64>,
     activity: Activity,
     follow_ups: Vec<Message>,
@@ -469,7 +471,20 @@ impl Thread {
             let data = serde_json::json!({"document_id":layer.document,"page_id":layer.page,"node_id":layer.id,"name":layer.name});
             message.push_str(&format!("\n\nAttached Ink layer (data): {data}"));
         }
-        message.push_str(&selection::note(rt, &layers));
+        for layer in layers.iter().filter(|l| l.selected) {
+            ensure!(
+                rt.server.is_some_and(|server| server.contains_layer(
+                    &layer.document,
+                    &layer.page,
+                    &layer.id
+                )),
+                "A selected layer moved or was removed. Select the layers again before sending."
+            );
+        }
+        message.push_str(&selection::note(&layers));
+        if !layers.is_empty() && scope != Access::Off {
+            message.push_str("\nUse get_state with focus set to the attached layer ID for its context. Keep that target if the canvas selection changes.");
+        }
         // A lead writes its team's first messages. Only the user starts a skill.
         let from_user = self.parent.is_none() || !self.turns.is_empty();
         if self.wants_guide(rt.access) && !(from_user && rt.skills.starts_guide(&self.draft)) {
@@ -573,6 +588,10 @@ impl Thread {
             reply: String::new(),
             started_at: crate::requests::now(),
             reply_at: None,
+            recovery: recovery::Recovery::new(
+                self.provider.driver == Driver::T3,
+                self.access == Access::Edit && !self.planning,
+            ),
             live_edits: vec![],
             activity: Activity::default(),
             follow_ups: vec![],
@@ -642,13 +661,16 @@ impl Thread {
             }
             changed |= previews::follow(&mut self.live, grant.live_previews(), images);
             for call in grant.take_calls() {
+                turn.recovery.record(&call);
                 turn.activity.record(adapter_offset, call);
                 changed = true
             }
             for proposal in grant.take_proposals() {
                 for earlier in earlier.iter_mut() {
+                    earlier.recovery.forget(&proposal.id);
                     earlier.changes.retain(|c| c.proposal.id != proposal.id);
                 }
+                turn.recovery.stage(&proposal);
                 let change = Change::new(proposal, images);
                 match turn
                     .changes
@@ -673,6 +695,7 @@ impl Thread {
         match update.finished {
             Some(Ok(())) if stopping => self.run = Run::Stopped,
             Some(Ok(())) if sending => {
+                turn.recovery.interrupted = false;
                 self.sent = None;
                 if self.planning {
                     match team::parse(&turn.reply, turn.id, &rt.team(&self.provider), self.access) {
@@ -710,6 +733,7 @@ impl Thread {
                     && self.draft.text.is_empty()
                     && self.mentions.images.is_empty()
                     && turn.reply.is_empty()
+                    && !turn.recovery.needs_review()
                 {
                     self.draft = self
                         .sent
@@ -1105,6 +1129,8 @@ pub fn prepare(s: &mut Ink) {
                         turn.session.as_deref() == Some(&entry.author)
                             && turn.started_at <= event.time_ms
                     }) {
+                        turn.recovery.lineage = Some(log.lineage);
+                        turn.recovery.confirm(entry.revision);
                         turn.live_edits.push(entry.revision);
                         break;
                     }
@@ -1217,6 +1243,10 @@ fn retry(s: &mut Ink, tx: &mut Tx) {
     let (Some(sent), Some(last)) = (&thread.sent, thread.turns.last()) else {
         return;
     };
+    if last.recovery.needs_review() {
+        handoff::resume(s, tx);
+        return;
+    }
     let id = thread.id;
     let images = |images: &[images::Attached]| images.iter().map(|i| i.id).collect::<Vec<_>>();
     let restore = thread.draft.text != sent.text

@@ -17,20 +17,34 @@ const MOST_CHANGES: usize = 5;
 pub struct Params {
     document_id: Option<String>,
     page_id: Option<String>,
+    focus: Option<String>,
 }
 
 pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> {
     let Some(id) = params.document_id else {
-        if params.page_id.is_some() {
-            return Err(Fault::invalid("page_id needs a document_id"));
+        if params.page_id.is_some() || params.focus.is_some() {
+            return Err(Fault::invalid("page_id and focus need a document_id"));
         }
         let mut state = bridge.call("list_documents", json!({})).await?;
         state["also_available"] = bridge.extras(&state["documents"]);
         return Ok(state);
     };
-    let info = bridge
-        .call("get_document", json!({ "document_id": id }))
-        .await?;
+    let request = json!({"document_id": id, "include_outline": true, "page_id":params.page_id, "focus":params.focus});
+    let mut info = match bridge.call("get_document", request).await {
+        Ok(info) => info,
+        Err(e)
+            if params.focus.is_none()
+                && e.code == "invalid_params"
+                && e.message.contains("unknown field") =>
+        {
+            legacy(bridge, &id, params.page_id.as_deref()).await?
+        }
+        Err(e) => return Err(e),
+    };
+    if params.focus.is_some() {
+        info.as_object_mut().unwrap().remove("your_session");
+        return Ok(info);
+    }
     let pages = info["pages"].as_array().cloned().unwrap_or_default();
     let mut state = json!({
         "document_id": id,
@@ -38,6 +52,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "file": info["file"],
         "revision": info["revision"],
         "you_can": info["you_can"],
+        "verification": info["verification"],
         "edit_access": info["edit_access"],
         "notes_waiting": info["notes_waiting"],
         "requests_waiting": info["requests_waiting"],
@@ -81,16 +96,40 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         _ => None,
     });
     if let Some(page) = page {
-        let tree = bridge
-            .call(
-                "inspect",
-                json!({ "document_id": id, "page_id": page, "depth": 1, "limit": 400 }),
-            )
-            .await?;
+        let tree = info["outline_tree"].take();
         state["outline"] = outline(&page, &tree);
     }
     drop_empty(&mut state);
     Ok(state)
+}
+
+// Older document owners need two reads. Never label an outline with another revision.
+async fn legacy(bridge: &Arc<Bridge>, id: &str, page: Option<&str>) -> Result<Value, Fault> {
+    for _ in 0..2 {
+        let mut info = bridge
+            .call("get_document", json!({"document_id":id}))
+            .await?;
+        let Some(page) = page.or_else(|| match info["pages"].as_array()?.as_slice() {
+            [only] => only["id"].as_str(),
+            _ => None,
+        }) else {
+            return Ok(info);
+        };
+        let tree = bridge
+            .call(
+                "inspect",
+                json!({"document_id": id,"page_id":page,"depth":1,"limit":400}),
+            )
+            .await?;
+        if tree["revision"] == info["revision"] {
+            info["outline_tree"] = tree;
+            return Ok(info);
+        }
+    }
+    Err(Fault::new(
+        "conflict",
+        "The page changed while Ink read it. Read the page again.",
+    ))
 }
 
 fn people(info: &Value) -> Vec<Value> {

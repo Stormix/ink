@@ -1,6 +1,8 @@
 //! Read-only views of a snapshot, shaped for agents.
 
 mod captures;
+mod focus;
+pub use focus::focus;
 pub(crate) mod frame;
 pub(crate) use captures::{Captures, stale};
 pub(crate) use ink_review::capture::{MAX_CAPTURES, MAX_PIXELS, MAX_SIDE};

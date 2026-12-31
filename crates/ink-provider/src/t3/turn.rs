@@ -9,8 +9,9 @@ use uuid::Uuid;
 
 use super::{
     Client,
+    actions::{self, Action},
     canvas::Bridge,
-    relay::{self, Action},
+    relay,
 };
 use crate::Session;
 
@@ -176,7 +177,7 @@ async fn converse(
             args["attachments"] = Value::Array(attachments);
         }
         if bridge.is_some() {
-            args["outputSchema"] = relay::schema();
+            args["outputSchema"] = actions::schema();
             session.status("Waiting for T3 Code…");
         }
         let (turn, stopped) = submit(client, tool, args, thread.as_deref(), &mut cancelled).await?;
@@ -200,7 +201,7 @@ async fn converse(
                             feedback = Some(tokio::select! {
                                 biased;
                                 _ = &mut cancelled => return Ok(()),
-                                result = bridge.perform(action) => result?,
+                                result = bridge.perform(action, &turn.run_id) => result?,
                             });
                         }
                     }

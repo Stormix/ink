@@ -475,6 +475,13 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
     let new_branch = || text("Starts with agent/.");
     let seconds = || json!({ "type": "integer", "minimum": SHORTEST, "maximum": LONGEST, "description": format!("How long it lasts from now. Default {USUAL}.") });
     match tool {
+        "get_document" => (
+            json!({
+                "focus": text("Return context for this layer instead of the full document."),
+                "page_id": only_page(),
+            }),
+            &[],
+        ),
         "inspect" => (
             json!({
                 "page_id": only_page(),
@@ -883,6 +890,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
         ),
         "set_presence" => (
             json!({
+                "reviewed": {"type":"object","description":"Send alone after looking at a capture of a frame you changed. Does not approve edits.","properties":{"node_id":text("Frame ID"),"revision":base()},"required":["node_id","revision"],"additionalProperties":false},
                 "name": { "type": ["string", "null"], "description": "Choose a short display name if allowed. Send alone. Use null to restore automatic naming." },
                 "request": { "type": ["string", "null"], "description": "Take a pinned request by comment ID, or null to release yours. Send separately from other presence fields." },
                 "page_id": page(),

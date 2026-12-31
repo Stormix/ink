@@ -79,6 +79,7 @@ pub struct Entry {
     pub request: Option<Arc<str>>,
     pub task: Option<TaskMembership>,
     pub undone: bool,
+    pub shared_appearance: bool,
 }
 
 impl Engine {
@@ -139,6 +140,7 @@ impl Engine {
             request: None,
             task: membership.get(&record.revision).cloned(),
             undone: record.undone.is_some(),
+            shared_appearance: record.shared_appearance(),
         })
     }
 

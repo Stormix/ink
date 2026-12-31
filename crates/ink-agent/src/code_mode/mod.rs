@@ -123,11 +123,7 @@ impl CodeMode {
                 text: catalog::search(&parse(arguments)?, &bridge.tools()),
                 attached: Vec::new(),
             }),
-            "execute" => {
-                let mut arguments = arguments;
-                let held = bridge.hold_direction(&mut arguments);
-                held.finish(self.execute(bridge, arguments).await)
-            }
+            "execute" => self.execute(bridge, arguments).await,
             "capture" => {
                 let mut value = bridge.call("capture", arguments).await?;
                 let attached = crate::mcp::detach(&mut value);
@@ -206,6 +202,7 @@ pub fn tools(granular: &[Value]) -> Vec<Value> {
             "List the open documents, or summarize one: revision, pages, your permission, the user's selection, components, variables, recent changes and an outline of one page. Start here.",
             json!({
                 "document_id": text("Leave out to list the open documents."),
+                "focus": text("One layer ID. Return its ancestors, component, overrides, bindings and recent edits instead of a page outline."),
                 "page_id": text("Outline this page. Not needed when there is only one."),
             }),
             &[],

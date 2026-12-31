@@ -332,6 +332,19 @@ impl Record {
             && self.assets.is_empty()
     }
 
+    pub fn shared_appearance(&self) -> bool {
+        self.cells.iter().any(|cell| {
+            cell.id == DOCUMENT
+                && match &cell.slot {
+                    Slot::Field(list)
+                    | Slot::Entry { list, .. }
+                    | Slot::Content { list, .. }
+                    | Slot::Place { list, .. } => list == "fonts" || list.starts_with("design."),
+                    _ => false,
+                }
+        })
+    }
+
     pub fn affected(&self) -> Vec<String> {
         let ids: BTreeSet<_> = self
             .nodes

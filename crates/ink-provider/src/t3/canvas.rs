@@ -6,7 +6,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use tokio::time::timeout;
-use uuid::Uuid;
 
 use crate::{Canvas, Process};
 
@@ -19,6 +18,7 @@ pub(super) struct Bridge {
     io: Process,
     id: u64,
     document: String,
+    pub(super) actions: super::actions::Actions,
     /// Edits apply at once instead of waiting for approval.
     pub(super) edits: bool,
 }
@@ -48,6 +48,7 @@ impl Bridge {
             io,
             id: 0,
             document: String::new(),
+            actions: Default::default(),
             edits,
         };
         timeout(Duration::from_secs(15), bridge.initialize())
@@ -104,14 +105,23 @@ impl Bridge {
             );
             args["document_id"] = json!(self.document);
         }
-        if name == "execute" {
-            args["request_id"] = json!(Uuid::new_v4().to_string());
-        }
         let mut text = timeout(Duration::from_secs(95), self.tool(name, args))
             .await
             .context("The Ink canvas tool timed out. Check the tab before retrying.")??;
+        if name == "execute" {
+            if let Ok(result) = serde_json::from_str::<Value>(&text) {
+                if result["committed"] == true {
+                    self.actions.inspected = result["change"]["revision"].as_u64();
+                } else if result["dry_run"] == true {
+                    self.actions.inspected = result["read_revision"].as_u64();
+                }
+            }
+        }
         if name == "get_state" {
             let mut state: Value = serde_json::from_str(&text).context(INVALID)?;
+            if let Some(revision) = state["revision"].as_u64() {
+                self.actions.inspected = Some(revision);
+            }
             let fields = state.as_object_mut().context(INVALID)?;
             for key in ["file", "copy_folders", "libraries", "library_files"] {
                 fields.remove(key);

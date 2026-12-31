@@ -127,6 +127,8 @@ Place a new top-level frame in the free space that `Call("find_space", { page_id
 
 ## 4. Check
 
+For a revision to a shared layer, read `get_state` with its ID in `focus`. Keep that target even if the designer moves their selection. Pass the inspected `base_revision`. Check the enclosing frame after the last edit. Report what you saw and which checks you skipped. If the route carries only text, say that visual review is unavailable. If a follow-up failed after a commit, retry only the missing step.
+
 After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. `capture` with `layout_issues: true` gives the picture and the problems from one revision. Fix problems before adding more.
 
 With review access, use `Call("lint", { roots: [id] })` to check the frame for layout, contrast, token and prototype issues. Read `coverage` before reporting what passed. If the prototype has no declared start, give `starts` with the intended frame IDs.

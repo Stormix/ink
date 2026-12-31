@@ -34,8 +34,8 @@ mod responsive;
 mod schema;
 mod scripts;
 mod server;
-mod shader_proof;
 mod shader_costs;
+mod shader_proof;
 mod shaders;
 mod space;
 mod systems;
@@ -50,7 +50,7 @@ pub use connection::Connection;
 pub use naming::Naming;
 pub use server::{
     Addition, AdditionKind, ChatAccess, ChatCall, ChatGrant, LivePreview, Proposal, ProposalReview,
-    Server, serve, serve_with,
+    Server, Verification, serve, serve_with,
 };
 pub use shader_proof::{Finding, ProofFrame, ShaderProof, seconds};
 pub use space::variation_offsets;

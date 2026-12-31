@@ -172,13 +172,22 @@ Open **Settings → Voice** to choose the microphone, change how the shortcut wo
 - **Dictionary** holds names that dictation gets wrong, with what it writes instead.
 - **AI cleanup** has the chat’s provider tidy the text before it reaches your message. The provider gets the text, the selected text it replaces and the message around it, up to 1,024 characters of each, never the recording. **Skip** adds the text without waiting. If it fails, Ink adds the text without it and does not send the message. T3 Code runs this in a Scratch thread, which Ink archives afterwards. An ACP program may keep it in its own history.
 
+### Resume an interrupted edit
+
+Open the chat summary before you continue. Ink lists applied revisions, targets and remaining checks. If a connection dropped, inspect any uncertain result before asking for another edit. If only a capture or comment failed, ask for that step alone. After a session ends, ask for fresh previews of any unaccepted edits.
+
+Edit the summary to choose what to send to the next provider. Ink keeps recovery details with local chat history when you enable it. The record contains references and check counts. It grants no access to the document. Deleting the chat removes the record.
+
 ### Run a team
+
+For a design with two reviews, ask the lead for a proposal followed by component and accessibility checks. The lead can add `"reviews":{"components":"provider-id","accessibility":"provider-id"}` to a task with `"access":"propose"`. Ink shows the configured providers and both read-only tasks before you start. A reviewer can report that no change is needed after inspecting the design. You still decide which proposals to accept.
+
 
 Turn on **Plan** and describe the work. A lead that goes through T3 Code can propose any provider from T3 Code. Tasks for the ones that go through it too get their own supervised Scratch threads. A lead whose program Ink starts can propose other providers that Ink starts. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, type **@Cover** and choose the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
 
 Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Canvas edits still need your approval.
 
-Independent tasks run together. Agents with canvas access get the tagged layer references. A task that depends on another receives its result. A review-only agent can inspect the previous agent’s pending preview. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
+Independent tasks run together. Agents with canvas access get the tagged layer references. A task that depends on another receives its result. A reviewer inspects one pending preview per conversation. If a design task produces three previews, Ink queues three reviews. Replacing a preview invalidates the review of that version. Retry the affected review to keep earlier results. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
 
 Stop one task or the whole plan. Retrying an unchanged task keeps completed results and needs no new approval. Review the team again if a provider or its access changes.
 
@@ -334,6 +343,10 @@ These options change what agents can do. By default they can edit open documents
 `ink-mcp` can start before or after a document opens. It looks for new documents every two seconds and when an agent lists them. It logs to stderr.
 
 ## Tools
+
+For a selection, pass one layer ID as `focus` to `get_document` or Code Mode’s `get_state`. Include `page_id` to catch a move to another page. The response follows that layer up to its enclosing frame and includes master IDs, local overrides, bindings and relevant guidance. Use `inspect` on a returned ID for details. Focus leaves canvas access and the designer’s selection unchanged.
+
+A direct edit can return `verification` for the affected frames. Run `lint` and `capture` on those roots. Once you have looked at the picture, send `set_presence` with `{"reviewed":{"node_id":"pricing","revision":42}}` and the document ID. Use the revision on the capture. Ink rejects a stale review. This reports your inspection and leaves approval with the designer.
 
 By default a harness gets `get_state`, `search`, `execute`, `capture` and `read_skill`. [Code Mode](code-mode.md) describes them and how to move an existing client.
 
@@ -559,7 +572,7 @@ An edit that adds a top-level frame starts a new design. Through `execute`, `app
 
 Recording or following a direction is a step of its own in History, after the design. The agent's `undo` still reverses the design first.
 
-Scripts and `ink-cli` draw without a direction unless they send one. Chats through T3 Code are not asked for one yet, because its relay has no argument for it.
+Scripts and `ink-cli` draw without a direction unless they send one. Chats through T3 Code include the same direction for new frames. The relay uses the inspected revision for an edit and keeps the request ID for that action. It receives text results, so it cannot verify the picture.
 
 ### Find room and check clipping
 

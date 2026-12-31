@@ -3,7 +3,7 @@
 
 use rune::{El, Tx, row, text};
 
-use super::{Access, COMPOSER, Layer, Runtime, Thread, left_out, mentions, panel::attachment};
+use super::{Access, COMPOSER, Layer, Thread, left_out, mentions, panel::attachment};
 use crate::{
     icons,
     icons::icon,
@@ -52,26 +52,13 @@ pub(super) fn gather(s: &mut Ink, thread: u64) -> Vec<Layer> {
 }
 
 /// What the agent reads about the selected ones of `layers`.
-pub(super) fn note(rt: &Runtime, layers: &[Layer]) -> String {
+pub(super) fn note(layers: &[Layer]) -> String {
     let selected: Vec<_> = layers.iter().filter(|layer| layer.selected).collect();
     let Some(first) = selected.first() else {
         return String::new();
     };
-    // A queued message can outlive a layer. Looking one up walks the page, so the search stops
-    // once there are enough to name and the others are only counted.
-    let mut found = 0;
     let named: Vec<_> = selected
         .iter()
-        .filter(|layer| {
-            if found == left_out::MOST {
-                return true;
-            }
-            let there = rt.server.is_some_and(|server| {
-                server.contains_layer(&layer.document, &layer.page, &layer.id)
-            });
-            found += usize::from(there);
-            there
-        })
         .map(|layer| (layer.id.as_str(), layer.name.as_str()))
         .collect();
     left_out::note(&first.document, &first.page, &named)

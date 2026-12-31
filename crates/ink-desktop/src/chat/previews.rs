@@ -279,6 +279,9 @@ pub(crate) fn accepted(
         change.decision = Decision::Applied(revision);
         change.selection = Some((count, total));
     }
+    for turn in s.chat.threads.iter_mut().flat_map(|t| &mut t.turns) {
+        turn.reconcile(id);
+    }
 }
 
 pub(crate) fn decline(s: &mut Ink, id: &str) {
@@ -287,6 +290,9 @@ pub(crate) fn decline(s: &mut Ink, id: &str) {
             Ok(()) => Decision::Declined,
             Err(error) => Decision::Failed(error.to_string()),
         };
+    }
+    for turn in s.chat.threads.iter_mut().flat_map(|t| &mut t.turns) {
+        turn.reconcile(id);
     }
 }
 
@@ -395,4 +401,18 @@ pub fn build(s: &Ink) -> Vec<El> {
         );
     }
     elements
+}
+
+impl super::Turn {
+    pub(super) fn reconcile(&mut self, id: &str) {
+        if let Some(change) = self.changes.iter().find(|c| c.proposal.id == id) {
+            if matches!(change.decision, Decision::Pending) {
+                return;
+            }
+            self.recovery.forget(id);
+            if let Decision::Applied(rev) = change.decision {
+                self.recovery.confirm(rev);
+            }
+        }
+    }
 }

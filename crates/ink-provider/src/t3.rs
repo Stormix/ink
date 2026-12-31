@@ -3,6 +3,7 @@
 //!
 //! On that route T3 owns provider credentials and tool permissions. Ink holds only its own
 //! outside-app grant, bound to the exact endpoint that issued it.
+mod actions;
 mod canvas;
 mod catalog;
 mod direct;

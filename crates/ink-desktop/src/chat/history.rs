@@ -52,6 +52,10 @@ impl Chat {
             if let Some(bytes) = bytes {
                 let saved: Transcript = serde_json::from_slice(&bytes)?;
                 saved.restore(&mut chat, doc)?;
+                let lineage = owner.activity().ok().map(|log| log.lineage);
+                for turn in chat.threads.iter_mut().flat_map(|t| &mut t.turns) {
+                    turn.recovery.restore(lineage);
+                }
                 chat.local.enabled = true;
                 chat.local.saved = Some(chat.stamp());
             }
@@ -76,6 +80,9 @@ impl Chat {
                 pill.hash(&mut hash);
             }
             std::mem::discriminant(&thread.run).hash(&mut hash);
+            for turn in &thread.turns {
+                turn.recovery.hash(&mut hash);
+            }
             if let Some(last) = thread.turns.last() {
                 last.id.hash(&mut hash);
                 last.reply.len().hash(&mut hash);

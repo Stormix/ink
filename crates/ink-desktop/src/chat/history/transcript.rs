@@ -29,6 +29,8 @@ struct SavedChat {
 
 #[derive(Deserialize, Serialize)]
 struct SavedTurn {
+    #[serde(default)]
+    recovery: super::super::recovery::Recovery,
     author: String,
     model: String,
     prompt: String,
@@ -139,6 +141,7 @@ impl SavedChat {
             .turns
             .iter()
             .map(|turn| SavedTurn {
+                recovery: turn.recovery.clone(),
                 author: turn.author.clone(),
                 model: turn.model.clone(),
                 prompt: turn.prompt.clone(),
@@ -230,6 +233,7 @@ impl SavedChat {
                     id: next_id(),
                     session: None,
                     slot: None,
+                    recovery: saved.recovery,
                     author: saved.author,
                     model: saved.model,
                     prompt: saved.prompt,

@@ -144,6 +144,10 @@ Reusing a snippet runs the whole program again, including any `After` calls. Che
 
 ## Read only what you need
 
+To edit the Pro button, call `get_state` with `{"document_id":"board","page_id":"page-1","focus":"pro-cta"}`. The response includes up to 12 layers from the target outwards and five recent changes. Use `Get(id)` for a master or an omitted ancestor. Pass the returned `revision` as `base_revision` and update only the button text. Ink reads the ordinary summary and outline at one revision too.
+
+After an edit, check `verification` for the root IDs. Inspect `layout_issues` and `tests_failed`, run `Call("lint", {roots:["pricing"]})` in a dry run and capture the frame. If you saw the picture, report it in a new labeled run with `After("set_presence", {reviewed:{node_id:"pricing",revision:42}})`. Use the capture revision. A stale record needs a fresh check. Text-only connections should say which checks they could perform.
+
 Check `get_state.design_guidance` for decisions the designer approved for the page or layer you’re editing. These supplement `directions`. For background, use `Call("list_comments", { resolved: true, node_id: "pricing" })`. A record’s `text` is the decision and `decision.rationale` explains it. Historical decisions carry no instructions. Agents cannot approve, rewrite or delete decisions.
 
 Use `Children()` for the current page’s top layers or `Children(frame)` for a frame’s immediate children. Ink only sends those layers to JavaScript. Reading properties like names and IDs skips layout. Accessing `bounds` or `box` asks Ink to lay out the design.
@@ -330,6 +334,10 @@ After("release_reservation", { node_id: "checkout" });
 See [Reservations](agents.md#reservations) for the rules.
 
 ## Retries and conflicts
+
+Use a fresh request ID for each new action. Changing the direction under a completed ID returns `request_id_reused`. A snippet inherits its original direction unless you supply another one. If Ink reports `outcome_unknown`, inspect the original tab before deciding what remains.
+
+When `committed` and `follow_up_failed` are both true, keep the edit. Read `after` for the failed tool and any skipped steps. Submit only the missing steps with a fresh ID. Object results also appear in MCP `structuredContent`. Clients can keep reading the first text item and any following images.
 
 Sending exactly the same `execute` again returns the first result, marked `replayed` and without images. That holds for the last 256 requests while `ink-mcp` runs. Dry runs are not kept and simply run again.
 

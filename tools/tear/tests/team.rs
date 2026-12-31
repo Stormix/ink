@@ -2,6 +2,8 @@
 mod activity;
 #[path = "../../../crates/ink-desktop/src/chat/order.rs"]
 mod order;
+#[path = "../../../crates/ink-desktop/src/chat/recovery.rs"]
+mod recovery;
 #[path = "../../../crates/ink-desktop/src/chat/team.rs"]
 mod team;
 
@@ -201,6 +203,7 @@ fn activity_stays_between_messages(n: u8, adapter_first: bool, failed: bool) {
             first,
             ink_agent::ChatCall {
                 name: "capture".into(),
+                verification: vec![],
                 input: String::new(),
                 output: String::new(),
                 duration_ms: 10,
@@ -433,4 +436,132 @@ fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
         _ => reply.replace("\"context\"", "\"approved\":true,\"context\""),
     };
     prop_assert!(team::parse(&malformed, 1, &providers, scope).is_err());
+}
+
+#[tear_pbt::test]
+fn separate_review_grants(id: u64, replace: bool) {
+    let providers = [provider("art"), provider("read")];
+    let request = json!({"context":"Pricing","tasks":[{"name":"Cards","provider":"art","access":"propose","prompt":"Three alternatives","reviews":{"components":"read","accessibility":"art"}}]});
+    let reply = format!("Plan\n```ink-team\n{request}\n```");
+    let mut plan = team::parse(&reply, id, &providers, Access::Propose)
+        .unwrap()
+        .unwrap();
+    prop_assert_eq!(plan.tasks.len(), 3);
+    prop_assert!(
+        plan.tasks[1..]
+            .iter()
+            .all(|task| task.access == Access::Review)
+    );
+    prop_assert!(plan.approve(id));
+    prop_assert!(plan.start(0, 1, &providers, Access::Propose));
+    plan.finish(1, true);
+    let mut versions = vec!["A@1".to_string(), "B@1".into(), "C@1".into()];
+    for (child, index) in [(2, 0), (3, 1)] {
+        prop_assert!(plan.start(1, child, &providers, Access::Propose));
+        let next = plan.tasks[1].next_review(&versions).cloned();
+        prop_assert_eq!(next.as_ref(), Some(&versions[index]));
+        plan.tasks[1].reviewing = next;
+        if index == 1 {
+            if replace {
+                versions[1] = "B@2".into();
+            } else {
+                versions.remove(1);
+            }
+        }
+        plan.evaluate(1, child, true, &versions);
+    }
+    prop_assert_eq!(plan.tasks[1].status, Status::Failed);
+    prop_assert!(plan.retry(1));
+    for n in 1..versions.len() {
+        let child = 4 + n as u64;
+        prop_assert!(plan.start(1, child, &providers, Access::Propose));
+        let next = plan.tasks[1].next_review(&versions).cloned();
+        prop_assert_eq!(next.as_ref(), Some(&versions[n]));
+        plan.tasks[1].reviewing = next;
+        plan.evaluate(1, child, true, &versions);
+    }
+    prop_assert_eq!(plan.tasks[1].reviewed.len(), versions.len());
+    prop_assert_eq!(plan.tasks[1].reports().count(), versions.len());
+    prop_assert_eq!(plan.tasks[2].status, Status::Queued);
+}
+
+#[tear_pbt::test]
+fn recovery_keeps_receipts_without_tool_inputs(rev: u32, text_only: bool) {
+    let mut state = recovery::Recovery::new(text_only, true);
+    let mut call = ink_agent::ChatCall {
+        name: "execute".into(),
+        input: "private-program".into(),
+        output: "Completed".into(),
+        duration_ms: 1,
+        failed: false,
+        verification: vec![ink_agent::Verification {
+            root: "pricing".into(),
+            revision: rev.into(),
+            label: "Shorten CTA".into(),
+            ..Default::default()
+        }],
+    };
+    state.record(&call);
+    state.record(&call);
+    call.name = "capture".into();
+    call.failed = true;
+    call.verification.clear();
+    state.record(&call);
+    let bytes = serde_json::to_string(&state).unwrap();
+    prop_assert!(!bytes.contains("private-program"));
+    let mut saved: recovery::Recovery = serde_json::from_str(&bytes).unwrap();
+    prop_assert_eq!(saved.revisions.len(), 1);
+    let summary = saved.describe(None, true);
+    prop_assert!(
+        summary.contains("Inspect")
+            && summary.contains("Shorten CTA")
+            && summary.contains("failed capture")
+    );
+    prop_assert_eq!(summary.contains("unavailable"), text_only);
+    prop_assert!(saved.needs_review());
+    saved.restore(Some(9));
+    prop_assert!(saved.uncertain && saved.checks[0].stale);
+    let old: recovery::Recovery = serde_json::from_value(json!({})).unwrap();
+    prop_assert!(!old.needs_review());
+}
+
+#[path = "../../../crates/ink-provider/src/t3/actions.rs"]
+mod actions;
+
+#[tear_pbt::test]
+fn t3_action_replays_the_inspected_base(base: u32, explicit: bool) {
+    let reply: actions::Action =
+        serde_json::from_value(json!({"action":"reply","message":"Looks good"})).unwrap();
+    let actions::Action::Reply { message } = reply else {
+        unreachable!()
+    };
+    prop_assert_eq!(message, "Looks good");
+    let mut relay = actions::Actions::default();
+    relay.inspected = Some(base.into());
+    let brief = json!({"audience":"Buyers","idea":"Compare tiers","outline":["Pricing"]});
+    let action = || {
+        serde_json::from_value(json!({"action":"execute","source":"Update('cta',{text:'Try'})","label":"Shorten button","direction":brief,"base_revision":explicit.then_some(7)})).unwrap()
+    };
+    let (tool, first) = relay.request(action(), "run-a").unwrap();
+    relay.inspected = Some(u64::from(base) + 1);
+    let (_, retry) = relay.request(action(), "run-a").unwrap();
+    let (_, next) = relay.request(action(), "run-b").unwrap();
+    prop_assert_eq!(tool, "execute");
+    prop_assert_eq!(&first, &retry);
+    prop_assert_eq!(&first["direction"], &brief);
+    prop_assert_eq!(
+        first["base_revision"].as_u64(),
+        Some(if explicit { 7 } else { u64::from(base) })
+    );
+    prop_assert!(first["request_id"] != next["request_id"]);
+    prop_assert!(actions::schema()["properties"]["direction"].is_object());
+    let focus = serde_json::from_value(json!({"action":"get_state","focus":"pro"})).unwrap();
+    let (_, read) = relay.request(focus, "run-c").unwrap();
+    prop_assert_eq!(read["focus"].as_str(), Some("pro"));
+    prop_assert!(
+        serde_json::from_value::<actions::Action>(
+            json!({"action":"get_state","document_id":"other"})
+        )
+        .is_err()
+    );
 }

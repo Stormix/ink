@@ -81,7 +81,36 @@ pub(super) fn open(s: &mut Ink, destination: Provider, tx: &mut Tx) {
     if thread.sending() || thread.parent.is_some() {
         return;
     }
-    let mut summary = TextEdit::new(&summary(thread));
+    let mut context = summary(thread);
+    if thread.scope(&s.access) != team::Access::Off
+        && thread.context.is_none()
+        && let Some(turn) = thread.turns.last()
+    {
+        let snapshot = s.owner.snapshot();
+        let mut details = turn.recovery.describe(Some(&snapshot), true);
+        for layer in turn
+            .layers
+            .iter()
+            .chain(turn.follow_ups.iter().flat_map(|m| &m.layers))
+        {
+            if snapshot
+                .document
+                .page_of(layer.id.split('/').next().unwrap_or(&layer.id))
+                == Some(layer.page.as_str())
+                && snapshot.scene.get(&layer.id).is_some()
+            {
+                details.push_str(&format!("\nTarget {} ({})", layer.name, layer.id));
+            } else {
+                details.push_str(
+                    "\nA target moved or was removed. Choose a new target before editing.",
+                );
+            }
+        }
+        if !details.is_empty() {
+            context = format!("{}\n\n{context}", details.trim());
+        }
+    }
+    let mut summary = TextEdit::new(&context);
     summary.set_caret(0);
     let review = Review {
         destination,
@@ -152,7 +181,10 @@ fn confirm(s: &mut Ink, tx: &mut Tx) {
     let thread = &mut s.chat.threads[0];
     let summary = review.summary.text.trim();
     thread.context = (!summary.is_empty()).then(|| summary.to_owned());
-    if thread.provider != review.destination || thread.restored {
+    if thread.provider != review.destination
+        || thread.restored
+        || matches!(thread.run, Run::Stopped | Run::Failed)
+    {
         thread.access = thread.scope(&s.access);
         thread.end_session("Model changed");
         thread.provider = review.destination.clone();

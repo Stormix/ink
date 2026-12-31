@@ -394,6 +394,8 @@ impl Scenario for Clients {
                 self.proposals()?;
                 self.new_frames()?;
                 self.shared_additions()?;
+                self.alternatives()?;
+                self.pricing()?;
                 self.direct_edits()?;
                 self.task_undo()?;
                 self.revision = self.owner.revision();
@@ -757,7 +759,10 @@ impl Clients {
         let first = stage(&mut client, request("first", "cover", 0))?;
         expect_eq!(
             "direction-in-the-conversation",
-            grant.take_calls().iter().any(|call| call.name == "direction"),
+            grant
+                .take_calls()
+                .iter()
+                .any(|call| call.name == "direction"),
             true
         );
         expect_eq!("frame-target", first.targets, ["cover"]);
@@ -807,7 +812,11 @@ impl Clients {
             second.area.x >= first.area.x + first.area.width,
             true
         );
-        expect_eq!("no-pin-before-approval", pinned(&owner, "cover"), None::<String>);
+        expect_eq!(
+            "no-pin-before-approval",
+            pinned(&owner, "cover"),
+            None::<String>
+        );
         first.apply().map_err(transport)?;
         let followed = pinned(&owner, "cover");
         expect_eq!("accepted-direction-pinned", followed.is_some(), true);
@@ -1035,6 +1044,218 @@ impl Clients {
         Ok(())
     }
 
+    fn alternatives(&self) -> Result<(), Failure> {
+        let group = format!("{}-options", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let art = server.chat(ChatAccess::AskToEdit, "Art");
+        let copy = server.chat(ChatAccess::AskToEdit, "Copy");
+        let mut a = Client::code(&group, "Art", server.pipe(), Some(&art))?;
+        let mut b = Client::code(&group, "Copy", server.pipe(), Some(&copy))?;
+        let design = |id: &str| json!({"request_id":id,"label":"Pricing","direction":direction(id),"source":"Insert(ink.page,{kind:'frame',name:'Pricing',width:320,height:200})"});
+        let first = a.call("execute", design("first"))?;
+        let one = art
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport(&first))?;
+        let mut again = json!({"request_id":"second","snippet_id":first["snippet_id"]});
+        let second = a.call("execute", again.clone())?;
+        let two = art
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport(&second))?;
+        again["direction"] = direction("first");
+        expect_eq!(
+            "equivalent-inherited-direction",
+            a.call("execute", again.clone())?["replayed"].is_string(),
+            true
+        );
+        again["direction"] = direction("Other");
+        expect_eq!(
+            "inherited-direction-in-receipt",
+            a.call("execute", again)?["error"]["code"],
+            "request_id_reused"
+        );
+        let third = b.call("execute", design("third"))?;
+        let three = copy
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport(&third))?;
+        let mut reviewers = Vec::new();
+        for p in [&one, &two, &three] {
+            let grant = server.review_chat("Review", p).map_err(transport)?;
+            let mut reader = Client::code(&group, "Review", server.pipe(), Some(&grant))?;
+            let focus = reader.call("get_state", json!({"focus":p.targets[0]}))?;
+            expect_eq!("one-preview-per-review", focus["root"], p.targets[0]);
+            expect_eq!(
+                "review-grant-read-only",
+                focus["you_can"],
+                "review only (inspect only)"
+            );
+            let lint = reader.call(
+                "execute",
+                json!({"dry_run":true,"source":"return Call('lint')"}),
+            )?;
+            expect_eq!(
+                "versioned-lint",
+                lint["result"]["proposal_version"],
+                p.version.to_string()
+            );
+            reviewers.push((grant, reader));
+        }
+        let mut replacement = design("replacement");
+        replacement["replaces"] = json!(one.id);
+        let receipt = a.call("execute", replacement)?;
+        let fresh = art
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport(&receipt))?;
+        two.decline().map_err(transport)?;
+        for (review, client) in &mut reviewers[..2] {
+            expect_eq!(
+                "expired-review-cannot-read",
+                client.call("get_state", json!({}))?["error"]["code"],
+                "stale_capture"
+            );
+            review.revoke();
+        }
+        expect_eq!("third-still-current", three.valid(), true);
+        expect_eq!(
+            "replacement-needs-fresh-review",
+            one.version != fresh.version && fresh.valid(),
+            true
+        );
+        expect_eq!("review-does-not-commit", owner.revision(), 0);
+        Ok(())
+    }
+
+    fn pricing(&self) -> Result<(), Failure> {
+        use crate::support::{batch, create, update};
+        use ink_model::Kind;
+        let group = format!("{}-pricing", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let mut commands = Vec::new();
+        for n in 0..82 {
+            let id = format!("existing-{n}");
+            commands.push(create(&id, Kind::Frame, None));
+            commands.push(ink_model::Command::MakeComponent { id });
+        }
+        commands.push(ink_model::Command::Instantiate {
+            master: "existing-81".into(),
+            id: "late-instance".into(),
+            parent: None,
+            x: 0.,
+            y: 0.,
+        });
+        commands.push(create("pricing", Kind::Frame, None));
+        for id in ["starter", "pro", "business"] {
+            commands.push(create(id, Kind::Frame, Some("pricing")));
+            for (field, copy) in [("cta", "Start free trial"), ("price", "$10")] {
+                let key = format!("{id}-{field}");
+                commands.push(create(&key, Kind::Text, Some(id)));
+                commands.push(update(&key, "text", copy));
+            }
+        }
+        owner
+            .apply(batch("user", 1, 0, commands))
+            .map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let grant = server.chat(ChatAccess::Edit, "Pixel");
+        let mut code = Client::code(&group, "Pixel", server.pipe(), Some(&grant))?;
+        let late = code.call("get_state", json!({"focus":"late-instance"}))?;
+        expect_eq!(
+            "late-instance-master",
+            late["layers"][0]["master"],
+            "existing-81"
+        );
+        let state = code.rpc(
+            "tools/call",
+            json!({"name":"get_state","arguments":{"document_id":"board","focus":"pro-cta"}}),
+        )?;
+        let focus: Value = serde_json::from_str(state["content"][0]["text"].as_str().unwrap_or(""))
+            .map_err(transport)?;
+        expect_eq!("structured-matches-text", state["structuredContent"], focus);
+        expect_eq!("late-focus", focus["root"], "pricing");
+        expect_eq!("late-ancestor", focus["layers"][1]["id"], "pro");
+        owner
+            .apply(batch(
+                "user",
+                2,
+                1,
+                vec![update("pro-price", "text", "$19")],
+            ))
+            .map_err(transport)?;
+        let mut edit = json!({"request_id":"shorten","base_revision":focus["revision"],"label":"Shorten Pro CTA","source":"Update('pro-cta',{text:'Try free'}); After('capture',{node_id:'missing'}); After('undo',{})"});
+        let result = code.call("execute", edit.clone())?;
+        expect_eq!("pricing-edit", result["change"]["revision"], 3);
+        expect_eq!("missing-follow-up", result["follow_up_failed"], true);
+        expect_eq!("skip-later-write", result["after"][1]["skipped"], true);
+        let replay = code.call("execute", edit.clone())?;
+        expect_eq!("dropped-reply", replay["replayed"].is_string(), true);
+        edit["direction"] = direction("Different");
+        expect_eq!(
+            "same-id-new-brief",
+            code.call("execute", edit)?["error"]["code"],
+            "request_id_reused"
+        );
+        expect_eq!("pricing-once", owner.revision(), 3);
+        let doc = owner.snapshot().document;
+        expect_eq!("three-cards", doc.nodes["pricing"].children.len(), 3);
+        expect_eq!(
+            "only-pro",
+            doc.nodes["starter-cta"].text,
+            "Start free trial"
+        );
+        expect_eq!("price-preserved", doc.nodes["pro-price"].text, "$19");
+        expect_eq!("shorter", doc.nodes["pro-cta"].text, "Try free");
+        let shot = code.call("capture", json!({"node_id":"pricing"}))?;
+        expect_eq!("pricing-fresh", shot["verification"][0]["captured"], 3);
+        owner
+            .apply(batch(
+                "user",
+                3,
+                3,
+                vec![create("separate", Kind::Frame, None)],
+            ))
+            .map_err(transport)?;
+        let preserved = code.call("get_state", json!({"focus":"pro-cta"}))?;
+        expect_eq!(
+            "another-frame-keeps-proof",
+            preserved["verification"][0]["captured"],
+            3
+        );
+        owner
+            .apply(batch("user", 4, 4, vec![update("pro-price", "x", 13)]))
+            .map_err(transport)?;
+        let stale = code.call("get_state", json!({"focus":"pro-cta"}))?;
+        expect_eq!(
+            "pro-needs-new-proof",
+            stale["verification"][0]["stale"],
+            true
+        );
+        let fresh = code.call("capture", json!({"node_id":"pricing"}))?;
+        expect_eq!("pricing-rechecked", fresh["verification"][0]["captured"], 5);
+        let undo = code.call(
+            "execute",
+            json!({"request_id":"undo-cta","label":"Undo CTA edit","source":"After('undo',{})"}),
+        )?;
+        if undo["after"][0]["result"]["change"]["revision"].is_null() {
+            return Err(transport(undo));
+        }
+        expect_eq!(
+            "pricing-undo",
+            owner.snapshot().document.nodes["pro-cta"].text,
+            "Start free trial"
+        );
+        expect_eq!(
+            "undo-preserves-price",
+            owner.snapshot().document.nodes["pro-price"].text,
+            "$19"
+        );
+        expect_eq!("undo-confirmed", undo["after"][0]["error"].is_null(), true);
+        Ok(())
+    }
+
     fn direct_edits(&self) -> Result<(), Failure> {
         use crate::support::create;
         use ink_model::Kind;
@@ -1061,6 +1282,27 @@ impl Clients {
         expect_eq!("refused-changes-nothing", owner.revision(), 0);
         let result = client.call("apply", add("cover", direction("A ticket")))?;
         expect_eq!("commits-at-once", result["change"]["revision"], 1);
+        expect_eq!("edit-root", result["verification"][0]["root"], "cover");
+        let focus = client.call("get_document", json!({"focus":"cover"}))?;
+        expect_eq!("focus-root", focus["root"], "cover");
+        expect_eq!("no-page-scan", focus.get("nodes").is_none(), true);
+        let shot = client.call("capture", json!({"node_id":"cover"}))?;
+        expect_eq!(
+            "fresh-capture",
+            shot["verification"][0]["captured"],
+            json!(owner.revision())
+        );
+        expect_eq!(
+            "image-is-not-review",
+            shot["verification"][0]["reviewed"],
+            false
+        );
+        let seen = json!({"reviewed":{"node_id":"cover","revision":owner.revision()}});
+        expect_eq!(
+            "review-ack",
+            client.call("set_presence", seen.clone())?["verification"][0]["reviewed"],
+            true
+        );
         let id = pinned(&owner, "cover");
         expect_eq!("direction-pinned", id.is_some(), true);
         expect_eq!("direction-returned", result["direction"]["id"], json!(id));
@@ -1081,6 +1323,11 @@ impl Clients {
         );
         client.call("undo", json!({"request_id":"undo"}))?;
         expect_eq!(
+            "undo-invalidates-review",
+            client.call("set_presence", seen)?["error"]["code"],
+            "conflict"
+        );
+        expect_eq!(
             "undoes-its-own",
             owner.snapshot().document.nodes.is_empty(),
             true
@@ -1094,7 +1341,11 @@ impl Clients {
         let id = pinned(&owner, "deck");
         let again = client.call("apply", add("deck-2", json!({ "follows": id })))?;
         expect_eq!("follows-recorded", again["direction"]["follows"], json!(id));
-        expect_eq!("one-pin-for-the-design", pinned(&owner, "deck-2"), None::<String>);
+        expect_eq!(
+            "one-pin-for-the-design",
+            pinned(&owner, "deck-2"),
+            None::<String>
+        );
         expect_eq!("follower-recorded", followers(&owner, "deck"), ["deck-2"]);
         let mut pair = add("deck-3", json!({ "follows": id }));
         pair["commands"] = json!([

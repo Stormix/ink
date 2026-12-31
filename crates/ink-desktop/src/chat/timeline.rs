@@ -359,6 +359,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
     if thread.turns.is_empty() {
         messages = messages.child(empty(s, thread, height < 150.));
     }
+    let mut evidence = None;
     for (number, turn) in thread.turns.iter().enumerate() {
         let id = turn.id;
         let assignment = number == 0 && thread.parent.is_some();
@@ -400,52 +401,63 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         }
         let value = reply_text(thread, turn);
         reply = reply.children(trace::reply(thread, turn, actor, value, &style));
+        if turn.recovery.needs_review()
+            && !(number + 1 == thread.turns.len() && thread.sending())
+            && thread.scope(&s.access) != team::Access::Off
+        {
+            let snapshot = evidence.get_or_insert_with(|| s.owner.snapshot());
+            reply = reply.child(note(turn.recovery.describe(Some(snapshot), false)));
+        }
         if let Some(plan) = &turn.plan {
             if !plan.approved() {
                 reply = reply.child(plan::proposal(thread, plan, &turn.layers));
             }
             let mut reports = Vec::new();
             for task in &plan.tasks {
-                if let Some(cid) = task.child
-                    && let Some(first) = s.chat.find(cid).and_then(|c| c.turns.first())
-                {
-                    if task.status == team::Status::Completed
-                        && !first.reply.is_empty()
-                        && first.changes.is_empty()
-                    {
-                        let summary = Rendered::new(&first.reply)
-                            .texts()
-                            .take(3)
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        reports.push(
-                            k.interactive(
-                                row()
-                                    .radius(k.radius.sm)
-                                    .py(4.)
-                                    .px(4.)
-                                    .items_center()
-                                    .key(format!("summary/{}", first.id))
-                                    .w_full()
-                                    .gap(8.),
-                            )
-                            .role("button")
-                            .keyboard_focus_only()
-                            .label(format!("Open chat with {}", task.name))
-                            .on_press(move |s: &mut Ink| s.chat.switch(cid))
-                            .child(first.actor(s).mark())
-                            .child(
-                                text(&task.name)
-                                    .font(k.ty.small_medium)
-                                    .min_w(48.)
-                                    .max_w(84.)
-                                    .shrink_by(0.)
-                                    .help_when_truncated(&task.name)
-                                    .truncate(),
-                            )
-                            .child(note(summary).w(0.).grow(1.).max_lines(3))
-                            .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
-                        );
+                if let Some(problem) = task.problem {
+                    reply = reply.child(note(format!("{} · {problem}", task.name)));
+                }
+                for cid in task.reports() {
+                    if let Some(first) = s.chat.find(cid).and_then(|c| c.turns.first()) {
+                        if (task.status == team::Status::Completed
+                            || task.reviewed.iter().any(|(_, id)| *id == cid))
+                            && !first.reply.is_empty()
+                            && first.changes.is_empty()
+                        {
+                            let summary = Rendered::new(&first.reply)
+                                .texts()
+                                .take(3)
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            reports.push(
+                                k.interactive(
+                                    row()
+                                        .radius(k.radius.sm)
+                                        .py(4.)
+                                        .px(4.)
+                                        .items_center()
+                                        .key(format!("summary/{}", first.id))
+                                        .w_full()
+                                        .gap(8.),
+                                )
+                                .role("button")
+                                .keyboard_focus_only()
+                                .label(format!("Open chat with {}", task.name))
+                                .on_press(move |s: &mut Ink| s.chat.switch(cid))
+                                .child(first.actor(s).mark())
+                                .child(
+                                    text(&task.name)
+                                        .font(k.ty.small_medium)
+                                        .min_w(48.)
+                                        .max_w(84.)
+                                        .shrink_by(0.)
+                                        .help_when_truncated(&task.name)
+                                        .truncate(),
+                                )
+                                .child(note(summary).w(0.).grow(1.).max_lines(3))
+                                .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
+                            );
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ pub struct ChatCall {
     pub output: String,
     pub duration_ms: u64,
     pub failed: bool,
+    pub verification: Vec<super::Verification>,
 }
 
 /// A tool call as the conversation shows it.
@@ -41,7 +42,7 @@ pub(super) struct Call {
 
 impl Call {
     pub(super) fn new(method: &str, params: &Value) -> Self {
-        // get_state also reads the page outline in a second request.
+        // Legacy bridges request the outline separately.
         let outline = method == "inspect"
             && params["depth"] == 1
             && params["limit"] == 400
@@ -127,7 +128,7 @@ pub(super) struct Placement {
 pub struct Proposal {
     /// Stays the same when the agent replaces a pending proposal.
     pub id: String,
-    pub(super) version: Uuid,
+    pub version: Uuid,
     pub author: String,
     pub label: String,
     pub page_id: String,
@@ -201,7 +202,7 @@ impl State {
 impl Server {
     pub fn contains_layer(&self, document: &str, page: &str, node: &str) -> bool {
         let current = self.host.owner.snapshot();
-        current.document.id == document && current.document.page_of(node) == Some(page)
+        current.document.id == document && read::node_page(&current, node, Some(page)).is_ok()
     }
 
     pub fn chat(&self, access: ChatAccess, author: &str) -> ChatGrant {
@@ -411,6 +412,13 @@ impl Drop for ChatGrant {
 }
 
 impl Proposal {
+    pub fn regressions(&self) -> usize {
+        self.lint
+            .findings
+            .iter()
+            .filter(|f| matches!(f.status, Status::New | Status::Worsened))
+            .count()
+    }
     /// Validity of the original pictures. A fresh comparison can outlive them.
     pub fn valid(&self) -> bool {
         self.chat.upgrade().is_some_and(|chat| {
@@ -666,7 +674,7 @@ impl Chat {
         .filter(|id| !id.is_null());
         let call = Call::new(method, &params);
         let stale_review = || {
-            method == "capture"
+            method != "lint"
                 && self.preview.as_ref().is_some_and(|(_, proposal)| {
                     !proposal.valid() || member.host.owner.revision() != proposal.revision
                 })
@@ -680,7 +688,7 @@ impl Chat {
             | "capture" | "svg" | "css" | "tokens" | "components" | "uses" | "comments"
             | "notes" | "scripts" | "icons" | "script" | "shader" | "shader_costs" | "effect"
             | "motion" | "apply" | "task_preview" | "lint" => {
-                perform(member, method, params, cancel)
+                super::tracked(member, method, params, cancel)
             }
             _ => {
                 return Err(denied(
@@ -730,6 +738,11 @@ impl Chat {
                 output,
                 duration_ms: call.started.elapsed().as_millis() as u64,
                 failed: result.is_err(),
+                verification: result
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| serde_json::from_value(v["verification"].clone()).ok())
+                    .unwrap_or_default(),
             });
         }
         Ok(())
@@ -754,6 +767,7 @@ impl Chat {
                         output: "Pinned to the frame when you accept".into(),
                         duration_ms: 0,
                         failed: false,
+                        verification: Vec::new(),
                     });
                 }
             }

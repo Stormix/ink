@@ -70,6 +70,7 @@ struct Execute {
     dry_run: bool,
     preview: Option<Value>,
     replaces: Option<String>,
+    direction: Option<Value>,
 }
 
 #[derive(Default, PartialEq, Deserialize)]
@@ -84,10 +85,12 @@ enum Scope {
 /// exactly what the first try did and gets the first result.
 #[derive(Default)]
 struct Attempt {
-    fingerprint: u64,
+    fingerprint: Option<u64>,
+    inherited_direction: Option<Value>,
     base: Option<u64>,
     replies: Vec<Reply>,
     done: Option<Value>,
+    unresolved: bool,
 }
 
 #[derive(Default)]
@@ -153,33 +156,46 @@ impl CodeMode {
                 ))
             })?
             .to_owned();
-        let mut hasher = DefaultHasher::new();
-        arguments.to_string().hash(&mut hasher);
-        let fingerprint = hasher.finish();
-
         let slot = self.attempts.slot(&id);
         let mut attempt = slot.lock().await;
-        let same = attempt.fingerprint == fingerprint;
-        if let Some(done) = &attempt.done {
-            if !same {
-                return Err(Fault::new(
-                    "request_id_reused",
-                    format!(
-                        "request_id '{id}' was already used for a different request; use a new one"
-                    ),
-                ));
+        // A receipt can outlive its snippet. Freeze the inherited brief under the attempt lock.
+        let mut arguments = arguments;
+        if let Some(snippet) = arguments["snippet_id"].as_str() {
+            if attempt.fingerprint.is_none() {
+                attempt.inherited_direction =
+                    self.snippets().get(snippet)?.arguments.remove("direction");
             }
+            if arguments["direction"].is_null()
+                && let Some(direction) = &attempt.inherited_direction
+            {
+                arguments["direction"] = direction.clone();
+            }
+        }
+        let mut hasher = DefaultHasher::new();
+        arguments.to_string().hash(&mut hasher);
+        let fingerprint = Some(hasher.finish());
+        let same = attempt.fingerprint == fingerprint;
+        if !same && attempt.fingerprint.is_some() {
+            return Err(Fault::new(
+                "request_id_reused",
+                format!(
+                    "request_id '{id}' was already used for a different request; use a new one"
+                ),
+            ));
+        }
+        if attempt.unresolved {
+            return Err(Fault::new(
+                UNKNOWN,
+                "Inspect the original document before submitting another edit. Ink could not confirm this request.",
+            ));
+        }
+        if let Some(done) = &attempt.done {
             let mut done = done.clone();
             done["replayed"] =
                 json!("This is the first result. Nothing ran again, and images are left out.");
             return Ok(done.into());
         }
-        if !same {
-            *attempt = Attempt {
-                fingerprint,
-                ..Attempt::default()
-            };
-        }
+        attempt.fingerprint = fingerprint;
         let mut attached = Vec::new();
         let result = self
             .run(bridge, arguments, &id, &mut attempt, &mut attached)
@@ -195,7 +211,9 @@ impl CodeMode {
             }
             Err(fault) => {
                 // Nothing happened, so the id is free again, unless that is not certain.
-                if fault.code != UNKNOWN {
+                if fault.code == UNKNOWN {
+                    attempt.unresolved = true;
+                } else {
                     *attempt = Attempt::default();
                 }
                 Err(fault)
@@ -382,6 +400,12 @@ impl CodeMode {
             attached,
         )
         .await;
+        if done
+            .as_array()
+            .is_some_and(|steps| steps.iter().any(|step| step.get("error").is_some()))
+        {
+            result["follow_up_failed"] = json!(true);
+        }
         result["after"] = done;
         // Comments, undo and other tools add revisions of their own.
         if latest > result["current_revision"].as_u64() {
@@ -438,6 +462,7 @@ fn request(source: &str, params: &Execute, id: &str, seed: &str, attempt: &Attem
         ("at", json!(params.at)),
         ("preview", json!(params.preview)),
         ("replaces", json!(params.replaces)),
+        ("direction", json!(params.direction)),
         (
             "base_revision",
             json!(params.base_revision.or(attempt.base)),
@@ -674,6 +699,8 @@ fn report(output: &Value, params: &Execute, calls: usize) -> Value {
         for name in [
             "page_id",
             "committed",
+            "direction",
+            "verification",
             "proposal",
             "commands",
             "read_revision",

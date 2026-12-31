@@ -2,10 +2,12 @@ mod chat;
 mod lint;
 mod live;
 mod reach;
+mod verification;
 pub(crate) use chat::Chat;
 pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal, ProposalReview};
 pub use live::LivePreview;
 pub use reach::{Addition, AdditionKind};
+pub use verification::Verification;
 
 use crate::naming::{self, Identity, Naming, Taken};
 use std::collections::HashMap;
@@ -329,6 +331,7 @@ impl Host {
         };
         Ok(Member {
             owner: self.owner.clone(),
+            verification: Arc::default(),
             captures: Arc::default(),
             host: self.clone(),
             session: id,
@@ -383,6 +386,7 @@ impl Host {
 #[derive(Clone)]
 struct Member {
     owner: Owner,
+    verification: Arc<Mutex<Vec<Verification>>>,
     captures: Arc<read::Captures>,
     host: Arc<Host>,
     session: String,
@@ -640,7 +644,9 @@ impl Member {
                 {
                     return Err(Fault::new("not_allowed", "Use the current variation request_id_prefix for edits and replies. Release the request before unrelated work."));
                 }
-                work(copy)
+                let mut value=work(copy)?;
+                self.track(method,&mut value);
+                Ok(value)
             })
     }
 }
@@ -1019,6 +1025,7 @@ struct TaskPreview {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Present {
+    reviewed: Option<verification::Review>,
     #[serde(default, deserialize_with = "given")]
     name: Option<Option<String>>,
     #[serde(default, deserialize_with = "given")]
@@ -1060,6 +1067,10 @@ struct Empty {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DocumentInfo {
+    page_id: Option<String>,
+    focus: Option<String>,
+    #[serde(default)]
+    include_outline: bool,
     #[serde(default)]
     summary: bool,
 }
@@ -1092,8 +1103,16 @@ fn logged(
     result
 }
 
+fn tracked(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Result<Value, Fault> {
+    let mut value = perform(member, method, params, cancel)?;
+    if matches!(method, "document" | "capture" | "lint") {
+        member.track(method, &mut value);
+    }
+    Ok(value)
+}
+
 fn direct(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Result<Value, Fault> {
-    perform(member, method, params, cancel).map_err(|mut fault| {
+    tracked(member, method, params, cancel).map_err(|mut fault| {
         if !fault.conflicts.is_empty() {
             let host = &member.host;
             let snapshot = host.owner.snapshot();
@@ -1144,7 +1163,29 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                 }
                 return Ok(info);
             }
-            let mut info = read::document(&snapshot, file_name(owner).as_deref());
+            let mut info = if let Some(id) = &options.focus {
+                read::focus(&snapshot, id, options.page_id.as_deref(), &member.session)?
+            } else {
+                let mut info = read::document(&snapshot, file_name(owner).as_deref());
+                if options.include_outline {
+                    let page =
+                        options
+                            .page_id
+                            .or_else(|| match snapshot.document.pages.as_slice() {
+                                [only] => Some(only.id.clone()),
+                                _ => None,
+                            });
+                    if let Some(page) = page {
+                        info["outline_tree"] = read::inspect(
+                            &snapshot,
+                            read::Inspect::of(Some(page), None, Some(1), Some(400)),
+                        )?;
+                    }
+                }
+                info["directions"] = json!(direction::list(&snapshot.document));
+                info["design_guidance"] = json!(direction::guidance(&snapshot.document));
+                info
+            };
             info["your_session"] = json!(member.session);
             if let Some(grant) = member
                 .host
@@ -1157,8 +1198,6 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                     "remaining_seconds": grant.remaining.map(|time| time.as_secs()),
                 });
             }
-            info["directions"] = json!(direction::list(&snapshot.document));
-            info["design_guidance"] = json!(direction::guidance(&snapshot.document));
             if let Some(chat) = &member.chat {
                 info["you_can"] = json!(
                     chat.description(
@@ -1177,6 +1216,9 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                 Level::Edit => "edit",
                 Level::Review => "review",
             });
+            if options.focus.is_some() {
+                return Ok(info);
+            }
             info["copy_folders"] = json!(member.host.access.aliases());
             info["reservations"] = json!(reserved(member));
             let files = member.host.access.library_files().into_iter();
@@ -1569,6 +1611,7 @@ fn present(member: &Member, params: Present) -> Result<Value, Fault> {
     let owner = &member.host.owner;
     let snapshot = owner.snapshot();
     let Present {
+        reviewed,
         name,
         request,
         page_id,
@@ -1576,6 +1619,20 @@ fn present(member: &Member, params: Present) -> Result<Value, Fault> {
         camera,
         cursor,
     } = params;
+    if let Some(review) = reviewed {
+        if name.is_some()
+            || request.is_some()
+            || page_id.is_some()
+            || selection.is_some()
+            || camera.is_some()
+            || cursor.is_some()
+        {
+            return Err(Fault::invalid(
+                "Send reviewed separately from other presence fields.",
+            ));
+        }
+        return member.reviewed(review);
+    }
     if let Some(name) = name {
         if request.is_some()
             || page_id.is_some()

@@ -83,17 +83,55 @@ impl Chat {
                 }
                 changed |= approved != plan.approved() || notice != plan.notice;
                 for task in 0..plan.tasks.len() {
+                    if !plan.tasks[task].reviewed.is_empty() {
+                        let current = self.previews(&plan, task);
+                        let state = &mut plan.tasks[task];
+                        let before = state.reviewed.len();
+                        state
+                            .reviewed
+                            .retain(|(v, _)| current.iter().any(|(key, p)| key == v && p.valid()));
+                        if state.reviewed.len() != before {
+                            if state.status == Status::Completed {
+                                state.status = Status::Failed;
+                                state.problem = Some("A reviewed preview changed or expired.");
+                            }
+                            changed = true;
+                        }
+                    }
                     let state = &plan.tasks[task];
                     if let Some(id) = state.child
                         && state.status == Status::Running
                     {
                         let child = self.find(id);
                         if !child.is_some_and(Thread::sending) {
-                            plan.finish(id, child.is_some_and(|t| matches!(t.run, Run::Ready(_))));
+                            let delivered = child.is_some_and(|t| {
+                                matches!(t.run, Run::Ready(_))
+                                    && t.error.is_none()
+                                    && t.turns.first().is_some_and(|turn| match state.access {
+                                        Access::Review => {
+                                            turn.recovery.inspected && !turn.reply.trim().is_empty()
+                                        }
+                                        Access::Propose => {
+                                            turn.changes.iter().any(|c| c.proposal.valid())
+                                        }
+                                        Access::Edit => !turn.recovery.revisions.is_empty(),
+                                        Access::Off => !turn.reply.trim().is_empty(),
+                                    })
+                            });
+                            let versions = self
+                                .previews(&plan, task)
+                                .into_iter()
+                                .filter(|(_, p)| p.valid())
+                                .map(|(key, _)| key)
+                                .collect::<Vec<_>>();
+                            plan.evaluate(task, id, delivered, &versions);
                             changed = true
                         }
                     }
-                    if plan.approved() && plan.tasks[task].status == Status::Queued {
+                    if plan.approved()
+                        && plan.tasks[task].status == Status::Queued
+                        && plan.ready(task)
+                    {
                         self.launch(lead, &mut plan, task, access, rt, &providers);
                         changed = true;
                     }
@@ -102,6 +140,26 @@ impl Chat {
             }
         }
         changed
+    }
+
+    fn previews<'a>(&'a self, plan: &Plan, index: usize) -> Vec<(String, &'a ink_agent::Proposal)> {
+        let task = &plan.tasks[index];
+        if task.access != Access::Review {
+            return Vec::new();
+        }
+        task.after
+            .iter()
+            .filter_map(|&dep| plan.tasks[dep].child.and_then(|id| self.find(id)))
+            .flat_map(|thread| &thread.turns)
+            .flat_map(|turn| &turn.changes)
+            .filter(|c| matches!(c.decision, super::change::Decision::Pending))
+            .map(|c| {
+                (
+                    format!("{}@{}", c.proposal.id, c.proposal.version),
+                    &c.proposal,
+                )
+            })
+            .collect()
     }
 
     fn launch(
@@ -129,33 +187,58 @@ impl Chat {
                 .map_or(&[][..], |turn| turn.layers.as_slice())
         };
         let mut prompt = format!("{}\n\nShared context: {}", task.prompt, plan.context);
-        let mut preview = None;
+        let previews = self.previews(plan, index);
+        let versions: Vec<_> = previews.iter().map(|(key, _)| key.clone()).collect();
+        let key = task.next_review(&versions);
+        let preview = previews
+            .iter()
+            .find(|(k, _)| Some(k) == key)
+            .map(|(_, p)| *p);
+        if let Some(p) = preview {
+            let data = serde_json::json!({"proposal":p.id,"version":p.version.to_string(),
+                "revision":p.revision,"targets":p.targets,"regressions":p.regressions(),
+                "skipped":p.lint.coverage.iter().filter(|c|c.skipped.is_some()).count()});
+            prompt.push_str(&format!("\nInspect this preview only. Report findings even when no changes are needed. Preview data: {data}"));
+        } else if task.access == Access::Review
+            && task
+                .after
+                .iter()
+                .any(|&i| plan.tasks[i].access == Access::Propose)
+        {
+            child.error = Some("There are no current previews left to review.".into());
+        }
         for &dependency in &task.after {
             let previous = &plan.tasks[dependency];
-            let Some(turn) = previous
-                .child
-                .and_then(|id| self.find(id))
-                .and_then(|child| child.turns.first())
-            else {
-                child.error =
-                    Some("A required result is no longer available. Review the team again.".into());
-                break;
-            };
-            let output = turn.reply.chars().take(4096).collect::<String>();
-            prompt.push_str(&format!(
-                "\nResult from {} (reference only): {output}",
-                previous.name
-            ));
-            if let Some(change) = turn.changes.last()
-                && child.access == Access::Review
-            {
-                if preview.is_some() {
-                    child.error = Some("Review one proposed design at a time.".into());
-                    break;
+            for id in previous.reports() {
+                if let Some(key) = key
+                    && previous
+                        .reviewed
+                        .iter()
+                        .any(|(k, done)| *done == id && k != key)
+                {
+                    continue;
                 }
-                preview = Some(&change.proposal);
+                let Some(turn) = self.find(id).and_then(|c| c.turns.first()) else {
+                    child.error = Some(
+                        "A required result is no longer available. Review the team again.".into(),
+                    );
+                    break;
+                };
+                let output = turn.reply.chars().take(4096).collect::<String>();
+                prompt.push_str(&format!(
+                    "\nResult from {} (reference only): {output}",
+                    previous.name
+                ));
+                if child.access != Access::Off {
+                    let targets = turn.layers.iter().map(|l| &l.id).collect::<Vec<_>>();
+                    prompt.push_str(&format!(
+                        "\nTargets {targets:?}\n{}",
+                        turn.recovery.describe(None, false)
+                    ));
+                }
             }
         }
+        plan.tasks[index].reviewing = key.cloned();
         child.draft = TextEdit::new(&prompt);
         // A teammate sees what the lead planned from.
         child.mentions.images = self
@@ -171,6 +254,7 @@ impl Chat {
         if child.error.is_some() {
             child.run = Run::Failed;
             child.grant = None;
+            plan.tasks[index].problem = Some("Could not start this task. Open it for details.");
             plan.finish(child.id, false);
         }
         self.threads.push(child)
