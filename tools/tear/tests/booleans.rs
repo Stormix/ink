@@ -202,6 +202,43 @@ fn the_outline_follows_the_shapes(shapes: Shapes, picks: [u8; 2], to: [u8; 2]) {
     prop_assert_eq!(&engine.document().roots, &before.roots);
 }
 
+/// Shapes the clipping library crashed on, which drew nothing, and shapes it lost an area of.
+#[tear_pbt::test(runs = 1)]
+fn closely_fitting_shapes_keep_their_areas(_once: u8) {
+    let shape = |kind, width, height, turn| Shape {
+        kind,
+        x: 0,
+        y: 0,
+        width,
+        height,
+        turn,
+        flip: false,
+    };
+    let crashed = [shape(0, 8, 8, 0), shape(1, 8, 22, 21), shape(0, 8, 14, 6)];
+    let bar = Shape {
+        y: 32,
+        flip: true,
+        ..shape(0, 36, 8, 12)
+    };
+    let cut_short = [
+        bar,
+        Shape {
+            y: 14,
+            ..shape(1, 16, 49, 19)
+        },
+    ];
+    for shapes in [&crashed[..], &cut_short] {
+        let (engine, ids) = grouped(shapes, BooleanOp::Union);
+        prop_assert!(wrong(engine.document(), &ids, BooleanOp::Union) <= 4);
+    }
+
+    let lost = [shape(0, 12, 36, 0), shape(1, 8, 46, 9), shape(0, 8, 8, 0)];
+    let (mut engine, ids) = grouped(&lost, BooleanOp::Xor);
+    let place = json!({"x": 12, "y": 7});
+    apply(&mut engine, "move", vec![update(&ids[1], place)]).unwrap();
+    prop_assert!(wrong(engine.document(), &ids, BooleanOp::Xor) <= 4);
+}
+
 /// Flattening draws the same picture, also with a gradient, which depends on the box.
 #[tear_pbt::test]
 fn flattening_keeps_the_picture(shapes: Shapes, pick: u8, is_gradient: bool, turn: u8) {
