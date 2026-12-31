@@ -159,7 +159,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 [Build Ink](https://github.com/stormixlabs/ink/actions/workflows/build.yml) packages [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md), portable ZIPs, the [Figma plugin](docs/pen.md#figma-plugin) and the [Blender add-on](docs/blender.md) for each release. Download them from [GitHub Releases](https://github.com/stormixlabs/ink/releases).
 
-Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. When dependencies change, run `.\tools\inkdev\run.ps1 notices` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
+Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes Windows first, then adds macOS when its build passes. When dependencies change, run `.\tools\inkdev\run.ps1 notices` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
 
 ## Contributing
 
