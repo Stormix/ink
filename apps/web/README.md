@@ -14,7 +14,7 @@ Use Node 24 and the pnpm version pinned in the [root package](../../package.json
 | `pnpm --filter @ink/web run preview` | Serve the last build locally with Wrangler, including Cloudflare headers and 404 handling |
 | `pnpm web:check` | Type-check the Astro and TypeScript sources, build the site and run a Wrangler deployment dry run |
 
-The [website workflow](../../.github/workflows/web.yml) checks the website and workspace files on pull requests and on `main`. Cloudflare builds and publishes each push to `main` to the domain in [wrangler.jsonc](wrangler.jsonc). The site has no workers.dev or preview address. Publishing stops if the repository moves to another owner, until that owner installs the Cloudflare Workers and Pages GitHub app and gives it access to the repository.
+The [website workflow](../../.github/workflows/web.yml) checks the website and workspace files on pull requests and on `main`. Cloudflare builds and publishes each push to `main` to the domain in [wrangler.jsonc](wrangler.jsonc). The site has no workers.dev or preview address. Publishing stops if the repository moves to another owner. To restore it, install the Cloudflare Workers and Pages GitHub app for the new owner, then disconnect and reconnect the repository in the `ink-site` build settings.
 
 ## Writing documentation
 
