@@ -4,7 +4,14 @@ description: Installs a pinned Blood compiler and puts the inkdev command from t
 runs:
   using: composite
   steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ runner.temp }}/inkdev
+        key: inkdev-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/inkdev/**', '.github/actions/inkdev/action.yml') }}
+
     - name: Install Blood and compile the tools
+      if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         version=0.0.22
@@ -38,4 +45,6 @@ runs:
         cd tools/inkdev
         "$blood" pkg fetch
         "$blood" build inkdev.main -o "$temp/inkdev/inkdev$suffix"
-        echo "$temp/inkdev" >> "$GITHUB_PATH"
+
+    - shell: bash
+      run: echo "$RUNNER_TEMP/inkdev" >> "$GITHUB_PATH"

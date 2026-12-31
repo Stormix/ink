@@ -13,7 +13,7 @@ A committer reviews every pull request from someone without write access before 
 
 ## What gets signed
 
-Only files that the [release workflow](../.github/workflows/build.yml) builds on GitHub from a commit on `main` in [stormixlabs/ink](https://github.com/stormixlabs/ink) are sent for signing. Ink’s updates also carry [their own signature](releasing.md#updates), which the editor checks before it installs one.
+Only files that the [release workflow](../.github/workflows/build.yml) builds on GitHub’s own runners from a commit on `main` in [stormixlabs/ink](https://github.com/stormixlabs/ink) are sent for signing. Ink’s updates also carry [their own signature](releasing.md#updates), which the editor checks before it installs one.
 
 ## Privacy
 
