@@ -43,6 +43,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # The version that comes with the machine can be too old for Rune.
+      - name: Set up Rust
+        shell: bash
+        run: |
+          rustc -V
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc -V
+
       - uses: ./.github/actions/inkdev
 
       - name: Run Ink behavior checks
