@@ -34,9 +34,9 @@ concurrency:
 
 jobs:
   tear:
-    # Set to a Blacksmith label in the repository variables. Jobs on Blacksmith fail once its free
-    # minutes run out, and deleting the variable moves them back here.
-    runs-on: ${{ vars.TEAR_RUNNER || 'windows-2025' }}
+    # TEAR_RUNNER holds a Blacksmith label. Its free minutes only cover pull requests, and jobs fail
+    # once they run out. Delete the variable to use GitHub's runner for everything.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.TEAR_RUNNER || 'windows-2025' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
