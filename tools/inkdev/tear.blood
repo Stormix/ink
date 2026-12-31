@@ -13,11 +13,44 @@ const ARCHIVES: [(str, str); 2] = [
     ("aarch64-apple-darwin", "fb77325173b8660bb5395e0dea41222d4b065c109d0e385e145f91c048af360e")
 ]
 
-struct Ask { model: str = "all", seed: u64 = 42, runs: u64 = 100, steps: u64 = 32, replay: str = "", property: str = "", plant_bug: bool = false }
+struct Ask { model: str = "all", seed: u64 = 42, runs: u64 = 100, steps: u64 = 32, replay: str = "", property: str = "", plant_bug: bool = false, part: Part = .Whole }
+
+/// The share of the full suite that one CI job runs.
+@derive(Copy)
+enum Part { Whole, Models, Suites(u64, u64) }
+
+/// Runs scripts in a real worker process, so it goes with the models, which need the worker too.
+const WORKER_SUITE: str = "script_worker"
 
 /// Every file in tests/ is a Cargo property suite of its own.
 fn property_suites(folder: str) -> Vec<str> needs { std.sys.Fs } fails { inkdev.Stop } {
     [e.name[..e.name.len() - 3].clone() for e in inkdev.dev.list(folder)? if e.kind is .File && e.name.ends_with(".rs")]
+}
+
+fn part(text: str) -> Part fails { inkdev.Stop } {
+    if std.text.lower(text) == "models" { return .Models }
+    let bad = "-Part is models or a share of the property suites, such as 1/3"
+    let sides = text.split("/")
+    inkdev.require(sides.len() == 2, bad)?
+    let i = std.num.parse_u64(sides[0]) catch { _ => fail inkdev.stop(bad) }
+    let n = std.num.parse_u64(sides[1]) catch { _ => fail inkdev.stop(bad) }
+    inkdev.require(i >= 1 && i <= n && n <= 16, bad)?
+    .Suites(i, n)
+}
+
+/// The property suites this run covers. Every suite is in exactly one part.
+fn chosen(a: Ask, suites: Vec<str>) -> Vec<str> {
+    let sorted = suites.clone()
+    sorted.sort()
+    if a.model != "all" { return sorted.filter { s => s == a.model } }
+    match a.part {
+        .Whole => sorted
+        .Models => sorted.filter { s => s == WORKER_SUITE }
+        .Suites(i, n) => {
+            let rest = sorted.filter { s => s != WORKER_SUITE }
+            [rest[k].clone() for k in 0..rest.len() if k % n == i - 1]
+        }
+    }
 }
 
 fn number(args: Vec<str>, mut i: u64, low: u64, high: u64) -> u64 fails { inkdev.Stop } {
@@ -39,12 +72,14 @@ fn parse(args: Vec<str>, suites: Vec<str>) -> Ask fails { inkdev.Stop } {
             "-replay" => a.replay = inkdev.dev.value_after(args, mut i)?
             "-property" => a.property = inkdev.dev.value_after(args, mut i)?
             "-plantbug" => a.plant_bug = true
+            "-part" => a.part = part(inkdev.dev.value_after(args, mut i)?)?
             _ => fail inkdev.stop("Unknown option ${args[i]}")
         }
         i += 1
     }
     let known = a.model == "all" || suites.contains(a.model) || QUICK.any({ q => q == a.model }) || SLOW.any({ m => m.0 == a.model })
     inkdev.require(known, "Unknown model ${a.model}. Choose all, ${std.text.join(suites, ", ")}, ${std.text.join([q.clone() for q in QUICK], ", ")}, ink-recovery or ink-mcp.")?
+    inkdev.require(a.part is .Whole || a.model == "all", "Use -Part without -Model.")?
     inkdev.require(!a.plant_bug || a.model == "ink-edits", "Use -PlantBug with -Model ink-edits.")?
     inkdev.require(a.replay.is_empty() || a.model != "all", "Choose the failing -Model to replay.")?
     let is_property = suites.contains(a.model)
@@ -67,31 +102,42 @@ fn cargo(p: Place, args: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop 
 
 const MANIFEST: str = "tools/tear/Cargo.toml"
 
-fn run_property(p: Place, a: Ask, suite: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+/// One Cargo call compiles the suites side by side, and a failing suite doesn't stop the next.
+fn run_properties(p: Place, a: Ask, suites: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
     let q = p.clone()
     q.env.insert("PBT_SEED", "${a.seed}")
     q.env.insert("PBT_MAX_RUNS", "${a.runs}")
     q.env.insert("PBT_REPLAY", a.replay.clone())
-    let args: Vec<str> = ["test", "--locked", "--manifest-path", MANIFEST.clone(), "--test", suite.clone()]
+    let args: Vec<str> = ["test", "--locked", "--no-fail-fast", "--manifest-path", MANIFEST.clone()]
+    for suite in suites {
+        args.push("--test")
+        args.push(suite.clone())
+    }
     if !a.property.is_empty() {
         for more in ["--", "--exact", a.property.clone(), "--show-output"] { args.push(more.clone()) }
         let listing = args.clone()
         listing.push("--list")
         let found = inkdev.output(inkdev.Job { program: "cargo", args: listing, cwd: q.root.clone(), env: q.env.clone() })?
-        inkdev.require(found.lines().any({ l => l.trim() == "${a.property}: test" }), "Unknown $suite property ${a.property}")?
+        inkdev.require(found.lines().any({ l => l.trim() == "${a.property}: test" }), "Unknown ${a.model} property ${a.property}")?
     }
     cargo(q, args)?
 }
 
-/// Compiles everything and runs the property suites.
-fn compile(p: Place, a: Ask, suites: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
+/// Compiles everything and runs the property suites. Gives what failed in them.
+fn compile(p: Place, a: Ask, suites: Vec<str>, models: bool) -> Vec<str> needs { inkdev.Machine } fails { inkdev.Stop } {
     let q = p.clone()
-    if ["all", "script_worker", "ink-mcp"].any({ m => m == a.model }) {
-        cargo(p, ["build", "--locked", "-p", "ink-script", "--bin", "ink-script-worker"])?
+    let failed: Vec<str> = []
+    let worker = suites.contains(WORKER_SUITE) || (models && ["all", "ink-mcp"].any({ m => m == a.model }))
+    // Built from Tear's workspace, the worker shares its crates and skips the editor's slower optimized build.
+    let args: Vec<str> = ["build", "--locked", "--manifest-path", MANIFEST.clone()]
+    if models { for more in ["-p", "ink-tear", "--bin", "ink-tear"] { args.push(more.clone()) } }
+    if worker {
+        for more in ["-p", "ink-script", "--bin", "ink-script-worker"] { args.push(more.clone()) }
         q.env.insert("INK_SCRIPT_WORKER", "${p.target}/debug/ink-script-worker${std.os.EXE_SUFFIX}")
     }
-    for suite in suites { if a.model == "all" || a.model == suite { run_property(q, a, suite)? } }
-    if !suites.contains(a.model) { cargo(p, ["build", "--locked", "--manifest-path", MANIFEST.clone()])? }
+    if models || worker { cargo(p, args)? }
+    if suites.len() > 0 { run_properties(q, a, suites) catch { e => failed.push("property suites: ${e.why}") } }
+    failed
 }
 
 /// Downloads the pinned Tear release once and checks it on every use.
@@ -114,11 +160,13 @@ fn executable(p: Place) -> str needs { inkdev.Machine } fails { inkdev.Stop } {
     "$cache/$name/tear${std.os.EXE_SUFFIX}"
 }
 
-fn run_models(p: Place, a: Ask) needs { inkdev.Machine } fails { inkdev.Stop } {
+fn run_models(p: Place, a: Ask, mut failed: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
     let tear = executable(p)?
-    if a.model != "all" { return run_group(p, a, tear, a.model, [a.model.clone()], a.runs)? }
-    run_group(p, a, tear, "all", [q.clone() for q in QUICK], a.runs)?
-    for slow in SLOW { run_group(p, a, tear, slow.0, [slow.0.clone()], (a.runs + slow.1 - 1) / slow.1)? }
+    if a.model != "all" { return run_group(p, a, tear, a.model, [a.model.clone()], a.runs) catch { e => failed.push(e.why.clone()) } }
+    run_group(p, a, tear, "all", [q.clone() for q in QUICK], a.runs) catch { e => failed.push(e.why.clone()) }
+    for slow in SLOW {
+        run_group(p, a, tear, slow.0, [slow.0.clone()], (a.runs + slow.1 - 1) / slow.1) catch { e => failed.push(e.why.clone()) }
+    }
 }
 
 fn run_group(p: Place, a: Ask, tear: str, name: str, models: Vec<str>, runs: u64) needs { inkdev.Machine } fails { inkdev.Stop } {
@@ -141,8 +189,10 @@ struct LastRun { options: str, source: str, finished: i64 }
 /// Runs Ink's behavior checks. docs/tear.md describes the options.
 pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
     let here = root.replace("\\", "/")
-    let suites = property_suites("$here/tools/tear/tests")?
-    let a = parse(args, suites)?
+    let every = property_suites("$here/tools/tear/tests")?
+    let a = parse(args, every)?
+    let suites = chosen(a, every)
+    let models = !every.contains(a.model) && !(a.part is .Suites(_, _))
     let target = "$here/.ink-local/tear-target"
     let p = Place { root: here.clone(), target: target.clone(), reports: "$here/.ink-local/tear-reports", env: Map.new() }
     p.env.insert("CARGO_TARGET_DIR", target.clone())
@@ -150,8 +200,9 @@ pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { in
     p.env.insert("INK_DATA_DIR", "$target/ink-data")
     inkdev.make_dir(p.reports)?
     if !(std.os.target() is .Windows) || std.sys.Env.var_non_empty("CI").is_some() {
-        compile(p, a, suites)?
-        if !suites.contains(a.model) { run_models(p, a)? }
+        let failed = compile(p, a, suites, models)?
+        if models { run_models(p, a, mut failed)? }
+        inkdev.require(failed.is_empty(), std.text.join(failed, "\n"))?
         return 0
     }
     let requested = inkdev.now_ticks()
@@ -161,7 +212,7 @@ pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { in
     let last_file = "$here/.ink-local/tear-last.json"
     let key = "${a.model}|${a.seed}|${a.runs}|${a.steps}|${a.property}"
     let source = inkdev.dev.inputs(own, "Tear")?.source
-    let shareable = a.replay.is_empty() && !a.plant_bug
+    let shareable = a.replay.is_empty() && !a.plant_bug && a.part is .Whole
     if shareable && inkdev.dev.read_record<LastRun>(last_file)? is .Some(last) {
         if last.finished >= requested && last.options == key && last.source == source {
             inkdev.say("Shared the overlapping Tear run for ${a.model} in $root")?
@@ -171,16 +222,18 @@ pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { in
     let job = inkdev.dev.queue_work(own, "Tear", a.model, false)?
     defer inkdev.dev.finish_work(own)
     job.log = .Some(p.reports.clone())
+    let failed: Vec<str> = []
     {
         let compiler = match move inkdev.dev.take_compiler(own, mut job)? { .Some(fd) => fd, .None => fail inkdev.stop("The compiler is busy") }
         defer inkdev.dev.unlock(move compiler)
-        compile(p, a, suites)?
+        failed = compile(p, a, suites, models)?
     }
-    if !suites.contains(a.model) {
+    if models {
         job.status = "Testing"
         inkdev.dev.update_work(own, job)?
-        run_models(p, a)?
+        run_models(p, a, mut failed)?
     }
+    inkdev.require(failed.is_empty(), std.text.join(failed, "\n"))?
     if shareable && inkdev.dev.inputs(own, "Tear")?.source == source {
         inkdev.dev.write_record(last_file, LastRun { options: key, source, finished: inkdev.now_ticks() })?
     }
@@ -194,4 +247,17 @@ test "Tear's options are checked before anything compiles" {
     assert (try parse(["-Model", "nothing"], suites)).is_err() && (try parse(["-Steps", "513"], suites)).is_err()
     assert (try parse(["-PlantBug"], suites)).is_err() && (try parse(["-Model", "paths", "-Replay", "x"], suites)).is_err()
     assert (try parse(["-Model", "ink-edits", "-Property", "x"], suites)).is_err()
+}
+
+test "Every property suite runs in exactly one part" {
+    let suites: Vec<str> = ["paths", "layout", "script_worker", "drafts", "motion"]
+    let seen: Vec<str> = []
+    for text in ["models", "1/3", "2/3", "3/3"] {
+        for suite in chosen(parse(["-Part", text.clone()], suites)?, suites) { seen.push(suite.clone()) }
+    }
+    seen.sort()
+    assert seen == chosen(Ask {}, suites)
+    assert chosen(parse(["-Part", "models"], suites)?, suites) == ["script_worker"]
+    for text in ["0/3", "4/3", "3", "1/17", "x/3"] { assert (try parse(["-Part", text.clone()], suites)).is_err() }
+    assert (try parse(["-Part", "1/3", "-Model", "paths"], suites)).is_err()
 }

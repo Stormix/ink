@@ -192,7 +192,11 @@ fn check_repair_and_undo(offset: u8) {
 }
 
 #[tear_pbt::test(runs = 2)]
-fn unsafe_or_incomplete_views_never_offer_a_backing(shade: u8) {
+fn unsafe_or_incomplete_views_never_offer_a_backing() {
+    super::budget::check(u8::arbitrary(), check_refused_views);
+}
+
+fn check_refused_views(shade: u8) {
     let themes = [Theme::new()];
     let request = request(&themes);
     let cancel = Cancel::default();
