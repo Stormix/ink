@@ -4,7 +4,7 @@ The add-on in [tools/blender](../tools/blender/ink_link) places what you select 
 
 ## Install
 
-1. Download [Ink-Blender-Add-on.zip](https://github.com/Stormix/ink/releases/latest/download/Ink-Blender-Add-on.zip). Leave it zipped.
+1. Download [Ink-Blender-Add-on.zip](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Blender-Add-on.zip). Leave it zipped.
 2. In Blender, open **Edit > Preferences > Get Extensions**.
 3. Choose **Install from Disk** in the menu at the top right and pick the ZIP.
 

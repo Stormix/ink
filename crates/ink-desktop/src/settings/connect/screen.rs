@@ -15,7 +15,7 @@ use rune_kit::{
 
 use super::{CLIENTS, Client, Ink, Setup, choose, copy, files, ink, kit, locate, t, tf};
 
-const GUIDE: &str = "https://github.com/Stormix/ink/blob/main/docs/agents.md#connect-a-harness";
+const GUIDE: &str = "https://github.com/stormixlabs/ink/blob/main/docs/agents.md#connect-a-harness";
 const DETAILS: &str = "connect/details";
 const PREVIEW: &str = "connect/preview";
 

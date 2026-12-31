@@ -7,7 +7,7 @@ version = "0.3.2"
 edition = "2024"
 publish = false
 license = "AGPL-3.0-only"
-repository = "https://github.com/Stormix/ink"
+repository = "https://github.com/stormixlabs/ink"
 
 [workspace.dependencies]
 ink-model = { path = "crates/ink-model" }

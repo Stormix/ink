@@ -18,7 +18,7 @@ Use [Ink UI](design/Ink%20UI.ink) and its [component map](design/components.json
 
 ## External contributors
 
-If the contributor lacks write access to Stormix/ink, work on a maintainer-approved issue labeled `Planned`. Check the contributor has fewer than three open pull requests before opening another. Link the issue with `Closes #123`.
+If the contributor lacks write access to stormixlabs/ink, work on a maintainer-approved issue labeled `Planned`. Check the contributor has fewer than three open pull requests before opening another. Link the issue with `Closes #123`.
 
 Start any pull request description you draft for an external contributor with this exact note, before the template sections.
 

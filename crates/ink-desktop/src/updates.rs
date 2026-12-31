@@ -45,7 +45,7 @@ struct Source {
 }
 
 /// An empty address switches updates off, such as in a fork.
-const PAGE: &str = "https://github.com/Stormix/ink/releases";
+const PAGE: &str = "https://github.com/stormixlabs/ink/releases";
 const KEY: &str = "0bc412181e00fab674ea6e2b708a38f708bda7424a4f25a4d25f96f9326a3c87";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");

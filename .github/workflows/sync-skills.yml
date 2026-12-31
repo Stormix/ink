@@ -15,7 +15,7 @@ concurrency:
 jobs:
   sync:
     name: ${{ matrix.author }}
-    if: github.repository == 'Stormix/ink' && github.ref == 'refs/heads/main'
+    if: github.repository == 'stormixlabs/ink' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

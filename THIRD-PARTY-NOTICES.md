@@ -2,7 +2,7 @@
 
 Ink is licensed under the [GNU Affero General Public License, version 3 only](LICENSE).
 Third-party work retains its original terms. Release sources are available under
-the matching tag at <https://github.com/Stormix/ink>.
+the matching tag at <https://github.com/stormixlabs/ink>.
 
 - [Icons](#icons)
 - [Fonts](#fonts)

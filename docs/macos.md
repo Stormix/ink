@@ -1,6 +1,6 @@
 # Ink on macOS
 
-Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
+Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/stormixlabs/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
 
 The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Leave the command-line tools and workers beside the editor in `Ink.app/Contents/MacOS`.
 
