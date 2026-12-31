@@ -268,7 +268,7 @@ fn pointers(s: &Ink) -> Vec<El> {
                 18. + below
             };
             taken.push([x, y + below]);
-            let mut label = caption(s, agent_label(pair), other)
+            let mut label = caption(s, cursor_label(pair), other)
                 .key(format!("name/{}", other.session))
                 .instant_changes();
             // Leave room for the radius control just inside a selected corner.
@@ -588,17 +588,19 @@ fn titles(s: &Ink) -> Vec<El> {
         .collect()
 }
 
-fn agent_label(pair: [Color; 2]) -> El {
-    let fill = kit().c.bg_base;
+fn cursor_label(pair: [Color; 2]) -> El {
     row()
         .max_w(AWAY[0])
         .px(6.)
         .h(AWAY[1])
         .gap(6.)
         .items_center()
-        .fill(fill)
-        .outline(1., 0., opposite(fill))
+        .fill(kit().c.bg_base)
         .child(stripe(pair).size(22., 6.).shrink_by(0.))
+}
+
+fn agent_label(pair: [Color; 2]) -> El {
+    cursor_label(pair).outline(1., 0., opposite(kit().c.bg_base))
 }
 
 fn caption(s: &Ink, tag: El, other: &ink_model::Presence) -> El {
