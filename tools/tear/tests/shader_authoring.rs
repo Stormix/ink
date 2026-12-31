@@ -6,6 +6,9 @@ use ink_owner::Owner;
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "support/budget.rs"]
+mod budget;
+
 #[derive(Clone, Copy, Debug, Arbitrary)]
 struct Place {
     #[arbitrary(with = gens::u8_range(0..=40))]
@@ -117,7 +120,11 @@ struct Draft {
 
 /// A draft leaves the document alone. What it returns can go straight into a fill.
 #[tear_pbt::test]
-fn an_agent_drafts_then_applies(draft: Draft) {
+fn an_agent_drafts_then_applies() {
+    budget::check(Draft::arbitrary(), check_draft);
+}
+
+fn check_draft(draft: Draft) {
     let Draft { width, height, red } = draft;
     let folder = tempfile::tempdir().unwrap();
     let name = folder.path().file_name().unwrap().to_string_lossy();
