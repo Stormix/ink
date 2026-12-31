@@ -79,7 +79,7 @@ struct Pairing {
 /// A plugin that wants to connect.
 struct Asking {
     /// Only the plugin that asked can collect the answer.
-    secret: String,
+    secret: uuid::Uuid,
     /// Shown on both sides, so that people can tell that it is theirs.
     number: u8,
     file: String,
@@ -94,27 +94,30 @@ enum Answer {
     No,
 }
 
+impl Asking {
+    fn active(&self) -> bool {
+        self.since.elapsed() < ASKS_FOR && self.seen.elapsed() < GONE_AFTER
+    }
+}
+
 impl Pairing {
     /// The question that someone still has to answer.
     fn question(&self) -> Option<&Asking> {
         let asking = self.asking.as_ref()?;
-        let is_open = !asking.allowed
-            && asking.since.elapsed() < ASKS_FOR
-            && asking.seen.elapsed() < GONE_AFTER;
-        is_open.then_some(asking)
+        (!asking.allowed && asking.active()).then_some(asking)
     }
 
     fn ask(&mut self, file: String) -> Result<&Asking, Refusal> {
         if self.refused.is_some_and(|at| at.elapsed() < QUIET) {
             return refuse(429, "Someone said no in Ink. Try again in half a minute");
         }
-        if self.question().is_some() {
+        if self.asking.as_ref().is_some_and(Asking::active) {
             return refuse(409, "Ink is already asking about another Figma window");
         }
         let random = uuid::Uuid::new_v4();
         let now = Instant::now();
         Ok(self.asking.insert(Asking {
-            secret: random.simple().to_string(),
+            secret: random,
             number: 10 + u8::try_from(random.as_u128() % 90).unwrap_or_default(),
             file,
             since: now,
@@ -125,7 +128,11 @@ impl Pairing {
 
     /// What became of a question. The token is given out once.
     fn collect(&mut self, secret: &str) -> Answer {
-        let Some(asking) = self.asking.as_mut().filter(|a| a.secret == secret) else {
+        let Some(asking) = self
+            .asking
+            .as_mut()
+            .filter(|a| a.active() && uuid::Uuid::try_parse(secret).ok() == Some(a.secret))
+        else {
             return Answer::No;
         };
         if asking.allowed {
@@ -134,15 +141,12 @@ impl Pairing {
             self.token = Some(token.clone());
             return Answer::Token(token);
         }
-        if asking.since.elapsed() >= ASKS_FOR {
-            return Answer::No;
-        }
         asking.seen = Instant::now();
         Answer::Waiting
     }
 
-    fn admits(&self, given: Option<&str>) -> bool {
-        self.token.is_some() && self.token.as_deref() == given
+    fn admits(&self, given: &str) -> bool {
+        self.token.as_deref() == Some(given)
     }
 }
 
@@ -347,7 +351,9 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
     match (head.method.as_str(), head.path.as_str()) {
         ("OPTIONS", _) => Ok(json!({})),
         ("GET", "/status") => {
-            let connected = shared.pairing().admits(head.token.as_deref());
+            let connected = head
+                .token
+                .is_some_and(|token| shared.pairing().admits(&token));
             Ok(json!({ "app": "Ink", "version": live::VERSION, "connected": connected }))
         }
         ("POST", "/ask") => {
@@ -363,10 +369,22 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
             let mut pairing = shared.pairing();
             let asking = pairing.ask(file.clone())?;
             let number = asking.number;
-            let answer = json!({ "request": asking.secret, "number": number });
+            let request = asking.secret;
+            let answer = json!({ "request": request.simple().to_string(), "number": number });
             shared.link.post(Box::new(move |s, _| {
+                let Some(server) = &s.ext.interchange.sync else {
+                    return;
+                };
+                if !server
+                    .shared
+                    .pairing()
+                    .question()
+                    .is_some_and(|a| a.secret == request)
+                {
+                    return;
+                }
                 s.say(t("Let Figma send layers to Ink?"), question(&file, number));
-                s.offer(Offer::Figma(number));
+                s.offer(Offer::Figma(request));
             }));
             Ok(answer)
         }
@@ -384,8 +402,10 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
                 Answer::Waiting => Ok(json!({ "waiting": true })),
                 Answer::Token(token) => {
                     let kept = token.clone();
-                    shared.link.post(Box::new(move |_, _| {
-                        settings::change(|prefs| prefs.figma_token = kept);
+                    shared.link.post(Box::new(move |s, _| {
+                        if connected(s, &kept) {
+                            settings::change(|prefs| prefs.figma_token = kept);
+                        }
                     }));
                     Ok(json!({ "token": token }))
                 }
@@ -393,17 +413,28 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
             }
         }
         ("POST", "/sync") => {
-            if !shared.pairing().admits(head.token.as_deref()) {
+            let Some(token) = head
+                .token
+                .as_ref()
+                .filter(|token| shared.pairing().admits(token))
+            else {
                 return refuse(401, "Connect to Ink first");
-            }
+            };
+            let token = token.to_owned();
             let body = read_body(reader, &head, MAX_DESIGN)?;
             let (document, notes) = live::import(&body).map_err(|error| (422, error))?;
+            if shared.stopped.load(Ordering::Acquire) || !shared.pairing().admits(&token) {
+                return refuse(401, "Connect to Ink first");
+            }
             let answer = json!({
                 "name": document.name,
                 "layers": document.nodes.len(),
                 "notes": notes,
             });
             shared.link.post(Box::new(move |s, _| {
+                if !connected(s, &token) {
+                    return;
+                }
                 let name = document.name.clone();
                 interchange::show(s, &name, Ok((document, notes)));
             }));
@@ -411,6 +442,14 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
         }
         _ => refuse(404, "Ink has nothing here"),
     }
+}
+
+fn connected(s: &Ink, token: &str) -> bool {
+    s.ext
+        .interchange
+        .sync
+        .as_ref()
+        .is_some_and(|server| server.shared.pairing().admits(token))
 }
 
 fn question(file: &str, number: u8) -> String {
@@ -438,13 +477,13 @@ fn stop(s: &mut Ink, _: &mut Tx) {
     });
 }
 
-/// Answers yes to the plugin that shows `number`, if it is still the one asking.
-pub fn allow(s: &mut Ink, number: u8) {
+/// The two-digit number can repeat, so approve only the original request.
+pub fn allow(s: &mut Ink, request: uuid::Uuid) {
     let Some(server) = &s.ext.interchange.sync else {
         return;
     };
     let mut pairing = server.shared.pairing();
-    let is_open = pairing.question().is_some_and(|a| a.number == number);
+    let is_open = pairing.question().is_some_and(|a| a.secret == request);
     match pairing.asking.as_mut().filter(|_| is_open) {
         Some(asking) => asking.allowed = true,
         None => {
@@ -507,15 +546,15 @@ pub fn panel(server: Option<&Server>) -> El {
         ],
         Some(pairing) => {
             if let Some(asking) = pairing.question() {
-                let number = asking.number;
+                let request = asking.secret;
                 vec![
-                    note(&question(&asking.file, number)),
+                    note(&question(&asking.file, asking.number)),
                     Button::new(t("Allow"))
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Large)
                         .on_press(move |s: &mut Ink| {
                             s.notice = None;
-                            allow(s, number);
+                            allow(s, request);
                         })
                         .build(k)
                         .key("figma-allow")

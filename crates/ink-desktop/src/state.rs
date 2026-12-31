@@ -92,8 +92,8 @@ pub enum Offer {
     News,
     /// Shows the report of the last crash in its folder.
     CrashReport,
-    /// Lets in the Figma plugin that shows this number.
-    Figma(u8),
+    /// Approves this particular Figma pairing request.
+    Figma(uuid::Uuid),
 }
 
 pub struct Retry {

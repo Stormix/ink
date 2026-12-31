@@ -140,7 +140,7 @@ Each time opens a new design. It does not update an earlier one yet, and nothing
 
 Ink listens on `127.0.0.1:47615` while it is open. After **Allow**, the plugin sends a secret that both keep, so Ink doesn’t ask again. **Disconnect** in the import panel forgets the plugin and stops listening until you choose **Connect to Figma**. The plugin can send up to 256 MB and 60,000 layers at a time.
 
-Unlike a `.fig` file, the plugin keeps wrapping rows, grids with equal columns, size limits, styled words and lists. Instances become plain frames, and variables and shared styles become the values they had.
+The plugin keeps styled words, lists, wrapping rows, size limits and grids with equal columns and no gaps in the layer order. The import report lists missing fonts and images. Instances become plain frames. Variables and shared styles keep their current values.
 
 ## SVG
 

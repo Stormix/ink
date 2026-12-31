@@ -902,7 +902,7 @@ fn notice(s: &Ink) -> Option<El> {
                         Offer::Directions => requests::directions::show(s),
                         Offer::News => settings::open(s, Panel::Settings(Section::News), tx),
                         Offer::CrashReport => crate::crash::reveal(s, tx),
-                        Offer::Figma(number) => crate::figma_sync::allow(s, number),
+                        Offer::Figma(request) => crate::figma_sync::allow(s, request),
                     }
                 })
                 .build(k)

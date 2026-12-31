@@ -17,7 +17,6 @@ const notes = element("notes", HTMLUListElement);
 const button = element("send", HTMLButtonElement);
 
 let token: string | null = null;
-let file = "";
 let selected = 0;
 
 /** An answer from Ink that is not a success. */
@@ -102,7 +101,7 @@ function fail(error: unknown) {
 }
 
 /** Asks Ink once whether this plugin may send. Later the token answers that. */
-async function pair() {
+async function pair(file: string) {
   if (token !== null) {
     const { connected } = await ask("/status");
     if (connected === true) return;
@@ -112,7 +111,7 @@ async function pair() {
   if (typeof request !== "string" || typeof shown !== "number") {
     throw new Error("Ink gave an answer that this plugin can’t read");
   }
-  show({ title: "Press Allow in Ink", number: shown, hint: "Ink shows the same number.", isBusy: true });
+  show({ title: "Check the number in Ink", number: shown, hint: "Press Allow only if the numbers match.", isBusy: true });
   while (token === null) {
     await new Promise((resolve) => setTimeout(resolve, LOOK));
     const answer = await ask("/connect", { request });
@@ -122,14 +121,9 @@ async function pair() {
   }
 }
 
-async function start() {
-  show({ title: "Looking for Ink…", isBusy: true });
-  await pair();
-  show({ title: "Reading the design…", isBusy: true });
-  send({ type: "read" });
-}
-
 async function deliver(design: Design) {
+  show({ title: "Looking for Ink…", isBusy: true });
+  await pair(design.file);
   show({ title: "Sending…", isBusy: true });
   const answer = await ask("/sync", design);
   const changes = Array.isArray(answer.notes)
@@ -152,8 +146,7 @@ function receive(message: FromMain) {
   switch (message.type) {
     case "start":
       token = message.token;
-      file = message.file;
-      return;
+      return showSelection();
     case "selection":
       selected = message.count;
       if (!button.disabled) showSelection();
@@ -171,7 +164,9 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
   if (isFromMain(message)) receive(message);
 });
 button.addEventListener("click", () => {
-  start().catch(fail);
+  // Clearing the selection while pairing would otherwise send the whole page.
+  show({ title: "Reading the design…", isBusy: true });
+  send({ type: "read" });
 });
-showSelection();
+button.disabled = true;
 send({ type: "ready" });

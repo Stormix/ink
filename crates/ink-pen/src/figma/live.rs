@@ -278,9 +278,10 @@ pub fn import(json: &[u8]) -> Result<(Document, Vec<String>), String> {
     document.roots = roots;
     document.nodes = live.nodes;
     document.assets = live.assets;
-    document
-        .validate()
-        .map_err(|error| format!("The Figma layers cannot be imported: {error}"))?;
+    let refused = |error| format!("The Figma layers cannot be imported: {error}");
+    document.validate().map_err(refused)?;
+    let expanded = document.expanded().map_err(refused)?;
+    crate::fonts::report_missing(&document, &expanded, &mut live.report);
     Ok((document, live.report.lines()))
 }
 
@@ -717,7 +718,12 @@ impl Live {
     }
 
     fn picture(&mut self, paint: &Paint, layer: &str) -> Option<ink::Source> {
-        let asset = self.asset(paint.image_hash.as_deref()?, layer)?;
+        let Some(hash) = paint.image_hash.as_deref() else {
+            self.report
+                .missing("Images that Figma did not include were left out", layer);
+            return None;
+        };
+        let asset = self.asset(hash, layer)?;
         let mut crop = None;
         let fit = match paint.scale_mode.as_deref() {
             Some("FIT") => ink::ImageFit::Contain,

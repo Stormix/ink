@@ -14,7 +14,7 @@ export interface Design {
 }
 
 export type FromMain =
-  | { type: "start"; token: string | null; file: string }
+  | { type: "start"; token: string | null }
   | { type: "selection"; count: number }
   | { type: "design"; design: Design }
   | { type: "failed"; message: string };

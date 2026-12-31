@@ -31,6 +31,8 @@ function chosen(): readonly SceneNode[] {
 }
 
 async function read(): Promise<Design> {
+  const file = figma.root.name;
+  const page = figma.currentPage.name;
   const reader = new Reader();
   const layers = chosen().map((node) => reader.read(node));
   const images: Record<string, string> = {};
@@ -41,7 +43,7 @@ async function read(): Promise<Design> {
       if (image) images[hash] = figma.base64Encode(await image.getBytesAsync());
     }),
   );
-  return { version: VERSION, file: figma.root.name, page: figma.currentPage.name, layers, images };
+  return { version: VERSION, file, page, layers, images };
 }
 
 function selected() {
@@ -52,7 +54,7 @@ async function handle(message: FromPage) {
   switch (message.type) {
     case "ready": {
       const token: unknown = await figma.clientStorage.getAsync(TOKEN);
-      send({ type: "start", token: typeof token === "string" ? token : null, file: figma.root.name });
+      send({ type: "start", token: typeof token === "string" ? token : null });
       return selected();
     }
     case "read":

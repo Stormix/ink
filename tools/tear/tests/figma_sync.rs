@@ -191,6 +191,34 @@ fn styled_words_and_nested_lists_are_kept() {
 }
 
 #[test]
+fn missing_fonts_and_images_are_named_in_the_import_report() {
+    let text = layer(
+        "1:1",
+        "TEXT",
+        [0., 0.],
+        [90., 20.],
+        json!({"text": {"segments": [{
+            "characters": "Hello", "fontFamily": "Ink Missing Family 41739", "fontSize": 16
+        }]}}),
+    );
+    let photo = layer(
+        "1:2",
+        "RECTANGLE",
+        [0., 20.],
+        [90., 90.],
+        json!({"name": "Portrait", "fills": [{"type": "IMAGE", "imageHash": null}]}),
+    );
+    let (document, notes) = sync(json!([text, photo])).unwrap();
+    assert_eq!(node(&document, "fig-1-1").text, "Hello");
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.contains("Ink Missing Family 41739"))
+    );
+    assert!(notes.iter().any(|note| note.contains("Portrait")));
+}
+
+#[test]
 fn only_lines_lose_their_fill() {
     let path = |id: &str, rule: &str| {
         let path = json!([{"windingRule": rule, "data": "M 0 0 L 40 0 L 40 30"}]);
