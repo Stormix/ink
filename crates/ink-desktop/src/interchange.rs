@@ -30,7 +30,7 @@ use crate::{
 const OPENS: &[&str] = &["fig", "svg", "pen", "json"];
 /// The clipboard format with Figma's own data. Rune removes that from the HTML it hands out.
 const RAW_HTML: &str = "HTML Format";
-const LISTED: usize = 40;
+pub const LISTED: usize = 40;
 
 #[derive(Default)]
 pub struct State {
@@ -42,6 +42,8 @@ pub struct State {
     pub sync: Option<figma_sync::Server>,
     /// What Ink and Figma both changed and nobody chose yet, by document ID.
     pub questions: BTreeMap<String, Vec<figma::merge::Clash>>,
+    /// What Figma didn't get from Ink the last time, by document ID.
+    pub stays: BTreeMap<String, Vec<figma::outgoing::Stay>>,
     /// What is running, by job number.
     busy: BTreeMap<u64, Job>,
     job: u64,
@@ -904,6 +906,9 @@ pub fn panel(s: &Ink) -> El {
     import.push(note(t("The original file is never changed.")));
     body.push(section("Import", vec![], import));
     body.push(figma_sync::panel(s));
+    if in_design {
+        body.extend(figma_sync::stays(s));
+    }
     if in_design {
         let save = button("export-pen", "Save a new Pen file…", neutral, save_pen).w_full();
         body.push(section("Export", vec![], vec![save]));

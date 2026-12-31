@@ -1,4 +1,4 @@
-//! Receives layers from the Ink plugin in Figma, without a file in between.
+//! Keeps designs in step with the Ink plugin in Figma, without a file in between.
 //!
 //! Ink listens only on this computer, and until someone turns it off. A plugin may send a design
 //! after someone presses Allow in Ink, and Ink remembers it from then on. Any program or web page
@@ -20,7 +20,7 @@ use std::{
 
 use crate::widgets::Button;
 use ink_pen::figma::live;
-use rune::{El, Tx};
+use rune::{El, Tx, col, text};
 use rune_kit::{ButtonVariant, ControlSize};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -387,7 +387,7 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
                 {
                     return;
                 }
-                s.say(t("Let Figma send layers to Ink?"), question(&file, number));
+                s.say(t("Let Figma and Ink sync?"), question(&file, number));
                 s.offer(Offer::Figma(request));
             }));
             Ok(answer)
@@ -520,6 +520,42 @@ pub fn connect(s: &mut Ink, _: &mut Tx) {
     crate::extensions::open_interchange(s);
 }
 
+/// What Figma didn't get from the design on screen.
+pub fn stays(s: &Ink) -> Option<El> {
+    let all = review::stays(s);
+    if all.is_empty() {
+        return None;
+    }
+    let k = &*kit();
+    let small = |words: &str| {
+        text(words)
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .wrap_anywhere()
+    };
+    let mut lines = vec![small(t("Figma didn’t get these. It keeps what it had."))];
+    lines.extend(all.iter().take(interchange::LISTED).map(|(name, what)| {
+        col()
+            .w_full()
+            .gap(2.)
+            .child(
+                text(*name)
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .wrap_anywhere(),
+            )
+            .child(small(what))
+    }));
+    if all.len() > interchange::LISTED {
+        lines.push(small(&tn(
+            all.len() - interchange::LISTED,
+            "And {0} more layer",
+            "And {0} more layers",
+        )));
+    }
+    Some(section("Only in Ink", vec![], lines))
+}
+
 pub fn panel(s: &Ink) -> El {
     let server = s.ext.interchange.sync.as_ref();
     let k = &*kit();
@@ -537,7 +573,9 @@ pub fn panel(s: &Ink) -> El {
     let mut lines = match pairing.as_deref() {
         None => vec![
             button("figma-connect", "Connect to Figma", connect),
-            note(t("Lets the Ink plugin in Figma send layers here.")),
+            note(t(
+                "Keeps a design the same here and in Figma, through the Ink plugin there.",
+            )),
         ],
         Some(pairing) => {
             if let Some(asking) = pairing.question() {
@@ -559,7 +597,7 @@ pub fn panel(s: &Ink) -> El {
             } else if pairing.token.is_some() {
                 vec![
                     note(t(
-                        "Figma is connected. Press Send to Ink in the plugin to open a design here or update it.",
+                        "Figma is connected. Press Sync with Ink in the plugin to open a design here, or to bring both up to date.",
                     )),
                     button("figma-stop", "Disconnect", stop),
                 ]

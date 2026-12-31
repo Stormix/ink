@@ -8,6 +8,6 @@
   "documentAccess": "dynamic-page",
   "networkAccess": {
     "allowedDomains": ["http://localhost:47615"],
-    "reasoning": "Sends the layers you choose to the Ink app on this computer. Nothing goes online."
+    "reasoning": "Syncs the layers you choose with the Ink app on this computer. Nothing goes online."
   }
 }

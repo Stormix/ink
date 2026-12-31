@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use ink_model::{Command, Patch};
-use ink_pen::figma::merge::{About, Clash};
+use ink_pen::figma::{
+    merge::{About, Clash},
+    outgoing::Stay,
+};
 use rune::{El, col, row, text};
 use rune_kit::{ButtonVariant, Dialog, SegmentedControl};
 use serde_json::Value;
@@ -53,16 +56,61 @@ pub fn count(s: &Ink) -> usize {
     open_questions(s).len()
 }
 
-/// Says what a sync did, and offers the questions it left.
-pub fn say(s: &mut Ink, name: &str, is_changed: bool) {
+/// Keeps the list of what Figma didn't get from the design on screen.
+pub fn keep(s: &mut Ink, stays: &[Stay]) {
+    let design = s.full().id.clone();
+    s.ext.interchange.stays.insert(design, stays.to_vec());
+}
+
+/// Each layer that has something Figma didn't get, with what that is.
+pub fn stays(s: &Ink) -> Vec<(&str, String)> {
+    let all = s.ext.interchange.stays.get(&s.full().id);
+    let mut out: Vec<(&str, String)> = vec![];
+    for Stay { name, what } in all.into_iter().flatten() {
+        match out.iter_mut().find(|(own, _)| own == name) {
+            Some((_, list)) => *list = format!("{list}, {}", t(what)),
+            None => {
+                let mut what = t(what).chars();
+                let first = what.next().into_iter().flat_map(char::to_uppercase);
+                out.push((name, first.chain(what).collect()));
+            }
+        }
+    }
+    out
+}
+
+/// Says what a sync did, and offers the questions it left. `sent` counts the edits that Figma took.
+pub fn say(s: &mut Ink, name: &str, is_changed: bool, sent: usize) {
     let count = count(s);
-    let title = if is_changed || count > 0 {
+    let stays = stays(s).len();
+    let title = if sent > 0 {
+        tf("Synced “{0}” with Figma", &[name])
+    } else if is_changed || count > 0 {
         tf("Updated “{0}” from Figma", &[name])
     } else {
         tf("“{0}” is up to date with Figma", &[name])
     };
     if count == 0 {
-        return s.say(title, "");
+        let mut detail = vec![];
+        if sent > 0 {
+            detail.push(tn(
+                sent,
+                "{0} change went to Figma.",
+                "{0} changes went to Figma.",
+            ));
+        }
+        if stays > 0 {
+            detail.push(tn(
+                stays,
+                "{0} layer has changes that stay in Ink.",
+                "{0} layers have changes that stay in Ink.",
+            ));
+        }
+        s.say(title, detail.join(" "));
+        if stays > 0 {
+            s.offer(Offer::FigmaStays);
+        }
+        return;
     }
     s.say(
         title,
