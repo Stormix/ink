@@ -1,3 +1,10 @@
+## 0.3.4 (2027-01-01)
+
+### Fixes
+
+- See how much context a chat has used in the agent menu. If the provider only reports a quota or token counts, the menu shows those figures instead.
+- Get updates on Windows as soon as the Windows version is ready. Ink no longer waits for the Mac version first.
+
 ## 0.3.3 (2026-12-31)
 
 ### Features
