@@ -5,6 +5,7 @@
 //! the same ID in every sync.
 
 use super::layers::{self, MAX_DEPTH, MAX_LAYERS};
+use super::outgoing::{Done, Stay};
 use crate::report::Report;
 use crate::{files, paint, place, stack};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -12,10 +13,10 @@ use ink_model as ink;
 use ink_model::{Document, Kind, Node, Page, Sizing};
 use kurbo::{Affine, BezPath, Rect};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Goes up when the plugin and Ink no longer understand each other.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 #[derive(Deserialize)]
 struct Payload {
@@ -28,11 +29,28 @@ struct Payload {
     page_id: String,
     /// Every layer directly on the page, from back to front, when `layers` has only some of them.
     #[serde(default)]
-    order: Option<Vec<String>>,
+    order: Option<Vec<Root>>,
     layers: Vec<Layer>,
+    /// What the plugin made of the edits that Ink answered with, once it is done with them.
+    #[serde(default)]
+    settled: Option<Settled>,
     /// Base64 by Figma's image hash.
     #[serde(default)]
     images: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Root {
+    id: String,
+    #[serde(default)]
+    ink: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Settled {
+    pub done: Vec<Done>,
+    /// What Figma refused.
+    pub failed: Vec<Stay>,
 }
 
 /// A layer in the plugin API's own terms. What the API calls mixed is left out.
@@ -40,6 +58,8 @@ struct Payload {
 #[serde(default, rename_all = "camelCase")]
 struct Layer {
     id: String,
+    /// The ID that a layer from Ink has there.
+    ink: Option<String>,
     name: String,
     r#type: String,
     visible: Option<bool>,
@@ -248,6 +268,9 @@ pub struct Sent {
     pub file: String,
     /// Every layer directly on the page, from back to front, when the document has only some of them.
     pub order: Option<Vec<String>>,
+    /// Figma's IDs of the layers, by Ink's.
+    pub origins: BTreeMap<String, String>,
+    pub settled: Option<Settled>,
 }
 
 /// Turns one sync into a document with the layers on a single page.
@@ -276,6 +299,7 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         assets: BTreeMap::new(),
         sent: std::mem::take(&mut payload.images),
         report: Report::default(),
+        names: names(&payload.layers),
     };
     let parent = Parent {
         from_page: Affine::IDENTITY,
@@ -300,6 +324,20 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         }
     }
     document.pages = vec![page];
+    let order = payload.order.map(|order| {
+        let ids = order.iter().map(|root| match &root.ink {
+            Some(ink) if !live.names.contains_key(&root.id) && is_id(ink) => ink.clone(),
+            _ => live.name(&root.id),
+        });
+        ids.collect()
+    });
+    let mut origins = BTreeMap::new();
+    each(&payload.layers, &mut |layer| {
+        let id = live.id(layer);
+        if live.nodes.contains_key(&id) {
+            origins.insert(id, layer.id.clone());
+        }
+    });
     document.roots = roots;
     document.nodes = live.nodes;
     document.assets = live.assets;
@@ -311,9 +349,9 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         document,
         notes: live.report.lines(),
         file,
-        order: payload
-            .order
-            .map(|order| order.iter().map(|id| node_id(id)).collect()),
+        order,
+        origins,
+        settled: payload.settled,
     })
 }
 
@@ -322,7 +360,37 @@ fn title(name: &str, usual: &str) -> String {
     if name.is_empty() { usual.into() } else { name }
 }
 
+fn each<'a>(layers: &'a [Layer], see: &mut impl FnMut(&'a Layer)) {
+    for layer in layers {
+        see(layer);
+        each(&layer.children, see);
+    }
+}
+
+fn is_id(id: &str) -> bool {
+    !id.trim().is_empty() && id.len() <= 256 && !id.contains('/') && !id.contains(char::is_control)
+}
+
+/// Ink's IDs of all layers. A layer from Ink keeps its own, unless Figma has the original too.
+fn names(layers: &[Layer]) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::new();
+    each(layers, &mut |layer| {
+        names.insert(layer.id.clone(), node_id(&layer.id));
+    });
+    let mut taken: BTreeSet<String> = names.values().cloned().collect();
+    each(layers, &mut |layer| {
+        if let Some(ink) = layer.ink.as_ref().filter(|ink| is_id(ink))
+            && taken.insert(ink.clone())
+        {
+            names.insert(layer.id.clone(), ink.clone());
+        }
+    });
+    names
+}
+
 struct Live {
+    /// Ink's IDs by Figma's.
+    names: BTreeMap<String, String>,
     nodes: BTreeMap<String, Node>,
     assets: BTreeMap<String, ink::Asset>,
     sent: BTreeMap<String, String>,
@@ -330,6 +398,15 @@ struct Live {
 }
 
 impl Live {
+    fn name(&self, figma: &str) -> String {
+        let known = self.names.get(figma).cloned();
+        known.unwrap_or_else(|| node_id(figma))
+    }
+
+    fn id(&self, layer: &Layer) -> String {
+        self.name(&layer.id)
+    }
+
     fn add(&mut self, id: String, mut node: Node) -> Result<String, String> {
         if self.nodes.len() >= MAX_LAYERS {
             return Err(format!(
@@ -355,7 +432,7 @@ impl Live {
                 if let Some((id, frame)) = masked.take() {
                     out.push(self.add(id, frame)?);
                 }
-                masked = Some((node_id(&layer.id), self.mask(layer, parent)));
+                masked = Some((self.id(layer), self.mask(layer, parent)));
                 continue;
             }
             match &mut masked {
@@ -512,7 +589,7 @@ impl Live {
                 layers::fit(&mut self.nodes, &mut node);
             }
         }
-        self.add(node_id(&layer.id), node).map(Some)
+        self.add(self.id(layer), node).map(Some)
     }
 
     fn blend(&mut self, mode: Option<&str>, layer: &str) -> ink::Blend {

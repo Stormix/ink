@@ -13,6 +13,8 @@ function element<T extends HTMLElement>(id: string, kind: { new (): T }): T {
 const title = element("title", HTMLParagraphElement);
 const number = element("number", HTMLParagraphElement);
 const hint = element("hint", HTMLParagraphElement);
+const stays = element("stays", HTMLUListElement);
+const more = element("more", HTMLParagraphElement);
 const notes = element("notes", HTMLUListElement);
 const button = element("send", HTMLButtonElement);
 
@@ -37,9 +39,22 @@ interface View {
   title: string;
   hint?: string;
   number?: number;
+  /** What the hint introduces. */
+  stays?: string[];
+  more?: string;
   notes?: string[];
   isError?: boolean;
   isBusy?: boolean;
+}
+
+function fill(list: HTMLUListElement, lines: string[] = []) {
+  list.replaceChildren(
+    ...lines.map((line) => {
+      const item = document.createElement("li");
+      item.textContent = line;
+      return item;
+    }),
+  );
 }
 
 function show(view: View) {
@@ -47,24 +62,20 @@ function show(view: View) {
   title.classList.toggle("error", view.isError ?? false);
   hint.textContent = view.hint ?? "";
   number.textContent = view.number === undefined ? "" : String(view.number);
-  notes.replaceChildren(
-    ...(view.notes ?? []).map((note) => {
-      const item = document.createElement("li");
-      item.textContent = note;
-      return item;
-    }),
-  );
+  fill(stays, view.stays);
+  more.textContent = view.more ?? "";
+  fill(notes, view.notes);
   button.disabled = view.isBusy ?? false;
 }
 
-function count(layers: number): string {
-  return `${layers} ${layers === 1 ? "layer" : "layers"}`;
+function count(number: number, thing: string): string {
+  return `${number} ${thing}${number === 1 ? "" : "s"}`;
 }
 
 function showSelection() {
   show({
-    title: selected === 0 ? "Whole page" : `${count(selected)} selected`,
-    hint: selected === 0 ? "Select layers to send only their frames." : "Ink gets the whole frame around them.",
+    title: selected === 0 ? "Whole page" : `${count(selected, "layer")} selected`,
+    hint: selected === 0 ? "Changes go both ways. Select layers to sync only their frames." : "Syncs the whole frames around them, both ways.",
   });
 }
 
@@ -121,25 +132,61 @@ async function pair(file: string) {
   }
 }
 
+/** What Ink said to the first half of a sync, while Figma makes the edits. */
+let first: Record<string, unknown> | undefined;
+
+function amount(value: unknown): number {
+  return typeof value === "number" ? value : 0;
+}
+
+/** Each layer once, with everything that is only in Ink. */
+function listed(value: unknown): string[] {
+  const layers = new Map<string, string[]>();
+  for (const stay of Array.isArray(value) ? value : []) {
+    if (!isRecord(stay) || typeof stay.name !== "string" || typeof stay.what !== "string") continue;
+    layers.set(stay.name, [...(layers.get(stay.name) ?? []), stay.what]);
+  }
+  return [...layers].map(([name, what]) => `${name}: ${what.join(", ")}`);
+}
+
 async function deliver(design: Design) {
-  show({ title: "Looking for Ink…", isBusy: true });
-  await pair(design.file);
-  show({ title: "Sending…", isBusy: true });
+  if (design.settled === undefined) {
+    first = undefined;
+    show({ title: "Looking for Ink…", isBusy: true });
+    await pair(design.file);
+  }
+  show({ title: "Syncing…", isBusy: true });
   const answer = await ask("/sync", design);
+  if (design.settled === undefined && Array.isArray(answer.edits) && answer.edits.length > 0) {
+    first = answer;
+    // Figma makes them and comes back here with how that went.
+    return send({ type: "write", edits: answer.edits });
+  }
   const changes = Array.isArray(answer.notes)
     ? answer.notes.filter((note): note is string => typeof note === "string")
     : [];
-  const layers = typeof answer.layers === "number" ? answer.layers : 0;
-  const questions = typeof answer.questions === "number" ? answer.questions : 0;
-  const lines = [answer.updated === true ? "Ink updated the design." : "Ink opened a new design."];
+  const questions = amount(answer.questions);
+  // The second half brings what Figma did by itself, such as a text layer named after its new words.
+  const got = amount((first ?? answer).changes);
+  const gave = design.settled?.done.length ?? 0;
+  const lines = [];
+  if (answer.updated !== true) lines.push("Ink opened a new design.");
+  else if (got + gave === 0 && questions === 0) lines.push("Nothing new on either side.");
+  else {
+    if (got > 0) lines.push(`Ink got ${count(got, "change")}.`);
+    if (gave > 0) lines.push(`Figma got ${count(gave, "change")}.`);
+  }
   if (questions > 0) {
     const things = questions === 1 ? "1 thing" : `${questions} things`;
     lines.push(`${things} changed on both sides. Choose in Ink.`);
   }
-  if (changes.length > 0) lines.push("Ink shows these differently:");
+  const only = listed(answer.stays);
+  if (only.length > 0) lines.push("These stay only in Ink:");
   show({
-    title: `Sent ${count(layers)} to Ink`,
+    title: "Synced with Ink",
     hint: lines.join(" "),
+    stays: only,
+    more: changes.length > 0 ? "Ink shows these differently:" : "",
     notes: changes,
   });
 }

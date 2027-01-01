@@ -11,8 +11,9 @@ use std::{
 use ink_model::Document;
 use ink_owner::{Library, Place};
 use ink_pen::figma::{
-    live,
-    merge::{self, Clash, Plan},
+    live::{self, Settled},
+    merge::{self, Clash},
+    outgoing::{self, Offer, Scope},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -55,7 +56,9 @@ pub struct Sender<'a> {
     pub token: String,
 }
 
-/// Takes one sync into the design that the file went to before, or into a new one.
+/// Takes one sync into the design that the file went to before, or into a new one. The answer has
+/// the edits from Ink for the plugin to make. It sends the page again once it has, and that time
+/// says which ones Figma took.
 pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     let sent = live::import(body).map_err(|error| (422, error))?;
     let _memory = memory();
@@ -72,22 +75,35 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     let page = sent.document.pages[0].id.clone();
     let (layers, notes) = (sent.document.nodes.len(), sent.notes.clone());
     let is_update = tab.is_some();
+    let is_settled = sent.settled.is_some();
+    if is_settled && !is_update {
+        return refuse(409, t("The design was closed. Sync again."));
+    }
     let (mut linked, after, done) = match linked.zip(tab) {
         Some((mut linked, tab)) => {
             let before = linked.pages.remove(&page);
             let after = merge::latest(before.as_ref(), &sent);
+            let before = match (&sent.settled, before) {
+                (Some(settled), Some(before)) => {
+                    Some(outgoing::agree(&before, &after, &settled.done))
+                }
+                (_, before) => before,
+            };
             let update = Update {
                 before,
                 after: after.clone(),
                 open: linked.clashes.remove(&page).unwrap_or_default(),
                 others: linked.clashes.clone(),
                 notes: sent.notes,
+                layers: sent.origins,
+                is_whole: sent.order.is_none(),
+                settled: sent.settled,
             };
             let done = ask(from, move |s, reply| {
                 reply(tabs::with(s, tab, |s| update.apply(s)));
             })?;
             let Some(done) = done.flatten() else {
-                return refuse(409, t("The design was closed. Send it again."));
+                return refuse(409, t("The design was closed. Sync again."));
             };
             (linked, after, done.map_err(|error| (409, error))?)
         }
@@ -119,6 +135,7 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     })?;
     Ok(json!({
         "layers": layers, "notes": notes, "updated": is_update, "questions": questions,
+        "changes": done.changes, "edits": done.offer.edits, "stays": done.offer.stays,
     }))
 }
 
@@ -126,6 +143,9 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
 struct Done {
     place: Option<Place>,
     clashes: Vec<Clash>,
+    /// How many layers changed here.
+    changes: usize,
+    offer: Offer,
 }
 
 struct Update {
@@ -136,6 +156,11 @@ struct Update {
     /// Questions about other pages.
     others: BTreeMap<String, Vec<Clash>>,
     notes: Vec<String>,
+    /// Figma's IDs of the layers it sent, by Ink's.
+    layers: BTreeMap<String, String>,
+    is_whole: bool,
+    /// What became of the edits from Ink.
+    settled: Option<Settled>,
 }
 
 impl Update {
@@ -150,22 +175,37 @@ impl Update {
             open,
             mut others,
             notes,
+            layers,
+            is_whole,
+            settled,
         } = self;
         let here = s.full().clone();
-        let Plan {
-            commands,
-            mut clashes,
-        } = merge::plan(before.as_ref(), &after, &here)?;
+        let plan = merge::plan(before.as_ref(), &after, &here)?;
+        let changes = plan.count();
+        let (commands, mut clashes) = (plan.commands, plan.clashes);
         let is_changed = !commands.is_empty();
         // These are about the design itself, also while a state or a keyframe is being edited.
         if is_changed && !s.commit(here.revision, "Update from Figma", commands) {
-            return Err(t("The design changed meanwhile. Send it again.").into());
+            return Err(t("The design changed meanwhile. Sync again.").into());
         }
         if let Some(before) = &before {
             let is_new = |clash: &Clash| !clashes.iter().any(|new| new.is_about_same(clash));
             let still = |clash: &Clash| merge::is_open(clash, before, &after, s.full());
             let old: Vec<_> = open.into_iter().filter(|c| is_new(c) && still(c)).collect();
             clashes.extend(old);
+        }
+
+        let scope = Scope {
+            layers: &layers,
+            is_whole,
+        };
+        let mut offer = outgoing::offer(&after, s.full(), &scope, &clashes)?;
+        let mut sent = 0;
+        if let Some(settled) = settled {
+            // Whatever is left was refused, or somebody changed it just now. The next sync has it.
+            offer.edits.clear();
+            offer.stays.extend(settled.failed);
+            sent = settled.done.len();
         }
 
         let name = tabs::title(s, s.tab_id).to_owned();
@@ -175,10 +215,16 @@ impl Update {
         }
         others.insert(after.pages[0].id.clone(), clashes.clone());
         review::remember(s, &others);
-        review::say(s, &name, is_changed);
+        review::keep(s, &offer.stays);
+        // The plugin comes back with what became of the edits, which is the better time to say it.
+        if offer.edits.is_empty() {
+            review::say(s, &name, is_changed, sent);
+        }
         Ok(Done {
             place: s.owner.status().place,
             clashes,
+            changes,
+            offer,
         })
     }
 }
@@ -189,6 +235,7 @@ fn create(from: &Sender, sent: live::Sent) -> Result<(String, Done), Refusal> {
         interchange::show(s, &name, Ok((sent.document, sent.notes)), move |s, tab| {
             let made = tabs::with(s, tab, |s| {
                 review::remember(s, &BTreeMap::new());
+                review::keep(s, &[]);
                 (s.full().id.clone(), s.owner.status().place)
             });
             if let Some(made) = made {
@@ -202,6 +249,8 @@ fn create(from: &Sender, sent: live::Sent) -> Result<(String, Done), Refusal> {
     let done = Done {
         place,
         clashes: vec![],
+        changes: 0,
+        offer: Offer::default(),
     };
     Ok((design, done))
 }

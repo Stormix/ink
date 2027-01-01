@@ -4,7 +4,7 @@
 //! other coordinates on each side, and only the place within the frame around the groups compares.
 
 use crate::place;
-use ink_model::{Document, Kind, Node, Patch};
+use ink_model::{Direction, Document, Kind, Node, Patch};
 use kurbo::{Affine, Rect};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +31,7 @@ impl<'a> Tree<'a> {
         self.parents.get(id).copied()
     }
 
-    fn group_around(&self, id: &str) -> Option<&'a Node> {
+    pub fn group_around(&self, id: &str) -> Option<&'a Node> {
         let parent = self.node(self.parent(id)?)?;
         (parent.kind == Kind::Group).then_some(parent)
     }
@@ -60,7 +60,37 @@ impl<'a> Tree<'a> {
         found
     }
 
-    fn families(&self) -> impl Iterator<Item = Vec<&'a Node>> + '_ {
+    /// Whether a layout decides where a layer is.
+    pub fn flows(&self, id: &str) -> bool {
+        let around = self.parent(id).and_then(|parent| self.node(parent));
+        let is_arranged = around.is_some_and(|node| node.layout.direction != Direction::Free);
+        is_arranged && self.node(id).is_some_and(|node| !node.flow.absolute)
+    }
+
+    /// Whether someone put a layer elsewhere in `now`, whatever its group did to its coordinates.
+    pub fn is_moved(&self, now: &Self, id: &str) -> bool {
+        let Some((_, own)) = self.node(id).zip(now.node(id)) else {
+            return false;
+        };
+        if own.kind == Kind::Group {
+            return own.children.iter().any(|child| self.is_moved(now, child));
+        }
+        if now.flows(id) {
+            return false;
+        }
+        // A layout can move a whole group, and only what happened in there is someone's work.
+        let mut group = now.group_around(id);
+        while let Some(around) = group {
+            if now.flows(&around.id) {
+                let within = |tree: &Self| tree.space(&around.id).inverse() * tree.space(id);
+                return !same_space(within(self), within(now));
+            }
+            group = now.group_around(&around.id);
+        }
+        !same_space(self.space(id), now.space(id))
+    }
+
+    pub fn families(&self) -> impl Iterator<Item = Vec<&'a Node>> + '_ {
         let groups = self.document.nodes.values();
         groups
             .filter(|node| node.kind == Kind::Group && self.group_around(&node.id).is_none())
