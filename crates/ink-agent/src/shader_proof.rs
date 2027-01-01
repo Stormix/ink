@@ -58,7 +58,6 @@ pub(crate) struct Place {
 #[derive(Clone, Debug)]
 pub struct ProofFrame {
     pub at_ms: f64,
-    pub png: Arc<[u8]>,
     /// The share of the layer's area that looks different without the shader, from 0 to 1.
     pub changed: f32,
     /// The share that moved since the frame before, where the background stood still.
@@ -69,8 +68,6 @@ pub struct ProofFrame {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Finding {
-    /// Ink cannot run it.
-    Broken(String),
     /// It never shows.
     Unseen,
     /// It does not show at these moments.
@@ -113,7 +110,6 @@ fn listed(moments: &[f64]) -> String {
 impl Finding {
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Broken(_) => "broken",
             Self::Unseen => "unseen",
             Self::Blank(_) => "blank",
             Self::Still => "still",
@@ -124,7 +120,6 @@ impl Finding {
 
     pub fn message(&self) -> String {
         match self {
-            Self::Broken(reason) => format!("Ink can’t run this shader. {reason}"),
             Self::Unseen => "The shader changes nothing you can see. It may be hidden, covered or \
                              the same as what it draws over."
                 .into(),
@@ -188,41 +183,6 @@ impl ShaderProof {
             "scale": self.scale,
         })
     }
-
-    /// What a proposal does to the shaders on a page. `None` when it changes none of them.
-    pub fn of_change(
-        before: &Document,
-        after: &Document,
-        page: &str,
-    ) -> Result<Option<Self>, String> {
-        let mut spots = Vec::new();
-        let mut broken = None;
-        for (id, node) in &after.nodes {
-            let old: Vec<_> = before.nodes.get(id).map(shaders).unwrap_or_default();
-            for (spot, shader) in shaders(node) {
-                let known =
-                    |(place, same): &(Spot, &Shader)| place.stack == spot.stack && *same == shader;
-                if old.iter().any(known) {
-                    continue;
-                }
-                if let Err(fault) = ink_scene::check_shader(shader) {
-                    broken.get_or_insert(match fault.line {
-                        Some(line) => format!("Line {line}: {}", fault.message),
-                        None => fault.message,
-                    });
-                }
-                spots.push((id.clone(), spot));
-            }
-        }
-        if spots.is_empty() {
-            return Ok(None);
-        }
-        let mut proof = prove(after, page, &spots, &MOMENTS, true)?;
-        if let (Some(proof), Some(reason)) = (&mut proof, broken) {
-            proof.findings.insert(0, Finding::Broken(reason));
-        }
-        Ok(proof)
-    }
 }
 
 /// The edit that puts a draft on its layer, and how that looks. The page is not changed.
@@ -258,7 +218,7 @@ pub(crate) fn try_on(
     )?;
     let moments = place.at_ms.as_deref().unwrap_or(&MOMENTS);
     let spots = [(id.clone(), spot)];
-    let proof = prove(engine.document(), page, &spots, moments, false)
+    let proof = prove(engine.document(), page, &spots, moments)
         .map_err(|error| Fault::new("rejected", error))?;
     let proof =
         proof.ok_or_else(|| Fault::new("rejected", format!("layer '{id}' has no area to draw")))?;
@@ -480,14 +440,12 @@ struct Shot {
     without: Vec<u8>,
 }
 
-/// `None` when none of the layers is on the page with an area. `one_if_still` takes a single frame
-/// when nothing on the page moves.
+/// `None` when none of the layers is on the page with an area.
 fn prove(
     document: &Document,
     page: &str,
     spots: &[(String, Spot)],
     moments: &[f64],
-    one_if_still: bool,
 ) -> Result<Option<ShaderProof>, String> {
     // Entries are counted before any of them is hidden, and hiding moves none.
     let mut bare = document.clone();
@@ -498,11 +456,6 @@ fn prove(
     }
     let with = scene(document, page)?;
     let without = scene(&bare, page)?;
-    let moments = if one_if_still && !with.has_motion() {
-        &moments[..1]
-    } else {
-        moments
-    };
     let ids: BTreeSet<_> = spots.iter().map(|(id, _)| id.as_str()).collect();
     let mut played = Vec::new();
     for ms in moments {
@@ -556,7 +509,6 @@ fn prove(
         let seen = Seen::new(shot, before, area, scale, size);
         frames.push(ProofFrame {
             at_ms: shot.at_ms,
-            png: encode(&shot.with, size)?.into(),
             changed: seen.share(seen.changed),
             moved: before.map(|_| seen.share(seen.moved)),
             light: seen.light(),

@@ -4,7 +4,7 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use super::direct::{self, Direct};
-use crate::models::{Choice, Model, Setting};
+use crate::models::{Choice, Model, Setting, usual};
 use crate::{Driver, Provider};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -163,7 +163,7 @@ fn setting(descriptor: &serde_json::Value) -> Option<Setting> {
     }
     let id = descriptor["id"].as_str()?;
     let label = descriptor["label"].as_str()?;
-    let choices: Vec<_> = match descriptor["type"].as_str()? {
+    let mut choices: Vec<_> = match descriptor["type"].as_str()? {
         "select" => descriptor["options"]
             .as_array()?
             .iter()
@@ -196,6 +196,14 @@ fn setting(descriptor: &serde_json::Value) -> Option<Setting> {
             .collect(),
         _ => return None,
     };
+    if id.to_ascii_lowercase().contains("effort")
+        && let Some(usual) =
+            usual(choices.iter().filter_map(|choice| choice.value.as_str())).map(str::to_owned)
+    {
+        for choice in &mut choices {
+            choice.default = choice.value == usual.as_str();
+        }
+    }
     (choices.len() > 1).then(|| Setting {
         id: id.into(),
         label: label.into(),

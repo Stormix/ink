@@ -553,11 +553,11 @@ pub(in crate::tabs_home) fn featured(
                 .items_center()
                 .gap(10.)
                 .child(
-                    Button::new(t("See the changes"))
+                    Button::new(t("Open chat"))
                         .variant(ButtonVariant::Contrast)
                         .on_press(move |s: &mut Ink, tx: &mut Tx| {
                             if tabs::activate(s, tab) {
-                                chat::home::review(s, id, tx);
+                                chat::open_chat(s, id, tx);
                             }
                         })
                         .build(k)

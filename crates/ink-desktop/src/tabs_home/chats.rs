@@ -372,11 +372,7 @@ fn conversation(tab: u64, chat: Conversation) -> El {
         .children((chat.working || waiting).then(|| chat::agent_drop(pair, 22.)))
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
             if tabs::activate(s, tab) {
-                if waiting {
-                    home::review(s, id, tx);
-                } else {
-                    chat::open_chat(s, id, tx);
-                }
+                chat::open_chat(s, id, tx);
             }
         });
         return crate::wet::quiet(key, crate::wet::From::Left, k.c.bg_base, button);

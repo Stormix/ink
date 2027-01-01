@@ -54,7 +54,7 @@ async fn converse(
         tokio::select! {
             biased;
             _ = &mut cancelled => return Ok(()),
-            result = Bridge::start(canvas, &session.cwd) => Some(result?),
+            result = Bridge::start(canvas, session.place.scratch()) => Some(result?),
         }
     } else {
         None

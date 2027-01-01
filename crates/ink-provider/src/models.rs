@@ -38,6 +38,7 @@ impl Model {
         if levels.is_empty() {
             return;
         }
+        let default = usual(levels.iter().copied()).unwrap_or(default);
         let choices = levels
             .iter()
             .map(|&level| {
@@ -64,6 +65,12 @@ impl Model {
             choices,
         });
     }
+}
+
+/// The reasoning level a chat uses until the user picks one. The levels programs start with are
+/// made for short answers, not for designing.
+pub(crate) fn usual<'a>(mut levels: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    levels.find(|level| *level == "high")
 }
 
 mod discover;

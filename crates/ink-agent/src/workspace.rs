@@ -26,6 +26,8 @@ pub struct Grants {
     pub workspace: Option<PathBuf>,
     /// Folders of installed skills agents can open by ID, by the name that starts the ID.
     pub skills: Vec<(String, PathBuf)>,
+    /// Names of skills that come with Ink to leave out.
+    pub without_skills: Vec<String>,
     /// The top folders of Git repositories whose branches agents can manage.
     pub repositories: Vec<PathBuf>,
     /// Conversations and Ink files agents can read, by the name they see.
@@ -46,6 +48,7 @@ impl Grants {
                 }
                 _ => bail!("write a skills folder as --skills NAME=DIR"),
             },
+            skills::WITHOUT => self.without_skills.push(value.into()),
             "--screenshots" if self.screenshots.is_some() => {
                 bail!("--screenshots can be given once")
             }
@@ -137,7 +140,8 @@ impl Workspace {
     /// Fails when a grant names something that is not there, so a typo does not go unnoticed.
     pub fn new(grants: Grants) -> Result<Self> {
         Ok(Self {
-            skills: Skills::new(grants.workspace.as_deref(), grants.skills)?,
+            skills: Skills::new(grants.workspace.as_deref(), grants.skills)?
+                .without(grants.without_skills),
             references: References::new(grants.references)?,
             repositories: Repositories::new(grants.repositories)?,
             screenshots: Screenshots::new(grants.screenshots.as_deref())?,

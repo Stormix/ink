@@ -12,7 +12,7 @@ use ink_provider::Provider;
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::ButtonVariant;
 
-const LEVELS: [Access; 3] = [Access::Review, Access::Propose, Access::Edit];
+const LEVELS: [Access; 2] = [Access::Review, Access::Edit];
 pub(super) const PAUSED: &str =
     "Agents are paused for this design. Choose Let them work in Settings → Agents.";
 
@@ -34,7 +34,7 @@ fn change(s: &mut Ink, tab: u64, id: u64, access: Access) {
     };
     if !listed(&s.chat, thread)
         || thread.access == access
-        || (access >= Access::Propose && thread.limited(&s.access))
+        || (access == Access::Edit && thread.limited(&s.access))
     {
         return;
     }
@@ -44,8 +44,7 @@ fn change(s: &mut Ink, tab: u64, id: u64, access: Access) {
 fn detail(level: Access) -> &'static str {
     t(match level {
         Access::Off => "Only talks with you",
-        Access::Review => "Looks and leaves notes",
-        Access::Propose => "Shows you first, then changes",
+        Access::Review => "Looks and answers in chat",
         Access::Edit => "Changes things by itself",
     })
 }
@@ -105,7 +104,7 @@ impl Agent<'_> {
         let size = if width > 900. {
             [214., 132.]
         } else {
-            [((width - 12.) / 3.).clamp(48., 130.), 84.]
+            [((width - 6.) / 2.).clamp(48., 130.), 84.]
         };
         let [w, h] = size;
         let narrow = width < 600.;
@@ -148,12 +147,8 @@ impl Agent<'_> {
             action,
         );
         if let Some(thread) = self.thread {
-            let warning = if thread.sending() && thread.pending_previews() {
-                Some("Changing access stops the reply and discards pending previews.")
-            } else if thread.sending() {
+            let warning = if thread.sending() {
                 Some("Changing access stops the reply.")
-            } else if thread.pending_previews() {
-                Some("Changing access discards pending previews.")
             } else if limited {
                 Some("This chat can only inspect the canvas.")
             } else {
@@ -172,7 +167,7 @@ impl Agent<'_> {
         }
         let mut cells = row().gap(6.).shrink_by(0.);
         for (i, level) in LEVELS.into_iter().enumerate() {
-            let title = t(["Look", "Ask first", "Edit"][i]);
+            let title = t(["Look", "Edit"][i]);
             let selected = !paused && self.level == level;
             let key = format!("{}/{}", self.key, i + 1);
             let label = tf("{0}, {1}", &[self.name, title]);
@@ -218,7 +213,7 @@ impl Agent<'_> {
             cell = if let Some(id) = id {
                 cell.role("radio")
                     .checked(selected)
-                    .disabled(paused || s.server.is_none() || (limited && level >= Access::Propose))
+                    .disabled(paused || s.server.is_none() || (limited && level == Access::Edit))
                     .on_press(move |s: &mut Ink| change(s, tab, id, level))
                     .on_drag(move |s: &mut Ink, drag: &mut rune::Drag, _| {
                         let x = drag.x + (w + 6.) * i as f32;
@@ -356,7 +351,6 @@ pub(crate) fn participants(s: &Ink, width: f32) -> Vec<El> {
         let level = match chat {
             Some(ChatAccess::Plan | ChatAccess::ReviewOnly) => Access::Review,
             _ if !edits => Access::Review,
-            Some(ChatAccess::AskToEdit) => Access::Propose,
             _ => Access::Edit,
         };
         let agent = Agent {
@@ -429,7 +423,6 @@ pub(crate) fn pause_control(s: &Ink) -> El {
                             if thread.sending() && thread.grant.is_some() {
                                 thread.access = thread.scope(&s.access);
                             }
-                            thread.expire_previews();
                         }
                         s.chat.stop_replies();
                     }

@@ -86,7 +86,6 @@ operations! {
     LocateFinding "locate-finding" => Local,
     PreviewFix "preview-fix" => Local,
     ApplyFix "apply-fix" => Human,
-    AcceptProposal "accept-proposal" => Human,
     OpenReady "ready-to-build" => Local,
     PreviousReady "previous-ready-frame" => Local,
     NextReady "next-ready-frame" => Local,

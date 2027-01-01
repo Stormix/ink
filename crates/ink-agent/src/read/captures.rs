@@ -20,7 +20,6 @@ pub(crate) struct Captures(Mutex<VecDeque<Record>>);
 struct Record {
     id: String,
     live: Weak<Document>,
-    proposal: Option<Uuid>,
     page: String,
     node: Option<String>,
     crop: Rect,
@@ -53,7 +52,6 @@ enum Query {
 pub(super) struct Request<'a> {
     snapshot: &'a Snapshot,
     live: Weak<Document>,
-    proposal: Option<Uuid>,
     editable: Editable,
     records: Vec<Record>,
 }
@@ -106,13 +104,11 @@ impl Captures {
         snapshot: &Snapshot,
         params: Value,
         live: &Arc<Document>,
-        proposal: Option<Uuid>,
         editor: Option<&Owner>,
     ) -> Result<Value, Fault> {
         let mut request = Request {
             snapshot,
             live: Arc::downgrade(live),
-            proposal,
             editable: Editable::for_request(&snapshot.document, editor),
             records: Vec::new(),
         };
@@ -124,7 +120,7 @@ impl Captures {
             };
             let record = recent()
                 .iter()
-                .find(|r| &r.id == id && r.proposal == proposal && r.live.ptr_eq(&request.live))
+                .find(|r| &r.id == id && r.live.ptr_eq(&request.live))
                 .cloned()
                 .ok_or_else(stale)?;
             return request.query(record, query);
@@ -201,7 +197,6 @@ impl Request<'_> {
         self.records.push(Record {
             id,
             live: self.live.clone(),
-            proposal: self.proposal,
             page: view.page.clone(),
             node: view.id.map(str::to_owned),
             crop,

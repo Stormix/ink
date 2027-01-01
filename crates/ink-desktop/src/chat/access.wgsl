@@ -1,4 +1,4 @@
-// The three permission drawings share an 84-point grid and one moving ink front.
+// The two permission drawings share an 84-point grid and one moving ink front.
 fn box_distance(p: vec2<f32>, center: vec2<f32>, half_size: vec2<f32>) -> f32 {
     let q = abs(p - center) - half_size;
     return max(q.x, q.y);
@@ -53,28 +53,6 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
         let eye = max(q.x - 7., q.y + q.x * q.x / 14. - 3.5);
         color = mix(color, base, clamp(0.5 - eye * scale, 0., 1.));
         color = mix(color, line, max(stroke(eye, 0.5, scale), clamp(0.5 + (1.5 - max(q.x, q.y)) * scale, 0., 1.)));
-    } else if motion.w < 2.5 {
-        var outline = abs(box_distance(p, vec2<f32>(-20., 0.), sheet));
-        outline = min(outline, abs(box_distance(p, vec2<f32>(-20., 10.), block)));
-        let q = p - vec2<f32>(24., 0.);
-        let edge = abs(q) - sheet;
-        let along = select(q.x, q.y, edge.x > edge.y);
-        if !lit || fract((along + 27.) / 6.) < 0.5 {
-            outline = min(outline, abs(max(edge.x, edge.y)));
-        }
-        color = mix(color, line, stroke(outline, 0.5, scale));
-        color = mix(color, accent, stroke(box_distance(q, vec2<f32>(0., -8.), block), 0.5, scale));
-        if lit {
-            let progress = clamp(0.25 + 2. * sin(time), 0., 1.);
-            let a = vec2<f32>(-6., 15.);
-            let b = vec2<f32>(-2., 19.);
-            let c = vec2<f32>(6., 10.);
-            var check = segment(q, a, mix(a, b, min(progress * 3., 1.)));
-            if progress > 0.33333 {
-                check = min(check, segment(q, b, mix(b, c, progress * 1.5 - 0.5)));
-            }
-            color = mix(color, high, stroke(check, 1.1, scale) * min(1., progress * 20.));
-        }
     } else {
         let page = abs(box_distance(p, vec2<f32>(0.), sheet));
         let header = segment(p, vec2<f32>(-11., -19.), vec2<f32>(11., -19.));

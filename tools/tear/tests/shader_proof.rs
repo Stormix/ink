@@ -1,7 +1,7 @@
 //! A shader drawn on its layer before the edit: the pictures, the measurements and the patch.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use ink_agent::{Connection, Finding, ShaderProof};
+use ink_agent::Connection;
 use ink_model::{Command, Document, Fill, Node, Patch, Rect, Shader, Source};
 use ink_owner::Owner;
 use serde_json::{Value, json};
@@ -169,7 +169,6 @@ enum Fault {
     Still,
     Flat,
     White,
-    Broken,
 }
 
 impl Fault {
@@ -190,37 +189,44 @@ impl Fault {
                 "void main() { float across = gl_FragCoord.x / iResolution.x;
                 gl_FragColor = vec4(vec3(step(0.5, across)), 1.0); }"
             }
-            Self::Broken => "void main() { gl_FragColor = missing; }",
         }
     }
 }
 
-fn with_fill(document: &Document, code: &str) -> Document {
-    let mut after = document.clone();
-    let source = Source::Shader {
-        shader: Shader::from_glsl(code),
-    };
-    let art = after.nodes.get_mut("art").unwrap();
-    art.appearance
-        .fills
-        .push(ink_model::Paint::new(source, Default::default()));
-    after
-}
-
 /// Each planted fault is named, and a healthy shader has none.
 #[tear_pbt::test]
-fn a_proposal_reports_its_faults(scene: Scene, fault: Fault) {
+fn a_draft_reports_its_faults() {
+    budget::check((Scene::arbitrary(), Fault::arbitrary()), check_faults);
+}
+
+fn check_faults((scene, fault): (Scene, Fault)) {
     // Colors that none of the shaders draws.
-    let scene = Scene {
+    let before = document(Scene {
         back: [90, 30, 20],
         ..scene
-    };
-    let before = document(scene);
-    let after = with_fill(&before, fault.code());
-    let proof = ShaderProof::of_change(&before, &after, PAGE)
-        .unwrap()
+    });
+    let number = usize::from(scene.filled) + usize::from(scene.more) + 1;
+    let folder = tempfile::tempdir().unwrap();
+    let group = group(&folder);
+    let owner = Owner::new(before.clone()).unwrap();
+    let server = ink_agent::serve(owner, &group).unwrap();
+    let agent = Connection::open(&group, "Tear").unwrap();
+    let made = agent
+        .call(
+            "check_shader",
+            json!({
+                "document_id": before.id, "code": fault.code(),
+                "layer": { "node_id": "art", "fill": number },
+            }),
+        )
         .unwrap();
-    let kinds: Vec<_> = proof.findings.iter().map(Finding::kind).collect();
+    let proof = &made["proof"];
+    let kinds: Vec<_> = proof["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["kind"].as_str().unwrap())
+        .collect();
     let expected = match fault {
         Fault::None => vec![],
         Fault::Clear => vec!["unseen"],
@@ -228,29 +234,17 @@ fn a_proposal_reports_its_faults(scene: Scene, fault: Fault) {
         Fault::Still => vec!["still"],
         Fault::Flat => vec!["flat"],
         Fault::White => vec!["clipped"],
-        Fault::Broken => vec!["broken", "unseen"],
     };
     prop_assert_eq!(kinds, expected);
-    if matches!(fault, Fault::Late) {
-        prop_assert_eq!(&proof.findings, &vec![Finding::Blank(vec![0.])]);
-    }
-    let moves = matches!(fault, Fault::None | Fault::Late | Fault::Still);
-    prop_assert_eq!(proof.frames.len(), if moves { 4 } else { 1 });
-    prop_assert!(proof.frames.iter().all(|f| (0. ..=1.).contains(&f.changed)));
-}
-
-/// Edits that leave shaders alone need no frames.
-#[tear_pbt::test]
-fn other_edits_have_no_frames(scene: Scene, color: [u8; 3]) {
-    let before = with_fill(&document(scene), RIPPLE);
-    let mut after = before.clone();
-    after.nodes.get_mut("back").unwrap().fill = solid(color);
-    after.nodes.get_mut("art").unwrap().x += 5.;
+    let moments = proof["moments"].as_array().unwrap();
+    prop_assert_eq!(moments.len(), 4);
     prop_assert!(
-        ShaderProof::of_change(&before, &after, PAGE)
-            .unwrap()
-            .is_none()
+        moments
+            .iter()
+            .all(|moment| (0. ..=1.).contains(&moment["changed"].as_f64().unwrap()))
     );
+    drop(agent);
+    drop(server);
 }
 
 /// A number past the end, none or several are refused before anything is drawn.

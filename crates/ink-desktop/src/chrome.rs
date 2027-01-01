@@ -33,7 +33,6 @@ const DISK_ART: f32 = 96.;
 
 pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     crate::wet::frame();
-    crate::wet::forget_splits();
     let native = cx.chrome_insets();
     s.window_controls.set([native.leading, native.trailing]);
     cx.help_look(crate::theme::tooltip(&kit()));
@@ -953,19 +952,6 @@ fn notice(s: &Ink) -> Option<El> {
                     crate::prototype::watch(s, tx, &start, &name);
                 })
                 .build(k),
-        );
-    }
-    if let Some(declined) = &notice.declined {
-        let version = declined.version();
-        out = out.child(
-            Button::new(t("Undo"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    crate::chat::previews::undo_decline(s, version, tx);
-                })
-                .build(k)
-                .key("notice/offer")
-                .description(t("Return the proposal to review")),
         );
     }
     if let Some(offer) = notice.offer {

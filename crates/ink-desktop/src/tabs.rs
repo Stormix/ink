@@ -1080,7 +1080,6 @@ pub fn watch(s: &mut Ink) -> bool {
     }
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
-            waiting.chat.preview_from = None;
             changed |= waiting.chat.poll(
                 &prefs.providers,
                 &s.ext.settings.t3,

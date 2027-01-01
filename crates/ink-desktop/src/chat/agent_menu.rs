@@ -86,7 +86,6 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
     let access = thread.scope(&s.access);
     let status = match access {
         Access::Edit => None,
-        Access::Propose => Some(&icons::SHIELD),
         Access::Review => Some(&icons::EYE),
         Access::Off => Some(&icons::LOCK),
     };
@@ -452,7 +451,7 @@ fn overview(s: &Ink, thread: &Thread) -> El {
         "Choose the lead chat to change settings."
     } else if busy {
         "Stop the reply to change models."
-    } else if thread.turns.is_empty() {
+    } else if thread.turns.is_empty() || thread.continues() {
         "Changes apply to this chat."
     } else {
         "Review context when switching models."
@@ -497,17 +496,14 @@ fn apply_access(s: &mut Ink, tx: &mut Tx, id: u64, level: Access) {
     };
     if s.server.is_none()
         || thread.parent.is_some()
-        || (thread.limited(&s.access) && level >= Access::Propose)
+        || (thread.limited(&s.access) && level == Access::Edit)
     {
         return;
     }
-    if roster && (thread.sending() || thread.pending_previews()) {
+    if roster && thread.sending() {
         return open(s, Page::Access, tx);
     }
     if level != thread.access {
-        if level >= Access::Propose {
-            settings::change(|p| p.chat_edits = level == Access::Edit);
-        }
         s.chat.change_access(level);
     }
     if !roster {
@@ -516,10 +512,10 @@ fn apply_access(s: &mut Ink, tx: &mut Tx, id: u64, level: Access) {
 }
 
 fn access_choices(s: &Ink, thread: &Thread, effective: Access) -> El {
-    const LEVELS: [Access; 3] = [Access::Review, Access::Propose, Access::Edit];
+    const LEVELS: [Access; 2] = [Access::Review, Access::Edit];
     let k = &*menu_kit();
     let id = thread.id;
-    let width = ((panel::menu_width(s, 420.) - 32.) / 3.).floor();
+    let width = ((panel::menu_width(s, 420.) - 26.) / 2.).floor();
     let pair = thread
         .actor(s)
         .pair
@@ -533,11 +529,10 @@ fn access_choices(s: &Ink, thread: &Thread, effective: Access) -> El {
     let limited = thread.limited(&s.access);
     let mut group = row().w_full().gap(6.).justify_center();
     for (index, level) in LEVELS.into_iter().enumerate() {
-        let disabled = limited && level >= Access::Propose;
+        let disabled = limited && level == Access::Edit;
         let selected = effective == level;
         let hint = t(match level {
             Access::Review => "View the canvas",
-            Access::Propose => "You approve each edit",
             Access::Edit => "Edits apply at once",
             Access::Off => unreachable!(),
         });
@@ -631,12 +626,8 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
     let limited = thread.limited(&s.access);
     let effective = thread.scope(&s.access);
     let mut body = col().key("models/access").w_full().px(4.).child(
-        text(t(if thread.sending() && thread.pending_previews() {
-            "Changing access stops the reply and discards pending previews."
-        } else if thread.sending() {
+        text(t(if thread.sending() {
             "Changing access stops the reply."
-        } else if thread.pending_previews() {
-            "Changing access discards pending previews."
         } else {
             "Changes apply to this chat."
         }))
@@ -652,12 +643,11 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
     } else {
         for (level, detail) in [
             (Access::Edit, "Edits apply at once"),
-            (Access::Propose, "You approve each edit"),
             (Access::Review, "View the canvas"),
             (Access::Off, "Keep the canvas private"),
         ] {
             let selected = level == effective;
-            let disabled = limited && level >= Access::Propose;
+            let disabled = limited && level == Access::Edit;
             let (fg, detail_fg) = if disabled {
                 (ink().context.text_off, ink().context.text_off)
             } else if selected {
@@ -718,11 +708,13 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
             },
         ));
     }
+    // The pictures of Wet ink take the height of one more row.
+    let height = if ink().wet.is_some() { 264. } else { 218. };
     sheet(
         s,
         header(t("Canvas access"), back),
         body,
-        if limited { 294. } else { 264. },
+        height + if limited { 30. } else { 0. },
     )
 }
 

@@ -1,4 +1,4 @@
-use super::{Change, Run, Thread, Turn, change::Decision, panel, previews};
+use super::{Run, Thread, Turn, panel};
 use crate::{
     icons::{self, icon},
     settings::{self, t, tf},
@@ -54,20 +54,16 @@ impl Step {
     }
 }
 
-pub(super) fn waiting(thread: &Thread) -> Option<&Change> {
-    thread
-        .turns
-        .last()?
-        .changes
-        .iter()
-        .find(|c| matches!(c.decision, Decision::Pending))
+/// Whether the agent waits until the user allows something.
+pub(super) fn waiting(thread: &Thread) -> bool {
+    !thread.asks.is_empty()
 }
 
 fn step(thread: &Thread, turn: &Turn) -> Option<Step> {
     if thread.restored {
         return None;
     }
-    if waiting(thread).is_some() {
+    if waiting(thread) {
         return Some(Step::Asking);
     }
     Some(match thread.run {
@@ -242,7 +238,7 @@ pub fn access_tank(
     let start = (level - 1) as f32 * step;
     let goal = match allowed {
         0 => -12.,
-        3 => step * 3.,
+        2 => step * 2.,
         n => step * n as f32 - 3.,
     };
     let [front, speed, phase, _] = wet::permission_front(key, goal);
@@ -262,12 +258,11 @@ pub fn access_tank(
 
 fn action(s: &Ink, thread: &Thread, turn: &Turn, step: Step) -> Option<El> {
     let k = &*kit();
-    if let Some(change) = waiting(thread) {
-        let id = change.proposal.id.clone();
+    if waiting(thread) {
         return Some(
-            Button::new(t("Review"))
+            Button::new(t("Open chat"))
                 .variant(ButtonVariant::Contrast)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| previews::review(s, &id, tx))
+                .on_press(super::open)
                 .build(k)
                 .key("chat/status-review"),
         );

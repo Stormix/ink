@@ -4,9 +4,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn message() -> (usize, String) {
+/// The next message, or `None` once Ink has closed the conversation.
+fn message() -> Option<(usize, String)> {
     let mut line = String::new();
-    std::io::stdin().read_line(&mut line).unwrap();
+    if std::io::stdin().read_line(&mut line).unwrap() == 0 {
+        return None;
+    }
     let mut node = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
         .args([
             "-e",
@@ -31,7 +34,20 @@ fn message() -> (usize, String) {
     println!("{line}");
     let data = String::from_utf8(output.stdout).unwrap();
     let (count, text) = data.split_once('\n').unwrap();
-    (count.trim().parse().unwrap(), text.to_owned())
+    Some((count.trim().parse().unwrap(), text.to_owned()))
+}
+
+/// Asks before a command and says what the user decided.
+fn permission() -> String {
+    println!(
+        "{}",
+        r#"{"type":"control_request","request_id":"ask-1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"npm run tokens -- --out design/tokens.json","description":"Export the tokens"},"tool_use_id":"bash-1"}}"#
+    );
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    let allowed = line.contains(r#""behavior":"allow""#) && line.contains("npm run tokens");
+    let denied = line.contains(r#""behavior":"deny""#);
+    format!("Allowed {allowed}, denied {denied}.")
 }
 
 /// What Ink gave a program it found in T3 Code. `chat.blood` writes these logins and homes.
@@ -86,10 +102,13 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "exec") {
         return codex(&args);
     }
-    let (images, prompt) = message();
+    while let Some((images, prompt)) = message() {
+        answer(&args, images, prompt);
+    }
+}
+
+fn answer(args: &[String], images: usize, prompt: String) {
     let act = [
-        ("Dark player", "dark"),
-        ("Replace draft", "replace"),
         ("Draw it", "direct"),
         ("Stream it", "stream"),
         ("Stream fail", "stream-fail"),
@@ -97,12 +116,12 @@ fn main() {
     ]
     .into_iter()
     .find_map(|(start, act)| prompt.starts_with(start).then_some(act));
-    if act.is_some() || prompt.starts_with("Two drafts") {
+    if let Some(act) = act {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
         let status = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
             .arg(env::current_exe().unwrap().with_file_name("drafts.cjs"))
             .arg(&config[1])
-            .args(act)
+            .arg(act)
             .status()
             .unwrap();
         std::process::exit(status.code().unwrap_or(1));
@@ -124,7 +143,9 @@ fn main() {
         let direction = prompt.contains("references/direction.md");
         format!("Guides {guides}, direction {direction}.")
     } else if prompt.starts_with("Show launch") {
-        launch(&args)
+        launch(args)
+    } else if prompt.starts_with("Ask permission") {
+        permission()
     } else if images > 0 {
         if prompt.contains("Fail reply") {
             std::process::exit(1);
@@ -166,7 +187,7 @@ fn main() {
             "{}",
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Checking Cover."}]}}"#
         );
-        let (images, follow_up) = message();
+        let (images, follow_up) = message().unwrap();
         assert_eq!(images, 0);
         assert!(follow_up.starts_with("Check the spacing"));
         assert!(follow_up.contains("[Ink chat]"));

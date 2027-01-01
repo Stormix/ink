@@ -9,7 +9,6 @@ pub(super) enum Access {
     #[default]
     Off,
     Review,
-    Propose,
     Edit,
 }
 
@@ -32,24 +31,7 @@ pub(super) struct Task {
     pub status: Status,
     pub child: Option<u64>,
     requested: Access,
-    pub reviewing: Option<String>,
-    pub reviewed: Vec<(String, u64)>,
     pub problem: Option<&'static str>,
-}
-
-impl Task {
-    pub fn reports(&self) -> impl Iterator<Item = u64> + '_ {
-        self.reviewed.iter().map(|(_, child)| *child).chain(
-            self.child
-                .filter(|id| !self.reviewed.iter().any(|(_, done)| done == id)),
-        )
-    }
-
-    pub fn next_review<'a>(&self, versions: &'a [String]) -> Option<&'a String> {
-        versions
-            .iter()
-            .find(|key| !self.reviewed.iter().any(|(done, _)| done == *key))
-    }
 }
 
 pub(super) struct Plan {
@@ -192,35 +174,20 @@ impl Plan {
             return false;
         }
         task.problem = None;
-        task.reviewing = None;
         task.status = Status::Running;
         task.child = Some(child);
         true
     }
 
-    pub fn evaluate(&mut self, index: usize, child: u64, delivered: bool, versions: &[String]) {
+    pub fn evaluate(&mut self, index: usize, child: u64, delivered: bool) {
         let task = &mut self.tasks[index];
         if task.status != Status::Running || task.child != Some(child) {
             return;
         }
-        let mut valid = delivered;
-        if let Some(key) = task.reviewing.take() {
-            task.reviewed.retain(|(done, _)| versions.contains(done));
-            if !versions.contains(&key) {
-                valid = false;
-                task.problem = Some("The preview changed or expired. Review the current version.");
-            } else if valid {
-                task.reviewed.push((key, child));
-                if task.next_review(versions).is_some() {
-                    task.status = Status::Queued;
-                    return;
-                }
-            }
-        }
-        if !valid && task.problem.is_none() {
+        if !delivered && task.problem.is_none() {
             task.problem = Some("No result to verify. Open the task or retry it.");
         }
-        self.finish(child, valid);
+        self.finish(child, delivered);
     }
 
     pub fn finish(&mut self, child: u64, success: bool) {
@@ -325,18 +292,15 @@ pub(super) fn instructions(providers: &[Provider], access: Access) -> String {
     let allowed = match access {
         Access::Off => "off (no canvas tools)",
         Access::Review => "off, review (inspection)",
-        Access::Propose => "off, review (inspection), propose (stage edits for approval)",
-        Access::Edit => {
-            "off, review (inspection), propose (stage edits for approval), edit (change the canvas at once)"
-        }
+        Access::Edit => "off, review (inspection), edit (change the canvas)",
     };
     format!(
         r#"Plan only. Do not start agents or edit the design. Briefly explain the plan, then end with a single JSON block in this format:
 {FENCE}
 {{"context":"Design context shared with the whole team","tasks":[{{"name":"Agent name","provider":"provider ID","access":"off","prompt":"Specific task","after":[]}}]}}
 ```
-For design followed by component and accessibility checks, add "reviews":{{"components":"provider ID","accessibility":"provider ID"}} to a propose task. Ink expands both review-only steps before approval. Review each preview separately, inspect it with Ink and report findings even if no changes are needed.
-Use 1–{MAX_TASKS} uniquely named agents including reviews. Each after list names earlier agents whose results this task needs. Independent tasks run concurrently. Make any final verification depend on the agent making the change. It checks that agent's preview, or the canvas after a direct edit. Give agents that edit at the same time separate frames. Use minimum access. Allowed values are {allowed}. Use only these configured providers: {}"#,
+For design followed by component and accessibility checks, add "reviews":{{"components":"provider ID","accessibility":"provider ID"}} to an edit task. Ink expands both review-only steps before approval. They inspect what that agent made and report findings even if no changes are needed.
+Use 1–{MAX_TASKS} uniquely named agents including reviews. Each after list names earlier agents whose results this task needs. Independent tasks run concurrently. Make any final verification depend on the agent making the change. Give agents that edit at the same time separate frames. Use minimum access. Allowed values are {allowed}. Use only these configured providers: {}"#,
         serde_json::Value::Array(available)
     )
 }
@@ -377,8 +341,8 @@ pub(super) fn parse(
     for mut spec in proposal.tasks {
         let reviews = spec.reviews.take();
         let name = spec.name.trim().to_owned();
-        if reviews.is_some() && (spec.access != Access::Propose || access < Access::Propose) {
-            return Err("Design reviews need permission to propose edits.".into());
+        if reviews.is_some() && (spec.access != Access::Edit || access < Access::Edit) {
+            return Err("Design reviews need an agent that can edit.".into());
         }
         expanded.push(spec);
         if let Some(reviews) = reviews {
@@ -387,13 +351,13 @@ pub(super) fn parse(
                 (
                     components.clone(),
                     reviews.components,
-                    "Inspect the proposal for component reuse, detached instances and inconsistent overrides. Report findings or confirm no changes are needed.",
+                    "Inspect the new design for component reuse, detached instances and inconsistent overrides. Report findings or confirm no changes are needed.",
                     vec![name.clone()],
                 ),
                 (
                     format!("{name} accessibility"),
                     reviews.accessibility,
-                    "Inspect the proposal for contrast, readability, focus order and target size. State what you could not verify.",
+                    "Inspect the new design for contrast, readability, focus order and target size. State what you could not verify.",
                     vec![name, components],
                 ),
             ] {
@@ -450,8 +414,6 @@ pub(super) fn parse(
             },
             after,
             child: None,
-            reviewed: vec![],
-            reviewing: None,
             problem: None,
         });
     }

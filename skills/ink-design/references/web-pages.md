@@ -44,7 +44,7 @@ A number needs its unit and what it is compared with. If only an adjective suppo
 
 ## Build and check
 
-Use a page frame 1440 wide with `height_mode: "fit"` and one frame for each section, in a column. Send the opening first, then a section or two at a time. With **Ask to edit**, a later proposal can't add to a pending one. Propose the opening, then replace it with a fuller page.
+Use a page frame 1440 wide with `height_mode: "fit"` and one frame for each section, in a column. Send the opening first, then a section or two at a time.
 
 Make a phone version at 390 when the user asks for one or the page is for the public. See "From web to phone" in `screens.md`.
 

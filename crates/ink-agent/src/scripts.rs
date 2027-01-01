@@ -53,8 +53,6 @@ pub struct Run {
     seed: Option<String>,
     /// With `dry_run`: a picture of what the edits would make.
     preview: Option<Preview>,
-    /// In a chat: the pending proposal this edit takes the place of.
-    replaces: Option<String>,
     direction: Option<Direction>,
 }
 
@@ -151,11 +149,6 @@ pub fn run(
         (None, Some(id)) => preset(&id)?.source.to_owned(),
         _ => return Err(Fault::invalid("give either source or preset")),
     };
-    if params.replaces.is_some() && chat.is_none() {
-        return Err(Fault::invalid(
-            "replaces is only for proposals in Ink's chat",
-        ));
-    }
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
     // the check before the commit decides.
@@ -198,12 +191,6 @@ pub fn run(
         guard::check(document, session, &output.commands)?;
         if let Some(wanted) = params.preview {
             if access::check_edit(owner).is_ok() && output.commands.iter().any(adds_layers) {
-                if chat.is_some() {
-                    return Err(Fault::new(
-                        "draw_on_canvas",
-                        "Send the new frame without dry_run and preview. Ink will show a preview and wait for the user's approval.",
-                    ));
-                }
                 return Err(Fault::new(
                     "draw_on_canvas",
                     "the user cannot see a preview, so new layers go straight on the canvas; send this without dry_run and preview, then capture it. Only agents the user limits to review can preview new layers",
@@ -215,7 +202,6 @@ pub fn run(
         }
     }
     let mut change = None;
-    let mut proposal = None;
     let mut kept = None;
     if !params.dry_run && count > 0 {
         // The script can run for a while, and the user can change their mind meanwhile.
@@ -233,31 +219,23 @@ pub fn run(
             },
             commands: output.commands,
         };
-        if let Some(chat) = chat {
-            let (staged, picture) =
-                chat.stage(owner, document, &page, batch, params.replaces.as_deref())?;
-            preview = Some(STANDARD.encode(picture));
-            proposal = Some(chat.direct(staged, kept.take()));
-        } else {
-            let (applied, scenes) =
-                match owner.apply_in_task(&page, batch, params.task_id.as_deref()) {
-                    Ok(committed) => committed,
-                    Err(failure) => {
-                        // The worker did not try the edits. When they are at fault, it knows the line.
-                        if failure.conflicts.is_empty()
-                            && let Some(mut request) = unchecked
-                        {
-                            request.unchecked = false;
-                            ink_script::run(request).map_err(failed)?;
-                        }
-                        return Err(failure.into());
-                    }
-                };
-            if check_commit && let Some(scenes) = scenes {
-                output.issues = ink_review::layout::added(&scenes.before, &scenes.after);
+        let (applied, scenes) = match owner.apply_in_task(&page, batch, params.task_id.as_deref()) {
+            Ok(committed) => committed,
+            Err(failure) => {
+                // The worker did not try the edits. When they are at fault, it knows the line.
+                if failure.conflicts.is_empty()
+                    && let Some(mut request) = unchecked
+                {
+                    request.unchecked = false;
+                    ink_script::run(request).map_err(failed)?;
+                }
+                return Err(failure.into());
             }
-            change = Some(applied);
+        };
+        if check_commit && let Some(scenes) = scenes {
+            output.issues = ink_review::layout::added(&scenes.before, &scenes.after);
         }
+        change = Some(applied);
     }
     let mut result = json!({
         "commands": count,
@@ -276,9 +254,6 @@ pub fn run(
     }
     if let Some(png) = preview {
         result["png"] = json!(png);
-    }
-    if let Some(proposal) = proposal {
-        result["proposal"] = proposal;
     }
     ink_owner::free_later(snapshot);
     Ok(Ran {
@@ -308,31 +283,6 @@ pub fn failed(error: ScriptError) -> Fault {
         details: Some(Box::new(json!(error))),
         ..Fault::new("script_failed", message)
     }
-}
-
-pub(crate) struct Comparison {
-    pub area: ink_model::Rect,
-    pub original: Arc<[u8]>,
-    pub proposed: Arc<[u8]>,
-}
-
-/// The longest side of a proposal's pictures, in pixels.
-const PROPOSAL_SIDE: f32 = 768.;
-
-/// Use the same part of the page twice, even if it was empty before the proposal.
-pub fn comparison(
-    before: &Document,
-    after: &Document,
-    page: &str,
-    targets: &[String],
-) -> Result<Comparison, Fault> {
-    let (a, b) = (page_scene(before, page)?, page_scene(after, page)?);
-    let area = changed_area(&a, &b, targets)?;
-    Ok(Comparison {
-        area,
-        original: draw(&a, area, PROPOSAL_SIDE)?.into(),
-        proposed: draw(&b, area, PROPOSAL_SIDE)?.into(),
-    })
 }
 
 pub(crate) fn page_scene(document: &Document, page: &str) -> Result<ink_scene::Scene, Fault> {

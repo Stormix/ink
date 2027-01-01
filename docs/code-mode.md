@@ -50,7 +50,7 @@ All edits commit as one undo step with that label, or not at all. `page_id` can 
 
 To let a designer [undo several runs together](agents.md#undo-an-agent-task), start with a separate `execute` call that runs `After("begin_task", {})`. Copy `after[0].result.task_id` into the top-level `task_id` argument of each related `execute`. Give each run its own `request_id`. Snippets leave out the task ID, so pass it again on reuse.
 
-Preview the group with `return Call("task_preview", { task_id })`. To reverse the group, run `After("undo", { task_id, base_revision: preview.revision })` with the ID and revision you reviewed. Preview again before `After("redo", …)`. Task edits require direct edit access. Each chat proposal stays separate.
+Preview the group with `return Call("task_preview", { task_id })`. To reverse the group, run `After("undo", { task_id, base_revision: preview.revision })` with the ID and revision you reviewed. Preview again before `After("redo", …)`. Task edits need edit access.
 
 The card is a new top-level frame, so the call states a [direction](agents.md#direction-for-a-new-design). Ink pins it to the frame as a comment and returns its `id` under `direction`. Without one the edit fails with `direction_needed`. An edit inside an existing frame needs none.
 
@@ -70,7 +70,7 @@ The result has `result`, `logs`, `change`, `read_revision` and `current_revision
 
 To see what the user has selected and its layout problems, call `capture` with `user_selection: true` and `layout_issues: true`. This also works in a program, as `Call("capture", { user_selection: true, layout_issues: true })`. The issues have [edges and distances](agents.md#capture-the-selection-and-layout-issues), and the images are attached to the result.
 
-For repeated controls, use `return Call("capture", { node_id: "toolbar", numbered: true })` in a read-only program. Use the returned `capture_id` for [picking and measuring](numbered-captures.md). After an edit or a proposal replacement, capture again.
+For repeated controls, use `return Call("capture", { node_id: "toolbar", numbered: true })` in a read-only program. Use the returned `capture_id` for [picking and measuring](numbered-captures.md). After an edit, capture again.
 
 To check a frame at two widths in both themes, call `capture` directly or use it in a read-only program. Each image has its own [findings and theme overrides](agents.md#compare-themes-and-widths). Check `skipped` before treating the set as complete.
 
@@ -92,8 +92,6 @@ const report = Call("lint", { roots: ["checkout"], starts: ["cart"] });
 return { revision: report.revision, findings: report.findings.slice(0, 10), coverage: report.coverage };
 ```
 
-In **Ask to edit**, `proposal.lint` summarizes the draft. In a separate read, pass its ID and version to `Call("lint", { proposal: id, proposal_version: version })` for the whole comparison. A replacement keeps the ID and gets a new version. If the design changes, start a new proposal.
-
 ## While a program is being written
 
 In Ink's chat with Claude Code, the user watches a program's work before it runs. Ink takes the text that has arrived, keeps its complete statements and the complete items of a list that is still open, closes what is open and runs that on a copy of the document. A picture of the result shows on the canvas where the layers will be.
@@ -109,7 +107,7 @@ Here the user sees Pricing with Free in it. Team follows when its closing brace 
 - Nothing is committed until the program runs. Then the picture goes and the edits are one undo step, or none if the program fails.
 - A layer shows once its `children` list begins, with the properties written before the list. Put `layout`, size and fill first. Layers made in a loop show when the loop is complete, so a list in the program shows sooner than data and a loop.
 - The picture stops at the first `Call`, because a tool can act at once. `After` is not run.
-- A program without `base_revision` commits on the revision the document had when you began to write it. If the user changed a layer meanwhile that the program changes too, you get a `conflict` and their change stays. This is for a chat with **Can edit**. A proposal is checked when the user accepts it.
+- A program without `base_revision` commits on the revision the document had when you began to write it. If the user changed a layer meanwhile that the program changes too, you get a `conflict` and their change stays. This is for a chat in Ink.
 - `dry_run`, `preset` and `snippet_id` show nothing.
 
 Codex, ACP agents and the T3 Code relay pass a program on when it is complete, and so does every harness connected through `ink-mcp`. Their work shows when it runs.

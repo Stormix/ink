@@ -37,31 +37,6 @@ pub enum Kept {
     Recorded { id: String, frames: Vec<String> },
 }
 
-impl Kept {
-    pub(crate) fn selected(self, layers: &[String]) -> Option<Self> {
-        match self {
-            Self::New {
-                frame,
-                followers,
-                text,
-            } => {
-                let mut frames = std::iter::once(frame)
-                    .chain(followers)
-                    .filter(|id| layers.contains(id));
-                Some(Self::New {
-                    frame: frames.next()?,
-                    followers: frames.collect(),
-                    text,
-                })
-            }
-            Self::Recorded { id, mut frames } => {
-                frames.retain(|frame| layers.contains(frame));
-                (!frames.is_empty()).then_some(Self::Recorded { id, frames })
-            }
-        }
-    }
-}
-
 /// Fails when `commands` start a new design without a direction. `None` when they start none, or
 /// when nobody asked for the check.
 pub fn check(

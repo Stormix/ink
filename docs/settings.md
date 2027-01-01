@@ -115,7 +115,7 @@ For a standalone program, leave **Model** blank to use its default. All tabs sha
 
 To use Ink from a coding tool such as Claude Code, Codex or Cursor, choose **Connect** beside **Connect a coding tool** or search for **Connect an agent** with Ctrl K. Ink shows the file and the lines it will [add or remove](agents.md#let-ink-add-itself). It hides unrelated values and checks the file again before writing. **Defaults and files** controls access for new agents, folders for copies and read access to library files.
 
-For both T3 Code and standalone programs, choose **Chat only**, **Review only** or **Ask to edit** beside the message field. [Canvas access](agents.md#canvas-tools) starts off. Sharing a tab with T3 Code saves its summary and tool results in Scratch.
+For both T3 Code and standalone programs, choose **Chat only**, **Review only** or **Can edit** beside the message field. [Canvas access](agents.md#canvas-tools) starts with **Can edit**. Turn the skills that come with Ink on or off under **Skills that come with Ink**. Sharing a tab with T3 Code saves its summary and tool results in Scratch.
 
 Under **Voice**, choose a microphone, what the shortcut does and how the text is cleaned up. See [Dictate a message](agents.md#dictate-a-message).
 

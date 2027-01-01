@@ -19,7 +19,7 @@ impl OwnerIdentity {
 }
 
 /// One generation of a session's edit rights. A request keeps its original generation
-/// while it waits on the engine, a script worker, or a designer's approval.
+/// while it waits on the engine or a script worker.
 #[derive(Clone)]
 pub struct EditPermit(Arc<Generation>);
 

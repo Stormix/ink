@@ -69,7 +69,7 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
     standing(&access, &owner, &other, &mut agent)?;
     let outside = document(&access, &owner, &other, &mut agent, &mut code)?;
     variation(&access, &owner, &mut agent, &mut code, outside)?;
-    proposal(&group, &server, &access, &owner)?;
+    chat(&group, &server, &access, &owner)?;
 
     let folder = tempfile::tempdir().map_err(transport)?;
     let path = folder.path().join("second.ink");
@@ -686,7 +686,7 @@ fn variation(
     Ok(())
 }
 
-fn proposal(group: &str, server: &Server, access: &Access, owner: &Owner) -> Result<(), Failure> {
+fn chat(group: &str, server: &Server, access: &Access, owner: &Owner) -> Result<(), Failure> {
     let unused = server.chat(ChatAccess::Edit, "Unused");
     let id = unused.session().to_owned();
     access.grant_document(&id, owner, GrantDuration::Disconnect);
@@ -705,7 +705,7 @@ fn proposal(group: &str, server: &Server, access: &Access, owner: &Owner) -> Res
     );
 
     access.set_usual_level(Level::Review);
-    let chat = server.chat(ChatAccess::AskToEdit, "Reviewer");
+    let chat = server.chat(ChatAccess::Edit, "Reviewer");
     access.set_usual_level(Level::Edit);
     expect_eq!("before-first-join", chat.level() == Level::Review, true);
     let mut client = Client::open(group, "Chat", Some(server.pipe()), Some(&chat))?;
@@ -717,18 +717,13 @@ fn proposal(group: &str, server: &Server, access: &Access, owner: &Owner) -> Res
         "not_allowed"
     );
     access.grant_document(chat.session(), owner, GrantDuration::Disconnect);
+    let result = client.call("apply", edit(owner, "granted-chat", "neighbor"))?;
+    expect_eq!("chat-edits", result["change"]["author"], chat.session());
     let before = owner.snapshot().document;
-    let result = client.call("apply", edit(owner, "queued-chat", "neighbor"))?;
-    expect_eq!("still-needs-approval", result["committed"], false);
-    let pending = chat
-        .take_proposals()
-        .pop()
-        .ok_or_else(|| transport(result))?;
-    expect_eq!("valid-proposal", pending.valid(), true);
     access.revoke(chat.session());
+    let denied = client.call("apply", edit(owner, "revoked-chat", "neighbor"))?;
+    expect_eq!("grant-revoked", denied["error"]["code"], "not_allowed");
     access.grant_document(chat.session(), owner, GrantDuration::Disconnect);
-    expect_eq!("stale-proposal", pending.apply().is_err(), true);
-    expect_eq!("proposal-atomic", owner.snapshot().document, before);
     chat.revoke();
     expect_eq!("chat-revoked", chat.level() == Level::Review, true);
     expect_eq!(

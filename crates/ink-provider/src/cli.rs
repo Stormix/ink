@@ -1,49 +1,107 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::activity::{detail, identifier, title};
-use super::{Connection, Driver, Process, Prompt, Session, Status, Usage};
+use super::{Answer, Ask, Connection, Driver, Kind, Process, Prompt, Session, Status, Usage};
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
-    let mut resume = None;
+    match session.provider.driver {
+        Driver::Codex => run_codex(session).await,
+        Driver::Claude => run_claude(session).await,
+        Driver::Acp | Driver::T3 => unreachable!(),
+    }
+}
+
+const UNNAMED: &str = "The provider did not return a conversation ID.";
+const UNFINISHED: &str = "The provider stopped before finishing its reply.";
+
+async fn run_codex(session: &mut Session) -> Result<()> {
     while let Some(prompt) = session.prompt().await? {
         let connection = Connection::load(&session.provider)?;
-        let args = match session.provider.driver {
-            Driver::Codex => codex(session, resume, &save(session, &prompt)?, &connection),
-            Driver::Claude => claude(session, resume),
-            Driver::Acp | Driver::T3 => unreachable!(),
-        };
+        let resume = session.place.id;
+        let args = codex(session, resume, &save(session, &prompt)?, &connection);
         let mut io = session.spawn(&args, connection)?;
         let mut reply = Reply {
             id: resume,
             ..Reply::default()
         };
-        if session.provider.driver == Driver::Claude {
-            stream_claude(session, &mut io, &mut reply, prompt).await?;
-        } else {
-            io.write(prompt.text.as_bytes()).await?;
-            io.close_input();
-            while let Some(event) = io.read_json().await? {
-                reply.codex(session, &event)?;
-            }
+        io.write(prompt.text.as_bytes()).await?;
+        io.close_input();
+        while let Some(event) = io.read_json().await? {
+            reply.codex(session, &event)?;
         }
-        io.finish().await?;
-        ensure!(
-            reply.complete,
-            "The provider stopped before finishing its reply."
-        );
-        resume = Some(
-            reply
-                .id
-                .context("The provider did not return a conversation ID.")?,
-        );
+        // Codex gives the reason only on its error output.
+        io.finish().await.map_err(|error| match resume {
+            Some(_) => anyhow!("{error} If this keeps happening, start a new chat."),
+            None => error,
+        })?;
+        ensure!(reply.complete, UNFINISHED);
+        reply.id.context(UNNAMED)?;
         session.done()?;
     }
     Ok(())
+}
+
+/// How long Claude Code stays open for the next message.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// One program answers message after message, so its MCP servers keep what they remember. After
+/// [`IDLE`] the next message starts it again with the same conversation.
+async fn run_claude(session: &mut Session) -> Result<()> {
+    let mut running: Option<Process> = None;
+    loop {
+        let prompt = match &mut running {
+            Some(io) => tokio::select! {
+                biased;
+                prompt = session.prompt() => prompt?,
+                () = idle(io) => {
+                    running = None;
+                    continue;
+                }
+            },
+            None => session.prompt().await?,
+        };
+        let Some(prompt) = prompt else {
+            return Ok(());
+        };
+        let resume = session.place.id;
+        let kept = running
+            .take()
+            .and_then(|mut io| io.is_running().then_some(io));
+        let mut io = match kept {
+            Some(io) => io,
+            None => session.spawn(
+                &claude(session, resume),
+                Connection::load(&session.provider)?,
+            )?,
+        };
+        let mut reply = Reply {
+            id: resume,
+            ..Reply::default()
+        };
+        stream_claude(session, &mut io, &mut reply, prompt).await?;
+        reply.id.context(UNNAMED)?;
+        running = Some(io);
+        session.done()?;
+    }
+}
+
+/// Returns when `io` should close. Reading keeps it from waiting on a full pipe. Nobody can answer a
+/// question between replies.
+async fn idle(io: &mut Process) {
+    let quiet = async {
+        while let Ok(Some(event)) = io.read_json().await {
+            if event["type"] == "control_request" {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(IDLE, quiet).await;
 }
 
 async fn claude_input(io: &mut Process, content: Value, steer: bool) -> Result<String> {
@@ -53,7 +111,7 @@ async fn claude_input(io: &mut Process, content: Value, steer: bool) -> Result<S
         "message":{"role":"user","content":content}
     });
     if steer {
-        // "now" interrupts tools already working on a canvas preview.
+        // "now" interrupts tools already working on the canvas.
         message["priority"] = json!("next");
     }
     io.write_json(&message).await?;
@@ -86,7 +144,6 @@ async fn stream_claude(
         .map(|image| image.data.len().div_ceil(3) * 4)
         .sum();
     claude_input(io, claude_content(prompt), false).await?;
-    let mut low = starts_low(session, reply.id);
     let mut pending = None;
     let mut steered = false;
     let mut deadline = None;
@@ -105,6 +162,13 @@ async fn stream_claude(
                 steered = true;
                 continue;
             }
+            Some((id, answer)) = session.answers.recv() => {
+                for (ask, input) in session.answered(&id, answer) {
+                    let response = decided(&input, answer != Answer::No);
+                    io.write_json(&claude_response(&ask.id, response)).await?;
+                }
+                continue;
+            }
         };
         let event = next.context(if pending.is_some() {
             UNCONFIRMED
@@ -116,9 +180,20 @@ async fn stream_claude(
             pending = None;
             deadline = None;
         }
-        if low && calls_tool(&event) {
-            low = false;
-            restore_effort(session, io).await?;
+        match event["type"].as_str() {
+            Some("control_request") => {
+                if let Some(response) = permission(session, &event) {
+                    io.write_json(&response).await?;
+                }
+                continue;
+            }
+            Some("control_cancel_request") => {
+                if let Some(id) = event["request_id"].as_str() {
+                    session.withdraw(id);
+                }
+                continue;
+            }
+            _ => {}
         }
         if event["type"] == "result" && event["parent_tool_use_id"].is_null() {
             // Claude can finish the interrupted segment before answering the new input.
@@ -132,14 +207,12 @@ async fn stream_claude(
                 continue;
             }
             if pending.is_some() && event["subtype"] == "success" && event["is_error"] != true {
-                deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(30));
+                deadline = Some(tokio::time::Instant::now() + Duration::from_secs(30));
                 continue;
             }
         }
         reply.claude(session, &event)?;
         if reply.complete {
-            io.close_input();
-            while io.read_json_with_replay(replay_bytes).await?.is_some() {}
             return Ok(());
         }
     }
@@ -149,7 +222,8 @@ async fn stream_claude(
 fn save(session: &Session, prompt: &Prompt) -> Result<Vec<PathBuf>> {
     let save = |image: &super::picture::Encoded| {
         let path = session
-            .cwd
+            .place
+            .scratch()
             .join(format!("{}.{}", Uuid::new_v4(), image.extension));
         std::fs::write(&path, &image.data).context("Couldn’t prepare the image for Codex.")?;
         Ok(path)
@@ -171,33 +245,33 @@ fn claude_content(prompt: Prompt) -> Value {
     Value::Array(content)
 }
 
+/// For one question without tools, and nothing of the user's own setup.
+const CODEX_ALONE: [&str; 13] = [
+    "--ignore-user-config",
+    "--sandbox",
+    "read-only",
+    "-c",
+    "features.shell_tool=false",
+    "-c",
+    "features.apps=false",
+    "-c",
+    "features.plugins=false",
+    "-c",
+    "features.multi_agent=false",
+    "-c",
+    "features.multi_agent_v2=false",
+];
+
 fn codex(
     session: &Session,
     resume: Option<Uuid>,
     images: &[PathBuf],
     connection: &Connection,
 ) -> Vec<String> {
-    let mut args = Vec::from(
-        [
-            "exec",
-            "--json",
-            "--skip-git-repo-check",
-            "--ignore-user-config",
-            "--sandbox",
-            "read-only",
-            "-c",
-            "features.shell_tool=false",
-            "-c",
-            "features.apps=false",
-            "-c",
-            "features.plugins=false",
-            "-c",
-            "features.multi_agent=false",
-            "-c",
-            "features.multi_agent_v2=false",
-        ]
-        .map(String::from),
-    );
+    let mut args = Vec::from(["exec", "--json", "--skip-git-repo-check"].map(String::from));
+    if session.once {
+        args.extend(CODEX_ALONE.map(String::from));
+    }
     args.extend_from_slice(&connection.args);
     if let Some(canvas) = &session.canvas {
         // Codex parses values as TOML. Quoted JSON strings and string arrays also work in TOML.
@@ -208,6 +282,12 @@ fn codex(
                 json!(canvas.command),
                 json!(canvas.args)
             ),
+        ]);
+    } else if !session.once {
+        // The user's own entry would reach the canvas this chat was not given.
+        args.extend([
+            "-c".into(),
+            "mcp_servers.ink={command=\"ink-mcp\",enabled=false}".into(),
         ]);
     }
     if !session.provider.model.is_empty() {
@@ -242,62 +322,62 @@ fn codex(
     args
 }
 
+const CLAUDE: [&str; 5] = [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+];
+
+/// For one question without tools, and nothing of the user's own setup.
 pub(super) fn claude_args() -> Vec<String> {
-    Vec::from(
-        [
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--tools",
-            "",
-            "--setting-sources",
-            "",
-            "--disable-slash-commands",
-            "--strict-mcp-config",
-            "--permission-mode",
-            "dontAsk",
-        ]
-        .map(String::from),
-    )
+    const ALONE: [&str; 8] = [
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--disable-slash-commands",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+    ];
+    CLAUDE.into_iter().chain(ALONE).map(String::from).collect()
 }
 
-fn effort(session: &Session) -> Option<&str> {
-    session.provider.options.get("effort")?.as_str()
-}
-
-/// A new conversation on a canvas opens at low effort, so Claude looks at the design before it
-/// thinks hard about it. Its first tool call brings back the effort the user chose.
-fn starts_low(session: &Session, resume: Option<Uuid>) -> bool {
-    resume.is_none() && session.canvas.is_some() && !session.once && effort(session) != Some("low")
-}
-
-fn calls_tool(event: &Value) -> bool {
-    event["type"] == "stream_event"
-        && event["event"]["type"] == "content_block_start"
-        && event["event"]["content_block"]["type"] == "tool_use"
-}
-
-async fn restore_effort(session: &Session, io: &mut Process) -> Result<()> {
-    io.write_json(&json!({
-        "type": "control_request",
-        "request_id": Uuid::new_v4().to_string(),
-        "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort(session)}},
-    }))
-    .await
-}
+/// Claude Code's tools that need a screen Ink doesn't have, or work after the reply ended.
+const NOT_IN_CHAT: &str =
+    "AskUserQuestion,EnterPlanMode,ExitPlanMode,ScheduleWakeup,CronCreate,Monitor";
 
 fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
-    let mut args = claude_args();
+    let mut args = if session.once {
+        claude_args()
+    } else {
+        let mut args: Vec<_> = CLAUDE.map(String::from).into();
+        let mut without = NOT_IN_CHAT.to_owned();
+        if session.canvas.is_none() {
+            // The user's own entry would reach the canvas this chat was not given.
+            without.push_str(",mcp__ink");
+        }
+        args.extend([
+            "--permission-prompt-tool".into(),
+            "stdio".into(),
+            "--disallowedTools".into(),
+            without,
+        ]);
+        args
+    };
     args.extend([
         "--input-format".into(),
         "stream-json".into(),
         "--replay-user-messages".into(),
     ]);
     if let Some(canvas) = &session.canvas {
-        let config =
-            json!({"mcpServers": {"ink": {"command": canvas.command, "args": canvas.args}}});
+        // It replaces an entry of the user's with the same name. Without `alwaysLoad`, the agent
+        // would have to search for Ink's tools before it sees them.
+        let config = json!({"mcpServers": {"ink": {
+            "command": canvas.command, "args": canvas.args, "alwaysLoad": true,
+        }}});
         args.extend([
             "--mcp-config".into(),
             config.to_string(),
@@ -322,9 +402,7 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
             settings.insert(setting.into(), on.clone());
         }
     }
-    if starts_low(session, resume) {
-        settings.insert("effortLevel".into(), "low".into());
-    } else if let Some(effort) = effort(session) {
+    if let Some(effort) = options.get("effort").and_then(Value::as_str) {
         args.push(format!("--effort={effort}"));
     }
     if !settings.is_empty() {
@@ -337,6 +415,39 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
         args.extend(["--resume".into(), id.to_string()]);
     }
     args
+}
+
+/// Shows the user what Claude Code wants to do. Returns the response when there is nothing to
+/// ask.
+fn permission(session: &mut Session, event: &Value) -> Option<Value> {
+    let id = event["request_id"].as_str()?;
+    let request = &event["request"];
+    if request["subtype"] != "can_use_tool" {
+        return Some(json!({"type": "control_response", "response": {
+            "subtype": "error", "request_id": id, "error": "Ink does not support this request.",
+        }}));
+    }
+    let input = &request["input"];
+    let kind = Kind::of(request["tool_name"].as_str().unwrap_or("Tool"));
+    if session.allows(&kind) {
+        return Some(claude_response(id, decided(input, true)));
+    }
+    session.ask(Ask::new(id, kind, input), input.clone());
+    None
+}
+
+fn claude_response(id: &str, response: Value) -> Value {
+    json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": id, "response": response,
+    }})
+}
+
+fn decided(input: &Value, allow: bool) -> Value {
+    if allow {
+        json!({"behavior": "allow", "updatedInput": input})
+    } else {
+        json!({"behavior": "deny", "message": "The user did not allow this. Continue without it, or say what you need it for."})
+    }
 }
 
 /// The tool whose program Ink can show while it is written.
@@ -358,7 +469,7 @@ struct Reply {
 }
 
 impl Reply {
-    fn identify(&mut self, value: &Value) -> Result<()> {
+    fn identify(&mut self, session: &mut Session, value: &Value) -> Result<()> {
         let id = value
             .as_str()
             .and_then(|s| Uuid::parse_str(s).ok())
@@ -368,6 +479,7 @@ impl Reply {
             "The provider switched conversations."
         );
         self.id = Some(id);
+        session.remember(Some(id));
         Ok(())
     }
 
@@ -384,7 +496,9 @@ impl Reply {
 
     fn codex(&mut self, session: &mut Session, event: &Value) -> Result<()> {
         match event["type"].as_str() {
-            Some("thread.started") => self.identify(&event["thread_id"])?,
+            Some("thread.started") => {
+                self.identify(session, &event["thread_id"])?;
+            }
             Some("item.started" | "item.updated" | "item.completed") => {
                 let item = &event["item"];
                 let finished = event["type"] == "item.completed";
@@ -414,7 +528,7 @@ impl Reply {
     fn claude(&mut self, session: &mut Session, event: &Value) -> Result<()> {
         let parent = &event["parent_tool_use_id"];
         if parent.is_null() && !event["session_id"].is_null() {
-            self.identify(&event["session_id"])?;
+            self.identify(session, &event["session_id"])?;
         }
         match event["type"].as_str() {
             Some("system")
@@ -523,6 +637,14 @@ impl Reply {
                             errors.join("\n")
                         }
                     };
+                    // Claude Code cleans up old conversations. Asking for one again would fail
+                    // forever.
+                    if reason.contains("No conversation found") {
+                        session.remember(None);
+                        bail!(
+                            "This conversation can’t be continued. Send the message again to start a new one."
+                        );
+                    }
                     // A rejected API key is also an authentication failure, and signing in doesn't
                     // replace it.
                     let signed_out =

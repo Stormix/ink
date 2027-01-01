@@ -1,4 +1,5 @@
 use super::{Actor, Thread, body, caption, note, primary, team, trace, usage};
+use crate::chat::signal::waiting;
 use crate::icons::icon;
 use crate::widgets::Button;
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
@@ -176,10 +177,11 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
     }
     let mut view = col().key(format!("fold/team/{id}")).w_full().child(header);
     for (index, task) in plan.tasks.iter().enumerate() {
-        if !open && !matches!(task.status, Failed | Stopped) {
+        let child = task.child.and_then(|id| s.chat.find(id));
+        let asks = child.is_some_and(waiting);
+        if !open && !asks && !matches!(task.status, Failed | Stopped) {
             continue;
         }
-        let child = task.child.and_then(|id| s.chat.find(id));
         let meta = row()
             .items_center()
             .gap(6.)
@@ -188,7 +190,11 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
                     .and_then(usage::context)
                     .map(|p| caption(format!("{p}%"))),
             )
-            .child(state(task.status));
+            .child(if asks {
+                caption(t("Waiting for you")).color(k.c.text_base)
+            } else {
+                state(task.status)
+            });
         let (assignment, expanded) = trace::disclosure(
             thread,
             format!("assignment/{id}/{index}"),

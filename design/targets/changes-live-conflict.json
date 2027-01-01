@@ -16,7 +16,7 @@
       "panel": "changes-live-conflict",
       "events": [],
       "anchors": {
-        "changes-live-conflict-close": "chat/review-back/poster",
+        "changes-live-conflict-close": "changes/close",
         "changes-live-conflict-checks": "chat/review/checks",
         "changes-live-conflict-apply": "edit/420"
       }
@@ -44,7 +44,7 @@
         }
       ],
       "anchors": {
-        "changes-live-conflict-light/changes-live-conflict-close": "chat/review-back/poster",
+        "changes-live-conflict-light/changes-live-conflict-close": "changes/close",
         "changes-live-conflict-light/changes-live-conflict-48/changes-live-conflict-checks": "chat/review/checks",
         "changes-live-conflict-light/changes-live-conflict-48/changes-live-conflict-apply": "edit/420"
       }

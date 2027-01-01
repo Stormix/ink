@@ -18,6 +18,8 @@ const PLACES: [&str; 5] = [
     ".github/skills",
     "skills",
 ];
+/// The `ink-mcp` option that hides a skill that comes with Ink.
+pub(super) const WITHOUT: &str = "--without-skill";
 const MAX_SKILLS: usize = 500;
 const MAX_FILE: u64 = 256 * 1024;
 const MAX_FILES: usize = 100;
@@ -28,6 +30,8 @@ pub struct Skills {
     workspace: Option<PathBuf>,
     /// Folders of installed skills by the name that starts their IDs.
     installed: Vec<(String, PathBuf)>,
+    /// Names of the skills that come with Ink and that the user turned off.
+    off: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,7 +138,20 @@ impl Skills {
         Ok(Self {
             workspace,
             installed,
+            off: Vec::new(),
         })
+    }
+
+    /// Hides skills that come with Ink, by name.
+    pub fn without(mut self, names: Vec<String>) -> Self {
+        self.off = names;
+        self
+    }
+
+    fn included(&self) -> impl Iterator<Item = &'static ink_script::Skill> {
+        ink_script::SKILLS
+            .iter()
+            .filter(|skill| !self.off.iter().any(|name| name == skill.name))
     }
 
     /// The `ink-mcp` options that give an adapter these skills. It refuses to start without a folder.
@@ -147,7 +164,11 @@ impl Skills {
         let installed = self.installed.iter().filter_map(|(name, dir)| {
             Some(["--skills".to_owned(), format!("{name}={}", path(dir)?)])
         });
-        workspace.chain(installed).flatten().collect()
+        let off = self
+            .off
+            .iter()
+            .map(|name| [WITHOUT.to_owned(), name.clone()]);
+        workspace.chain(installed).chain(off).flatten().collect()
     }
 
     /// Every skill the user can start, with one entry per name. A project's own skill replaces an
@@ -168,7 +189,7 @@ impl Skills {
                 description: found.description,
                 source,
             })
-            .chain(ink_script::SKILLS.iter().map(|skill| SkillInfo {
+            .chain(self.included().map(|skill| SkillInfo {
                 id: format!("ink:{}", skill.name),
                 name: skill.name.into(),
                 description: skill.description.into(),
@@ -203,8 +224,8 @@ impl Skills {
                     .contains(word)
             })
         };
-        let mut skills: Vec<_> = ink_script::SKILLS
-            .iter()
+        let mut skills: Vec<_> = self
+            .included()
             .filter(|skill| matches(skill.name, skill.description))
             .map(|skill| {
                 json!({
@@ -280,6 +301,12 @@ impl Skills {
         let missing_file = || Fault::new("not_found", format!("the skill has no file '{file}'"));
         if id.starts_with("ink:") {
             let skill = bundled(id).ok_or_else(missing)?;
+            if !self.included().any(|known| known.name == skill.name) {
+                return Err(Fault::new(
+                    "turned_off",
+                    "The user turned this skill off in Settings → Agents. Work without it.",
+                ));
+            }
             let text = skill.file(file).ok_or_else(missing_file)?;
             return Ok(Page {
                 from: "ink",

@@ -305,33 +305,6 @@ impl Selection {
 }
 
 impl Record {
-    /// A draft can be reviewed again after another editor changed the destination.
-    pub(crate) fn proposal_inputs(&mut self, stamps: &Stamps) {
-        let placed = self.placed();
-        let mut extra = BTreeSet::new();
-        for order in &self.orders {
-            let List::Layer(parent) = &order.list else {
-                continue;
-            };
-            if self.nodes.contains_key(parent)
-                || !order.after.iter().any(|id| placed.contains(id.as_str()))
-            {
-                continue;
-            }
-            for field in ["kind", "layout"] {
-                let slot = Slot::field(field);
-                if !self
-                    .cells
-                    .iter()
-                    .any(|cell| cell.id == *parent && cell.slot == slot)
-                {
-                    extra.insert((parent.clone(), slot.clone(), stamps.origin(parent, &slot)));
-                }
-            }
-        }
-        self.inputs.extend(extra);
-    }
-
     pub(crate) fn subset(&self, selection: &Selection, ids: &Ids, moved: &mut Moved) -> Record {
         let mut record = self.clone();
         let all = ids.len() == selection.layers.len();

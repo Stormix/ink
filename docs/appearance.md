@@ -437,8 +437,8 @@ Each entry has `path`, `name` for a preset, `visible`, `detail`, `cost.estimate`
 
 1. Select one layer and choose **Shader** for a fill, stroke or effect.
 2. Choose **Write in Chat…**. Ink tags the layer in your message and adds the [ink-shader](../skills/ink-shader/SKILL.md) skill. Nothing is sent yet.
-3. Describe the look, or paste or drop a reference image, and send. Use **Ask to edit** so the agent can propose the change.
-4. Choose **Review** on the proposal. **Over time** shows the shader on its layer at several moments, with anything Ink noticed under it. Then choose **Accept** or **Reject**. The settings appear in the inspector after you accept.
+3. Describe the look, or paste or drop a reference image, and send. The agent checks the shader on its layer at several moments before it applies it.
+4. Tune the settings in the inspector, or undo the edit in **History**.
 
 Images need a [provider and model that accept them](agents.md#canvas-tools). When Ink can’t preview a shader, the inspector shows the first problem with its line, and the button becomes **Fix in Chat…**.
 
@@ -463,7 +463,6 @@ return seen;
 
 | Finding | Reported when |
 | --- | --- |
-| `broken` | Ink can’t run a shader in a proposal |
 | `unseen` | Less than 0.1% of the layer changes at every moment |
 | `blank` | That is so at some moments only |
 | `still` | The code reads the time, but no pixel moves between the moments |

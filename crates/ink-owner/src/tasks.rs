@@ -10,14 +10,6 @@ impl Owner {
         self.engine.lock().task_changes(id)
     }
 
-    pub fn propose(
-        &self,
-        page: &str,
-        batch: &Batch,
-    ) -> Result<(ChangeSet, Arc<Document>), Failure> {
-        self.engine.lock().propose(page, batch)
-    }
-
     pub fn refresh_changes(&self, changes: &ChangeSet) -> Result<ChangeSet, Failure> {
         self.engine.lock().refresh_changes(changes)
     }
@@ -37,13 +29,6 @@ impl Owner {
         preview: &ChangePreview,
     ) -> Result<Change, Failure> {
         self.commit(|engine| {
-            if preview.proposal_request().is_some() {
-                return Err(Failure {
-                    message: "Approve this proposal in its original chat.".into(),
-                    revision: engine.document().revision,
-                    conflicts: vec![],
-                });
-            }
             let root = self.edit_root(engine.document(), author, request_id)?;
             engine.apply_changes(
                 author,

@@ -154,8 +154,8 @@ pub struct Prefs {
     pub custom_names: String,
     pub allow_agent_names: bool,
     pub show_client: bool,
-    /// New chats start with Can edit, because the last role chosen that can change a design was that.
-    pub chat_edits: bool,
+    /// Skills that come with Ink and that the user turned off for chat, by name.
+    pub skills_off: Vec<String>,
     pub(super) colours: Arc<Book>,
     pub motion: Motion,
     pub layers_width: f32,
@@ -226,7 +226,7 @@ impl Default for Prefs {
             custom_names: String::new(),
             allow_agent_names: true,
             show_client: true,
-            chat_edits: false,
+            skills_off: Vec::new(),
             colours: Arc::default(),
             motion: Motion::default(),
             layers_width: 264.,
@@ -313,7 +313,10 @@ impl Prefs {
             ("figma_listens", Bool(self.figma_listens)),
             ("agent_allow_names", Bool(self.allow_agent_names)),
             ("agent_show_client", Bool(self.show_client)),
-            ("chat_edits", Bool(self.chat_edits)),
+            (
+                "skills_off",
+                Text(serde_json::to_string(&self.skills_off).unwrap()),
+            ),
             (
                 "providers",
                 Text(serde_json::to_string(&self.providers).unwrap()),
@@ -397,7 +400,7 @@ impl Prefs {
             figma_listens: flag("figma_listens", base.figma_listens),
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
-            chat_edits: flag("chat_edits", base.chat_edits),
+            skills_off: serde_json::from_str(&text("skills_off")).unwrap_or_default(),
             providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
             favorite_models: serde_json::from_str(&text("favorite_models")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),

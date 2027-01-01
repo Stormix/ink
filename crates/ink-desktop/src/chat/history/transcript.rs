@@ -254,7 +254,6 @@ impl SavedChat {
                         })
                         .collect(),
                     plan: None,
-                    changes: vec![],
                     ended: saved.ended.map(|end| end.label().into()),
                 }
             })

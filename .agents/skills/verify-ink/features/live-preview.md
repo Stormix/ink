@@ -11,11 +11,11 @@ Check that a design shows on the canvas while Claude Code is still writing its `
 
 ## How to get to it (user POV)
 
-Choose **Can edit** in chat and ask Claude Code for a design with several sections. Watch the canvas beside your work while the reply still says a tool is working.
+Ask Claude Code for a design with several sections. Watch the canvas beside your work while the reply still says a tool is working.
 
 ## Driving it with Rune
 
-Use Windows, Node.js on PATH and the default Player size. The first step chooses **Can edit**, which the later steps rely on.
+Use Windows, Node.js on PATH and the default Player size.
 
 ```powershell
 .\tools\dev\verify.ps1 -Steps .agents/skills/verify-ink/features/live-preview.steps
@@ -29,5 +29,4 @@ Use Windows, Node.js on PATH and the default Player size. The first step chooses
 ## Gotchas
 
 - The stand-in writes 12 characters every 80 ms, about 9 seconds for the program. On a slow machine move the capture times, not the writing speed.
-- A live picture has no Accept or Reject. If it has them, the program already ran with **Ask to edit** and that is a draft.
 - This proves Ink's side. Whether the installed Claude Code sends its arguments as it writes them depends on `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING`, which Ink sets when it starts a chat with canvas tools.

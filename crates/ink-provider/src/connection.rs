@@ -1,8 +1,8 @@
 //! How a program from T3 Code reaches its provider.
 //!
-//! Ink starts programs without the user's own settings, so hooks, plugins, skills and MCP servers
-//! stay out of its chats. A server address or a login in those settings would stay out too. This
-//! reads only them from the program's home folder, each time the program starts.
+//! For a single question, and to list its models, Ink starts a program without the user's own
+//! settings. A server address or a login in those settings would stay out too. This reads only them
+//! from the program's home folder, each time the program starts.
 //!
 //! Logins go to the program in its environment, never in its arguments. Parser errors can quote
 //! the file, so they are replaced instead of passed on.

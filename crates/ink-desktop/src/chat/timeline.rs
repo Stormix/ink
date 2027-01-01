@@ -1,6 +1,6 @@
+mod permission;
 mod plan;
 mod review;
-mod shader_frames;
 mod trace;
 pub(super) mod usage;
 
@@ -242,10 +242,6 @@ fn empty(s: &Ink, thread: &Thread, compact: bool) -> El {
             team::Access::Review if target.is_some() => {
                 ("Review {0}", "Get written feedback on each direction.")
             }
-            team::Access::Propose if target.is_some() => (
-                "Explore {0}",
-                "Review a separate preview for each direction before accepting changes.",
-            ),
             team::Access::Edit if target.is_some() => (
                 "Explore {0}",
                 "Each direction appears on the canvas as a separate frame.",
@@ -257,10 +253,6 @@ fn empty(s: &Ink, thread: &Thread, compact: bool) -> El {
             team::Access::Review => (
                 "Review the design",
                 "This provider can inspect this tab. Attach a selected layer to focus the review.",
-            ),
-            team::Access::Propose => (
-                "Design in this tab",
-                "This agent can see the canvas. Drafts appear beside your work. You choose which changes to accept.",
             ),
         }
     };
@@ -433,48 +425,44 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 if let Some(problem) = task.problem {
                     reply = reply.child(note(format!("{} · {problem}", task.name)));
                 }
-                for cid in task.reports() {
-                    if let Some(first) = s.chat.find(cid).and_then(|c| c.turns.first()) {
-                        if (task.status == team::Status::Completed
-                            || task.reviewed.iter().any(|(_, id)| *id == cid))
-                            && !first.reply.is_empty()
-                            && first.changes.is_empty()
-                        {
-                            let summary = Rendered::new(&first.reply)
-                                .texts()
-                                .take(3)
-                                .collect::<Vec<_>>()
-                                .join("\n");
-                            reports.push(
-                                k.interactive(
-                                    row()
-                                        .radius(k.radius.sm)
-                                        .py(4.)
-                                        .px(4.)
-                                        .items_center()
-                                        .key(format!("summary/{}", first.id))
-                                        .w_full()
-                                        .gap(8.),
-                                )
-                                .role("button")
-                                .keyboard_focus_only()
-                                .label(format!("Open chat with {}", task.name))
-                                .on_press(move |s: &mut Ink| s.chat.switch(cid))
-                                .child(first.actor(s).mark())
-                                .child(
-                                    text(&task.name)
-                                        .font(k.ty.small_medium)
-                                        .min_w(48.)
-                                        .max_w(84.)
-                                        .shrink_by(0.)
-                                        .help_when_truncated(&task.name)
-                                        .truncate(),
-                                )
-                                .child(note(summary).w(0.).grow(1.).max_lines(3))
-                                .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
-                            );
-                        }
-                    }
+                if let Some(cid) = task.child
+                    && task.status == team::Status::Completed
+                    && let Some(first) = s.chat.find(cid).and_then(|c| c.turns.first())
+                    && !first.reply.is_empty()
+                {
+                    let summary = Rendered::new(&first.reply)
+                        .texts()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    reports.push(
+                        k.interactive(
+                            row()
+                                .radius(k.radius.sm)
+                                .py(4.)
+                                .px(4.)
+                                .items_center()
+                                .key(format!("summary/{}", first.id))
+                                .w_full()
+                                .gap(8.),
+                        )
+                        .role("button")
+                        .keyboard_focus_only()
+                        .label(format!("Open chat with {}", task.name))
+                        .on_press(move |s: &mut Ink| s.chat.switch(cid))
+                        .child(first.actor(s).mark())
+                        .child(
+                            text(&task.name)
+                                .font(k.ty.small_medium)
+                                .min_w(48.)
+                                .max_w(84.)
+                                .shrink_by(0.)
+                                .help_when_truncated(&task.name)
+                                .truncate(),
+                        )
+                        .child(note(summary).w(0.).grow(1.).max_lines(3))
+                        .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
+                    );
                 }
             }
             if plan.tasks.len() > 2 && !reports.is_empty() {
@@ -490,29 +478,11 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
             } else {
                 reply = reply.children(reports);
             }
-            for task in &plan.tasks {
-                if let Some(first) = task
-                    .child
-                    .and_then(|id| s.chat.find(id))
-                    .and_then(|c| c.turns.first())
-                {
-                    reply = reply.children(
-                        first
-                            .changes
-                            .iter()
-                            .map(|change| review::card(s, first.actor(s), change)),
-                    );
-                }
-            }
             if plan.approved() {
                 reply = reply.child(plan::team_rows(s, thread, plan));
             }
         }
-        messages = messages.child(
-            reply
-                .children(turn.changes.iter().map(|c| review::card(s, actor, c)))
-                .children(review::live(s, turn)),
-        );
+        messages = messages.child(reply.children(review::live(s, turn)));
         if let Some(reason) = &turn.ended {
             messages = messages.child(
                 col().w_full().gap(6.).child(note(t(reason))).child(
@@ -535,7 +505,9 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         };
         messages = messages.child(note(t(detail)).key("chat/restored"));
     }
-    if thread.sending() && (thread.parent.is_none() || thread.status.is_some()) {
+    if let Some(ask) = permission::view(thread) {
+        messages = messages.child(ask);
+    } else if thread.sending() && (thread.parent.is_none() || thread.status.is_some()) {
         let status = if thread.stopping() {
             "Stopping in T3 Code…"
         } else {
@@ -589,7 +561,9 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 state = state.child(row().child(plan::retry(id, index, &thread.name, parent)));
             }
         } else {
-            state = state.child(note(t(if thread.context.is_some() {
+            state = state.child(note(t(if thread.continues() {
+                "Your next message continues this chat."
+            } else if thread.context.is_some() {
                 "Ink will share this summary with your next message."
             } else {
                 "The next message starts a new session without earlier messages."

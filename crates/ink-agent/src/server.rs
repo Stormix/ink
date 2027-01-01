@@ -1,12 +1,10 @@
 mod chat;
 mod lint;
 mod live;
-mod reach;
 mod verification;
 pub(crate) use chat::Chat;
-pub use chat::{ChatAccess, ChatCall, ChatGrant, DeclinedProposal, Proposal, ProposalReview};
+pub use chat::{ChatAccess, ChatCall, ChatGrant};
 pub use live::LivePreview;
-pub use reach::{Addition, AdditionKind};
 pub use verification::Verification;
 
 use crate::naming::{self, Identity, Naming, Taken};
@@ -151,7 +149,6 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
         names: Names::default(),
         sessions: Mutex::default(),
         chats: Mutex::default(),
-        previews: Mutex::default(),
         reservations: Mutex::default(),
     });
     let pump = std::thread::Builder::new()
@@ -208,7 +205,6 @@ struct Host {
     events: broadcast::Sender<Event>,
     sessions: Mutex<Sessions>,
     chats: Mutex<HashMap<String, std::sync::Weak<Chat>>>,
-    previews: Mutex<Vec<std::sync::Weak<chat::Placement>>>,
     /// Locked after `sessions`.
     reservations: Mutex<Reservations>,
 }
@@ -400,7 +396,7 @@ struct Member {
     captures: Arc<read::Captures>,
     host: Arc<Host>,
     session: String,
-    /// A chat that can only inspect or propose.
+    /// A chat that can only inspect.
     chat: Option<Arc<Chat>>,
     /// The conversation of a chat that edits like other agents.
     editor: Option<Arc<Chat>>,
@@ -453,10 +449,7 @@ impl Member {
     }
 
     fn owner(&self) -> &Owner {
-        self.chat
-            .as_ref()
-            .and_then(|chat| chat.preview.as_ref().map(|(owner, _)| owner))
-            .unwrap_or(&self.owner)
+        &self.owner
     }
 
     fn take_request(&self, request: Option<String>) -> Result<Value, Fault> {
@@ -825,7 +818,7 @@ async fn dispatch(
         }
         match method.as_str() {
             "subscribe" if member.chat.is_some() => {
-                // Scoped reads pull the granted view. Never stream the live tab into a preview.
+                // A chat asks for what it was given. Never stream it the whole tab.
                 respond(&output, id, Ok(json!({}))).await;
             }
             "subscribe" if subscribed => {
@@ -1262,14 +1255,7 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                 });
             }
             if let Some(chat) = &member.chat {
-                info["you_can"] = json!(
-                    chat.description(
-                        member
-                            .host
-                            .access
-                            .level_for(&member.session, &member.host.owner)
-                    )
-                );
+                info["you_can"] = json!(chat.description());
                 return Ok(info);
             }
             if let Some(prefix) = owner.variation_prefix(&member.session) {
@@ -1330,10 +1316,9 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
                 (!query && params["user_selection"] != true).then(|| named(&snapshot, &params));
             let editor =
                 (member.chat.is_none() && (query || params["numbered"] == true)).then_some(owner);
-            let result =
-                member
-                    .captures
-                    .run(&snapshot, params, &snapshot.document, None, editor)?;
+            let result = member
+                .captures
+                .run(&snapshot, params, &snapshot.document, editor)?;
             if check_revision && !Arc::ptr_eq(&owner.snapshot().document, &snapshot.document) {
                 return Err(read::stale());
             }
@@ -1795,7 +1780,6 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
     if let Some(chat) = &member.chat {
         // A chat that cannot edit hears that, not that its direction is missing.
         chat.check_script(&commands, &[])?;
-        access::check_document(owner)?;
     }
     let kept = direction::check(&snapshot.document, &commands, params.direction.as_ref())?;
     let batch = Batch {
@@ -1805,10 +1789,6 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
         label: params.label,
         commands,
     };
-    if let Some(chat) = &member.chat {
-        let (proposal, _) = chat.stage(owner, &snapshot.document, &page, batch, None)?;
-        return Ok(json!({"proposal":chat.direct(proposal, kept), "committed":false}));
-    }
     let (change, _) = owner.apply_in_task(&page, batch, params.task_id.as_deref())?;
     let mut result = committed(member, &change);
     record_direction(member, &mut result, kept);

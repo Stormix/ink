@@ -45,7 +45,7 @@ The plan's colors, type and spacing belong in variables and styles, so that ever
 - **It has none:** create them in the program that draws the first frame. Name them by role, such as `color/action`, not `color/orange`. Four to six colors, two or three text styles and the spacing step are enough to start.
 - **The user has a library:** `Call("list_libraries")` shows what is linked or allowed. Use its parts before you make your own.
 
-This program needs `scope: "document"`. It also works as one proposal with **Ask to edit**.
+This program needs `scope: "document"`.
 
 ```js
 const color = value => ({ kind: "color", values: [{ value }] });

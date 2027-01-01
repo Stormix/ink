@@ -21,7 +21,7 @@ fn select(s: &mut Ink, provider: &Provider, tx: &mut Tx) {
     if thread.restored || !thread.turns.is_empty() || thread.context.is_some() {
         return handoff::open(s, provider.clone(), tx);
     }
-    let access = thread.access.min(Access::Review);
+    let access = thread.access;
     s.chat.fresh(access, thread.planning, true);
     let next = s.chat.active();
     next.provider = provider.clone();
@@ -111,7 +111,6 @@ pub(super) fn view(s: &Ink, thread: &Thread) -> El {
         match effective {
             Access::Off => "{0} can only chat",
             Access::Review => "{0} can look and comment",
-            Access::Propose => "{0} asks before each change",
             Access::Edit => "{0} can change this design",
         },
         &[name(s, thread)],
@@ -133,14 +132,10 @@ pub(super) fn view(s: &Ink, thread: &Thread) -> El {
         .on_press(|s: &mut Ink, tx: &mut Tx| open(s, Page::Access, tx))
         .disabled(disabled);
     let mut levels = row().w_full().h(29.).px(2.).py(2.).fill(k.c.layer_02);
-    for (level, label) in [
-        (Access::Review, "Look"),
-        (Access::Propose, "Ask first"),
-        (Access::Edit, "Edit"),
-    ] {
+    for (level, label) in [(Access::Review, "Look"), (Access::Edit, "Edit")] {
         let id = thread.id;
         let selected = effective == level;
-        let blocked = disabled || (thread.limited(&s.access) && level >= Access::Propose);
+        let blocked = disabled || (thread.limited(&s.access) && level == Access::Edit);
         let bg = if selected { wet.chosen } else { k.c.layer_02 };
         let fg = if selected {
             k.c.text_base

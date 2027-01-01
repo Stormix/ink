@@ -16,7 +16,7 @@
       "panel": "changes-reverse",
       "events": [],
       "anchors": {
-        "changes-reverse-close": "chat/review-back/poster",
+        "changes-reverse-close": "changes/close",
         "changes-reverse-checks": "chat/review/checks",
         "changes-reverse-apply": "edit/420"
       }
@@ -44,7 +44,7 @@
         }
       ],
       "anchors": {
-        "changes-reverse-light/changes-reverse-close": "chat/review-back/poster",
+        "changes-reverse-light/changes-reverse-close": "changes/close",
         "changes-reverse-light/changes-reverse-65/changes-reverse-checks": "chat/review/checks",
         "changes-reverse-light/changes-reverse-65/changes-reverse-apply": "edit/420"
       }

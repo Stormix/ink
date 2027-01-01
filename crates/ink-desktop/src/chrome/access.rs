@@ -360,7 +360,6 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
     let grant = s.access.grant(session, &s.owner);
     let chat = s.chat.session_access(session);
     let fixed = matches!(chat, Some(ChatAccess::Plan | ChatAccess::ReviewOnly));
-    let ask = chat == Some(ChatAccess::AskToEdit);
     let mut actions = row()
         .w_full()
         .h(30.)
@@ -374,14 +373,14 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
             .center()
             .child(text(t("Review only")).font(k.ty.ui_medium));
     } else {
-        actions = actions.child(picker(s, session, ask, layer));
+        actions = actions.child(picker(s, session, layer));
         let editing = s.access.standing_level(session, &s.owner) == Level::Edit
             || grant
                 .as_ref()
                 .is_some_and(|g| g.active && g.variation.is_none());
         choices = choices
-            .child(choice(s, session, Level::Review, false, !editing))
-            .child(choice(s, session, Level::Edit, ask, editing));
+            .child(choice(s, session, Level::Review, !editing))
+            .child(choice(s, session, Level::Edit, editing));
     }
     let mut caption = row().items_center().gap(4.).w_full();
     let message = if fixed {
@@ -409,8 +408,6 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
         } else {
             t("Review only").into()
         }
-    } else if ask {
-        t("You approve each edit.").into()
     } else if s.access.override_for(session, &s.owner).is_some() {
         t("Can edit this design").into()
     } else {
@@ -440,23 +437,15 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
         .child(choices.h(86.))
 }
 
-fn choice(s: &Ink, session: &str, level: Level, ask: bool, selected: bool) -> El {
+fn choice(s: &Ink, session: &str, level: Level, selected: bool) -> El {
     let k = &*kit();
-    let label = t(if ask {
-        "Ask to edit"
-    } else if level == Level::Edit {
+    let label = t(if level == Level::Edit {
         "Edit"
     } else {
         "Review"
     });
     let thumbnail = if ink().wet.is_some() {
-        let step = if level == Level::Review {
-            1
-        } else if ask {
-            2
-        } else {
-            3
-        };
+        let step = if level == Level::Review { 1 } else { 2 };
         crate::chat::access_tank(
             format!("agent/tank/{session}/{level:?}"),
             s.colors.pair(session),
@@ -507,7 +496,7 @@ fn current(s: &Ink, tab: u64, session: &str) -> bool {
             .is_some_and(|server| server.client_name(session).is_some())
 }
 
-fn picker(s: &Ink, session: &str, ask: bool, layer: &mut Vec<El>) -> El {
+fn picker(s: &Ink, session: &str, layer: &mut Vec<El>) -> El {
     const CONTENT: &str = "activity/grants";
     let k = &*kit();
     let target = session.to_owned();
@@ -550,7 +539,6 @@ fn picker(s: &Ink, session: &str, ask: bool, layer: &mut Vec<El>) -> El {
         let usual = s.access.usual_level();
         let label = match usual {
             Level::Review => t("Review"),
-            Level::Edit if ask => t("Ask to edit"),
             Level::Edit => t("Edit"),
         };
         let default = Button::new(tf("Use window default ({0})", &[label]))
@@ -567,7 +555,7 @@ fn picker(s: &Ink, session: &str, ask: bool, layer: &mut Vec<El>) -> El {
             s,
             session,
             None,
-            tf(if ask { "Ask to edit {0}" } else { "Edit {0}" }, &[design]),
+            tf("Edit {0}", &[design]),
         ));
         for (comment, direction, frame) in assigned(s, session) {
             sections = sections.child(grant_group(

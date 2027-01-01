@@ -2,18 +2,21 @@
 
 mod acp;
 mod activity;
+mod ask;
 mod cli;
 mod connection;
 mod draft;
 pub mod models;
 mod partial;
+mod past;
 mod picture;
 mod process;
 pub mod program;
 pub mod t3;
+mod trust;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
@@ -21,11 +24,14 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
 pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
+pub use ask::{Answer, Ask, Kind};
+use connection::Connection;
 pub use connection::Home;
 pub use draft::Draft;
+pub use past::Past;
 pub use picture::{MOST_PICTURES, Picture};
-use connection::Connection;
 use process::Process;
+pub use trust::trusts;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Driver {
@@ -88,6 +94,8 @@ pub struct Update {
     pub events: Vec<(usize, Event)>,
     /// Canvas programs the provider is writing, newest state only.
     pub drafts: Vec<Draft>,
+    /// What waits for the user's permission now, when that changed.
+    pub asks: Option<Vec<Ask>>,
     pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
 }
@@ -95,7 +103,10 @@ pub struct Update {
 impl Update {
     /// Nothing the reader still has to be woken for.
     fn is_empty(&self) -> bool {
-        self.text.is_empty() && self.events.is_empty() && self.drafts.is_empty()
+        self.text.is_empty()
+            && self.events.is_empty()
+            && self.drafts.is_empty()
+            && self.asks.is_none()
     }
 }
 
@@ -127,18 +138,25 @@ pub fn parts(driver: Driver, pictures: &[Picture]) -> Vec<usize> {
 pub struct Conversation {
     prompts: mpsc::Sender<Message>,
     steering: Option<mpsc::Sender<String>>,
+    answers: mpsc::UnboundedSender<(String, Answer)>,
     output: Arc<Mutex<Update>>,
+    past: Arc<Mutex<Past>>,
     // Dropping the conversation cancels even a provider blocked on I/O.
     lifetime: Option<oneshot::Sender<()>>,
 }
 
 impl Conversation {
+    /// `project` is the folder the agent works in, which the user has to
+    /// [trust](trusts()). Without one it gets an empty folder. A `past`
+    /// conversation that [fits](Past::fits) continues, in its own folder.
     pub fn start(
         provider: Provider,
         canvas: Option<Canvas>,
+        project: Option<PathBuf>,
+        past: Option<Past>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
-        Self::open(provider, canvas, false, wake)
+        Self::open(provider, canvas, project, past, false, wake)
     }
 
     /// Asks one thing without canvas tools. Codex and Claude Code don't save it, T3 Code archives
@@ -148,7 +166,7 @@ impl Conversation {
         prompt: String,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
-        let mut conversation = Self::open(provider, None, true, wake)?;
+        let mut conversation = Self::open(provider, None, None, None, true, wake)?;
         conversation.send(prompt, vec![])?;
         Ok(conversation)
     }
@@ -156,27 +174,38 @@ impl Conversation {
     fn open(
         provider: Provider,
         canvas: Option<Canvas>,
+        project: Option<PathBuf>,
+        past: Option<Past>,
         once: bool,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
         let from_t3 = provider.driver == Driver::T3;
         let (prompts, input) = mpsc::channel(1);
+        let (answers, decisions) = mpsc::unbounded_channel();
         let (lifetime, cancelled) = oneshot::channel();
         let output = Arc::new(Mutex::new(Update::default()));
         let pending = output.clone();
+        let place = match past.filter(|past| past.fits(&provider)) {
+            Some(past) => past,
+            None => Past::new(provider.clone(), project)?,
+        };
+        let past = Arc::new(Mutex::new(place.clone()));
+        let latest = past.clone();
         let wake = Arc::new(wake);
         std::thread::Builder::new()
             .name("ink-provider".into())
             .spawn(move || {
                 let run = || -> Result<()> {
-                    let dir = tempfile::Builder::new().prefix("ink-chat-").tempdir()?;
                     let mut session = Session {
                         provider,
                         canvas,
                         once,
-                        cwd: dir.path().to_owned(),
+                        place,
+                        latest,
                         input,
                         steering: mpsc::channel(1).1,
+                        answers: decisions,
+                        asks: Vec::new(),
                         output: pending.clone(),
                         wake: wake.clone(),
                         bytes: 0,
@@ -214,7 +243,9 @@ impl Conversation {
         Ok(Self {
             prompts,
             steering: None,
+            answers,
             output,
+            past,
             lifetime: Some(lifetime),
         })
     }
@@ -244,6 +275,16 @@ impl Conversation {
             .is_some_and(|sender| sender.try_send(message).is_ok())
     }
 
+    /// What another conversation needs to go on from here, if the program can do that.
+    pub fn past(&self) -> Option<Past> {
+        Some(self.past.lock().unwrap().clone()).filter(Past::started)
+    }
+
+    /// Decides what an [`Ask`] of the running reply wants to do.
+    pub fn answer(&self, ask: &str, answer: Answer) {
+        let _ = self.answers.send((ask.into(), answer));
+    }
+
     pub fn take(&self) -> Update {
         std::mem::take(&mut *self.output.lock().unwrap())
     }
@@ -262,9 +303,14 @@ struct Session {
     provider: Provider,
     canvas: Option<Canvas>,
     once: bool,
-    cwd: PathBuf,
+    place: Past,
+    /// The same as `place`, for the editor.
+    latest: Arc<Mutex<Past>>,
     input: mpsc::Receiver<Message>,
     steering: mpsc::Receiver<String>,
+    answers: mpsc::UnboundedReceiver<(String, Answer)>,
+    /// What waits for an answer, with what the provider needs to get back.
+    asks: Vec<(Ask, serde_json::Value)>,
     output: Arc<Mutex<Update>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     bytes: usize,
@@ -274,6 +320,27 @@ struct Session {
 }
 
 impl Session {
+    /// Where the agent works.
+    fn folder(&self) -> &Path {
+        self.place
+            .project()
+            .filter(|folder| folder.is_dir())
+            .unwrap_or(self.place.scratch())
+    }
+
+    /// Keeps the ID that continues this conversation, so that a stopped reply can too. Without one
+    /// the next message starts a new conversation.
+    fn remember(&mut self, id: Option<uuid::Uuid>) {
+        if self.place.id != id {
+            self.place.id = id;
+            self.share_place();
+        }
+    }
+
+    fn share_place(&self) {
+        *self.latest.lock().unwrap() = self.place.clone();
+    }
+
     async fn prompt(&mut self) -> Result<Option<Prompt>> {
         self.bytes = 0;
         self.activity = activity::Activity::default();
@@ -313,10 +380,15 @@ impl Session {
             let name = "CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING";
             connection.env.push((name.into(), "1".into()));
         }
+        // The reply ends with the turn, so nothing may keep working after it.
+        if self.provider.driver == Driver::Claude {
+            let name = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS";
+            connection.env.push((name.into(), "1".into()));
+        }
         Process::start_with(
             &self.provider.executable,
             args,
-            &self.cwd,
+            self.folder(),
             grant,
             &connection,
         )
@@ -349,6 +421,7 @@ impl Session {
             "The provider returned no text or activity."
         );
         self.steering.close();
+        self.withdraw_all();
         self.output.lock().unwrap().finished = Some(Ok(()));
         (self.wake)();
         Ok(())

@@ -2,6 +2,7 @@
 
 mod interactive;
 mod look;
+mod skills;
 pub(super) use interactive::interactive_canvas;
 pub(super) use look::look;
 
@@ -808,7 +809,9 @@ fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
                 }),
             )
         }),
+        plain(heading("Skills that come with Ink")),
     ]);
+    rows.extend(skills::rows());
     rows
 }
 
@@ -959,6 +962,7 @@ fn restore(section: Section, p: &mut Prefs, from: &Prefs) {
             p.name_style = from.name_style;
             p.allow_agent_names = from.allow_agent_names;
             p.show_client = from.show_client;
+            p.skills_off.clone_from(&from.skills_off);
         }
         Section::Voice | Section::Shortcuts | Section::Updates | Section::News | Section::About => {
         }

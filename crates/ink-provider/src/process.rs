@@ -84,6 +84,10 @@ impl Process {
         self.write(&line).await
     }
 
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     pub fn close_input(&mut self) {
         self.child.stdin.take();
     }

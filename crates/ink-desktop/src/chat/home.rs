@@ -1,6 +1,6 @@
 //! Home can read open conversations, but its composer never borrows a design's draft.
 
-use super::{Access, Thread, conversations, submit_with};
+use super::{Thread, conversations, submit_with};
 use crate::{
     settings::{self, t},
     state::Ink,
@@ -43,6 +43,7 @@ pub(crate) fn conversations(s: &Ink, tab: u64) -> impl Iterator<Item = Conversat
             .filter(|thread| thread.parent.is_none())
             .map(move |thread| {
                 let status = match chat.tab_status(thread) {
+                    Some(TabItemStatus::Attention) => Some(t("Waiting for you")),
                     Some(TabItemStatus::Busy) => Some(t("Working")),
                     Some(TabItemStatus::Unread) => Some(t("New reply")),
                     Some(TabItemStatus::Failed) => Some(t("Failed")),
@@ -72,23 +73,11 @@ pub(crate) fn conversations(s: &Ink, tab: u64) -> impl Iterator<Item = Conversat
                     name: name.to_owned(),
                     pair,
                     status,
-                    waiting: super::signal::waiting(thread).is_some(),
+                    waiting: super::signal::waiting(thread),
                     working: thread.sending(),
                 }
             })
     })
-}
-
-pub(crate) fn review(s: &mut Ink, id: u64, tx: &mut Tx) {
-    if let Some(thread) = s.chat.threads.iter().find(|thread| thread.id == id)
-        && let Some(change) = super::signal::waiting(thread)
-    {
-        let proposal = change.proposal.id.clone();
-        s.chat.switch(id);
-        super::previews::review(s, &proposal, tx);
-    } else {
-        super::open_chat(s, id, tx);
-    }
 }
 
 pub(crate) fn new_chat(s: &mut Ink, tab: u64, tx: &mut Tx) {
@@ -133,9 +122,6 @@ pub(crate) fn start(
         return false;
     }
     let mut thread = Thread::new(provider);
-    if settings::prefs().chat_edits {
-        thread.access = Access::Edit;
-    }
     thread.draft.insert(prompt);
     let id = thread.id;
     s.chat.insert_tab(thread);

@@ -1,4 +1,4 @@
-use super::{COMPOSER, Chat, Delivery, Run, Thread, panel, panel::short_label};
+use super::{COMPOSER, Chat, Delivery, Run, Thread, panel, panel::short_label, signal::waiting};
 use crate::{
     icons,
     settings::{t, tf},
@@ -109,7 +109,9 @@ impl Chat {
 
     pub(super) fn tab_status(&self, thread: &Thread) -> Option<TabItemStatus> {
         let team = || self.threads.iter().filter(|t| t.parent == Some(thread.id));
-        if thread.sending() || (thread.planning && team().any(Thread::sending)) {
+        if waiting(thread) || (thread.planning && team().any(waiting)) {
+            Some(TabItemStatus::Attention)
+        } else if thread.sending() || (thread.planning && team().any(Thread::sending)) {
             Some(TabItemStatus::Busy)
         } else if thread.error.is_some() || matches!(thread.run, Run::Failed) {
             Some(TabItemStatus::Failed)
@@ -308,16 +310,15 @@ fn chat_row(s: &Ink, thread: &Thread, selected: bool) -> El {
         Some(Delivery::Queued) => tf("{0}, message queued", &[name]),
         Some(Delivery::Paused) => tf("{0}, draft", &[name]),
         None => match status {
+            Some(TabItemStatus::Attention) => tf("{0} is waiting for you", &[name]),
             Some(TabItemStatus::Busy) => tf("{0} is working", &[name]),
             Some(TabItemStatus::Failed) => tf("{0} couldn’t finish", &[name]),
             Some(TabItemStatus::Unread) => tf("{0}, new reply", &[name]),
-            _ if thread.turns.last().is_some_and(|turn| {
-                turn.plan.as_ref().is_some_and(|plan| !plan.approved())
-                    || turn.changes.iter().any(|change| {
-                        matches!(change.decision, super::change::Decision::Pending)
-                            && change.proposal.valid()
-                    })
-            }) =>
+            _ if thread
+                .turns
+                .last()
+                .and_then(|turn| turn.plan.as_ref())
+                .is_some_and(|plan| !plan.approved()) =>
             {
                 tf("{0} is waiting for you", &[name])
             }

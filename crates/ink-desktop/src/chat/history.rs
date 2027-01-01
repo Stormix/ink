@@ -206,7 +206,6 @@ fn update(s: &mut Ink, remove: Option<Remove>) {
     chat.open_tabs
         .retain(|id| chat.threads.iter().any(|t| t.id == *id));
     chat.viewer = None;
-    chat.preview_from = None;
     chat.dismiss_menus();
     chat.restore_tab();
     chat.history = true;

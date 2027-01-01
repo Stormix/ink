@@ -258,7 +258,7 @@ The message box shows your selection as a chip and [sends it along](agents.md#ca
 
 Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink tags the selection in your message and puts the cursor there, without changing the open tab. Type **@** to add more layers by name, text or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker. Type **/** to start a [skill](agents.md#canvas-tools) the same way.
 
-Write your message and press Enter to send it. Shift Enter starts a new line. Paste a screenshot, or drop images, SVG, HTML or code files on the chat, to [send them along](agents.md#canvas-tools). With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
+Write your message and press Enter to send it. Shift Enter starts a new line. Paste a screenshot, or drop images, SVG, HTML or code files on the chat, to [send them along](agents.md#canvas-tools). With **Chat only**, remove the tags or choose **Review only** or **Can edit** before sending.
 
 To review an existing pinned request, click its pin or open **Review**. You can read replies, reassign an unanswered request or resolve it.
 

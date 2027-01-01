@@ -623,9 +623,6 @@ fn titles(s: &Ink) -> Vec<El> {
             let bounds = shown.item(id)?.bounds;
             let [x, y, w, _] = s.view.rect(bounds);
             let [width, height] = s.view.size;
-            if requests::changes::covers_name(s, bounds) {
-                return None;
-            }
             if w < NAMED || x > width || x + w < 0. || y < 0. || y > height + LABEL_HEIGHT {
                 return None;
             }

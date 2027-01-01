@@ -27,7 +27,7 @@ pub(super) fn view(s: &Ink, thread: &Thread, width: f32) -> El {
             .actor(s)
             .pair
             .unwrap_or_else(|| wet.agent(&thread.provider.name));
-        let waits = !thread.sending() && super::signal::waiting(thread).is_some();
+        let waits = super::signal::waiting(thread);
         crate::wet::waits(waits);
         if let Some(surface) = crate::wet::sea_in(
             pair,

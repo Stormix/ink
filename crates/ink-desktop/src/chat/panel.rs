@@ -12,7 +12,7 @@ use super::{
     ask::{self, FollowUp},
     compose, conversation_shown, conversations, images, light, mentions,
     place::{self, LINE},
-    previews, selection, send, timeline,
+    selection, send, timeline,
 };
 use crate::{
     icons,
@@ -551,10 +551,10 @@ const INNER: f32 = 8.;
 /// How many lines a message shows in the open chat card before it scrolls.
 const CARD_LINES: usize = 5;
 
-/// Opens the folded chat card. In a narrow one a dot says that an edit waits.
+/// Opens the folded chat card. In a narrow one a dot says that the agent waits for an answer.
 fn unfold(s: &Ink, width: f32) -> El {
     let k = &*kit();
-    let count = previews::count(s);
+    let waiting = s.chat.threads.first().is_some_and(super::signal::waiting);
     let button = header_button(
         "chat/unfold",
         &icons::CHEVRON_UP,
@@ -563,11 +563,11 @@ fn unfold(s: &Ink, width: f32) -> El {
     )
     .size(28., 28.)
     .shrink_by(0.);
-    if count == 0 || is_wide_line(width) {
+    if !waiting || is_wide_line(width) {
         return button;
     }
     button
-        .label(waiting_edits(count))
+        .label(t("Waiting for you"))
         .child(dot(k.c.bg_accent, 7.).pin(None, Some(2.), Some(2.), None))
 }
 
@@ -576,12 +576,8 @@ fn is_wide_line(width: f32) -> bool {
     width >= 420.
 }
 
-fn waiting_edits(count: usize) -> String {
-    settings::tn(count, "Review {0} edit", "Review {0} edits")
-}
-
-/// What the folded card says beside the field: the selection or the conversation, its reply or an
-/// edit to review.
+/// What the folded card says beside the field: the selection or the conversation, its reply or that
+/// it waits for an answer.
 fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
     let k = &*kit();
     let wide = is_wide_line(width);
@@ -590,6 +586,17 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
         return chip;
     }
     let small = |words: String| text(words).font(k.ty.small).color(k.c.text_muted);
+    if super::signal::waiting(thread) {
+        return Some(
+            Button::new(t("Open chat"))
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .leading_with(|_| dot(kit().c.bg_accent, 6.))
+                .on_press(super::open)
+                .build(k)
+                .key("chat/review-waiting"),
+        );
+    }
     if thread.sending() {
         return Some(
             row()
@@ -598,18 +605,6 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
                 .mr(8.)
                 .child(thread.actor(s).mark())
                 .child(small(t("Replying").to_owned())),
-        );
-    }
-    let count = previews::count(s);
-    if count > 0 {
-        return Some(
-            Button::new(waiting_edits(count))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .leading_with(|_| dot(kit().c.bg_accent, 6.))
-                .on_press(|s: &mut Ink, tx: &mut rune::Tx| previews::review_next(s, tx))
-                .build(k)
-                .key("chat/review-waiting"),
         );
     }
     if chip.is_some() {
@@ -1307,8 +1302,6 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
-    } else if wet && crate::requests::changes::active(s).is_some() {
-        tf("Ask {0} for another go", &[agent_menu::name(s, thread)])
     } else if wet && settings::is_open(s) {
         t("Say what should be different").to_owned()
     } else {

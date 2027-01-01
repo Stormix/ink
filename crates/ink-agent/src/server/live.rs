@@ -1,7 +1,7 @@
 //! What a chat's program does so far, drawn while the provider is still writing it.
 //!
 //! Nothing here changes the document. The part of the program that can run does so on a copy, and
-//! the user sees a picture of the result where a proposal's preview would be. The picture goes when
+//! the user sees a picture of the result where the layers will be. The picture goes when
 //! the program itself has run, whatever came of it.
 
 use std::sync::Weak;
@@ -82,7 +82,7 @@ impl ChatGrant {
             }
             return;
         };
-        if !matches!(chat.access(), ChatAccess::AskToEdit | ChatAccess::Edit) {
+        if chat.access() != ChatAccess::Edit {
             return;
         }
         match known {
@@ -261,16 +261,10 @@ impl Chat {
         engine.apply_on(&page, batch).ok()?;
         let after = engine.document();
         let targets = changed(document, after, &page);
-        let new = targets.iter().all(|id| !document.nodes.contains_key(id));
         let before = scripts::page_scene(document, &page).ok()?;
         let scene = scripts::page_scene(after, &page).ok()?;
-        let mut area = scripts::changed_area(&before, &scene, &targets).ok()?;
+        let area = scripts::changed_area(&before, &scene, &targets).ok()?;
         let png = scripts::draw(&scene, area, SIDE).ok()?;
-        if new && self.access() == ChatAccess::AskToEdit {
-            // A proposal of new frames moves to free space. Show it where it will be.
-            let replaced = text("replaces").and_then(|id| self.placement(id));
-            area = host.free_area(&page, area, replaced.as_ref());
-        }
         Some(LivePreview {
             call: call.into(),
             label,

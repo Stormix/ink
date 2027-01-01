@@ -114,10 +114,7 @@ impl Member {
     }
 
     pub(super) fn track(&self, method: &str, value: &mut Value) {
-        if !value.is_object()
-            || value["proposal"].is_object()
-            || value["proposal_version"].is_string()
-        {
+        if !value.is_object() {
             return;
         }
         let change = &value["change"];

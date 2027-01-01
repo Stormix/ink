@@ -382,7 +382,7 @@ impl Access {
 
     pub(crate) fn disconnect(&self, session: &str, owner: &Owner, chat: bool) {
         let mut levels = self.levels();
-        // A chat's proposal belongs to its conversation across CLI reconnects.
+        // A chat keeps its access across CLI reconnects.
         if chat {
             if let Some(permit) = levels.grants.get(session).filter(|p| p.belongs_to(owner)) {
                 permit.revoke();

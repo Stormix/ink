@@ -35,7 +35,6 @@ pub struct LayerChange {
 enum Source {
     Edit,
     Task(String),
-    Proposal { request: String, fingerprint: u64 },
 }
 
 #[derive(Clone)]
@@ -57,7 +56,7 @@ impl ChangeSet {
 
     /// The values in each row are in the original edit's order, even when reversing it.
     pub fn reversing(&self) -> bool {
-        !matches!(self.source, Source::Proposal { .. }) && self.records[0].undone.is_none()
+        self.records[0].undone.is_none()
     }
 }
 
@@ -80,13 +79,6 @@ impl ChangePreview {
     /// Includes every dependency added to the requested layers.
     pub fn selected(&self) -> &[String] {
         &self.selected
-    }
-
-    pub fn proposal_request(&self) -> Option<(&str, &str)> {
-        match &self.changes.source {
-            Source::Proposal { request, .. } => Some((&self.edit.author, request)),
-            _ => None,
-        }
     }
 }
 
@@ -113,30 +105,6 @@ impl Engine {
         self.changes(Source::Task(id.into()), records)
     }
 
-    /// Execute once on a scratch copy. Keep the actual placements and live slot origins.
-    pub fn propose(
-        &self,
-        page: &str,
-        batch: &Batch,
-    ) -> Result<(ChangeSet, Arc<Document>), Failure> {
-        if batch.base_revision != self.doc.revision {
-            return Err(self.failure("The design changed. Read it again before proposing edits."));
-        }
-        let mut scratch = Engine::resume(self.shared_document());
-        scratch.stamps = self.stamps.for_replay();
-        scratch.apply_on(page, batch.clone())?;
-        let mut record = scratch
-            .history
-            .pop_back()
-            .ok_or_else(|| self.failure("This proposal would not change the design."))?;
-        Arc::make_mut(&mut record).proposal_inputs(&self.stamps);
-        let source = Source::Proposal {
-            request: batch.request_id.clone(),
-            fingerprint: fingerprint(&json!(batch).to_string()),
-        };
-        Ok((self.changes(source, vec![record])?, scratch.doc))
-    }
-
     fn changes(&self, source: Source, records: Vec<Arc<Record>>) -> Result<ChangeSet, Failure> {
         let first = records
             .first()
@@ -148,7 +116,7 @@ impl Engine {
             return Err(self
                 .failure("Some edits in this task are undone. Review individual edits instead."));
         }
-        let undo = !matches!(source, Source::Proposal { .. }) && first.undone.is_none();
+        let undo = first.undone.is_none();
         let selection = Selection::new(&self.doc, &self.stamps, &records, undo);
         Ok(ChangeSet {
             source,
@@ -164,7 +132,6 @@ impl Engine {
             return Err(stale());
         }
         match &changes.source {
-            Source::Proposal { .. } => return Ok(()),
             Source::Task(id) => {
                 let task = self.tasks.get(id.as_str()).ok_or_else(stale)?;
                 if !task.revisions.iter().copied().eq(changes.revisions()) {
@@ -263,10 +230,10 @@ impl Engine {
         let last = changes.records.last().unwrap();
         edit.page.clone_from(&last.page);
         edit.author.clone_from(&last.author);
-        edit.label = match changes.source {
-            Source::Proposal { .. } => last.label.clone(),
-            _ if undo => format!("Revert layers from {}", last.label),
-            _ => format!("Restore layers from {}", last.label),
+        edit.label = if undo {
+            format!("Revert layers from {}", last.label)
+        } else {
+            format!("Restore layers from {}", last.label)
         };
         let doc = Arc::make_mut(&mut next);
         doc.revision = revision;
@@ -290,21 +257,8 @@ impl Engine {
         root: Option<&str>,
     ) -> Result<Change, Failure> {
         let changes = &preview.changes;
-        let proposal = match &changes.source {
-            Source::Proposal {
-                request,
-                fingerprint,
-            } => {
-                if request != request_id || author != preview.edit.author || root.is_some() {
-                    return Err(self.failure("This proposal belongs to another request."));
-                }
-                Some(*fingerprint)
-            }
-            _ => None,
-        };
         let key = fingerprint(&(
             "layers",
-            proposal,
             changes.revisions().collect::<Vec<_>>(),
             changes.reversing(),
             preview.before.revision,

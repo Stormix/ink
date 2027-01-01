@@ -26,7 +26,7 @@ To send layers from Figma, [download the Figma plugin ZIP](https://github.com/st
 
 Open the [Player demo](#run-from-source) and look for the message box at the bottom left. **Chat** and **Agents** are in the top right.
 
-**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats default to **Ask to edit** when canvas tools are available. Ask for a new design in its own frame, or select **Cover** in Layers, choose **Ask in Chat** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare drafts on the canvas with **Shift+1**, then **Accept** or **Reject** each one.
+**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats can edit the design, and you can undo each edit. Ask for a new design in its own frame, or select **Cover** in Layers, choose **Ask in Chat** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Press **Shift+1** to see the whole canvas.
 
 **In an external client**, you can also create new layers. Choose **Agents → Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
 

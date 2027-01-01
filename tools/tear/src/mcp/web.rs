@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tear_host::{Failure, expect_eq};
 
 pub(super) fn check(group: &str, server: &Server) -> Result<(), Failure> {
-    let grant = server.chat(ChatAccess::AskToEdit, "Designer");
+    let grant = server.chat(ChatAccess::ReviewOnly, "Designer");
     let mut chat = Client::code(group, "Designer", server.pipe(), Some(&grant))?;
     let edit = server.chat(ChatAccess::Edit, "Editor");
     let mut other = Client::open(group, "Editor", Some(server.pipe()), Some(&edit))?;

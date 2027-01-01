@@ -19,7 +19,7 @@ pub(super) struct Bridge {
     id: u64,
     document: String,
     pub(super) actions: super::actions::Actions,
-    /// Edits apply at once instead of waiting for approval.
+    /// The chat can edit, not only inspect.
     pub(super) edits: bool,
 }
 
@@ -37,7 +37,7 @@ impl Bridge {
                     grant = Some(value.clone());
                 }
                 "--chat-access" if value == "edit" => edits = true,
-                "--pipe" | "--name" | "--workspace" | "--skills" => {}
+                "--pipe" | "--name" | "--workspace" | "--skills" | "--without-skill" => {}
                 _ => anyhow::bail!(UNAVAILABLE),
             }
         }

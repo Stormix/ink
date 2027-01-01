@@ -16,7 +16,7 @@ pub fn fallback_slot(session: &str) -> usize {
 #[derive(Default)]
 pub(super) struct Slots {
     active: HashMap<String, usize>,
-    // A disconnected CLI's proposal can still be accepted.
+    // History keeps showing edits of a CLI that disconnected.
     recent: VecDeque<(String, usize)>,
 }
 

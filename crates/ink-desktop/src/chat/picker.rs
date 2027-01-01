@@ -1025,8 +1025,11 @@ pub(super) fn content(s: &Ink, thread: &Thread, picker: &Picker) -> El {
         return catalog(s, picker, &items, footer(false, true));
     };
     let options = selected.selected_options(active, &picker.options);
+    // A change that loses the conversation shows what goes along first.
     let changed = thread.restored
-        || !thread.turns.is_empty() && (!selected.matches(active) || options != active.options);
+        || !thread.turns.is_empty()
+            && !thread.can_continue(selected.provider)
+            && (!selected.matches(active) || options != active.options);
     if matches!(picker.page, Page::Models) {
         return catalog(s, picker, &items, footer(changed, false));
     }

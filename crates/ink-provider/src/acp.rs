@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use super::activity::{detail, identifier, title};
-use super::{Process, Session, Status, Usage, models::Model};
+use super::{Answer, Ask, Kind, Process, Session, Status, Usage, models::Model};
 
 struct Agent {
     io: Process,
@@ -129,7 +129,7 @@ impl Agent {
             }]),
             None => json!([]),
         };
-        let setup = self.setup(&session.cwd, servers).await?;
+        let setup = self.setup(session.folder(), servers).await?;
         let id = setup["sessionId"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -193,7 +193,20 @@ impl Agent {
             }))
             .await?;
         loop {
-            let mut frame = message(self.io.read_json().await?)?;
+            let next = match reply.as_deref_mut() {
+                Some(session) => tokio::select! {
+                    biased;
+                    Some((id, answer)) = session.answers.recv() => {
+                        for (_, request) in session.answered(&id, answer) {
+                            self.io.write_json(&permission(&request, answer)).await?;
+                        }
+                        continue;
+                    }
+                    frame = self.io.read_json() => frame?,
+                },
+                None => self.io.read_json().await?,
+            };
+            let mut frame = message(next)?;
             if frame.get("method").is_some() {
                 let target = reply.as_deref_mut().map(|s| (&params["sessionId"], s));
                 self.incoming(&frame, target).await?;
@@ -228,6 +241,24 @@ impl Agent {
         if let Some(id) = frame.get("id") {
             ensure!(id.is_string() || id.is_number(), "Invalid ACP request ID.");
             let response = if method == "session/request_permission" {
+                if let Some((_, session)) = target {
+                    let call = &frame["params"]["toolCall"];
+                    let kind = match call["kind"].as_str() {
+                        Some("execute") => Kind::Command,
+                        Some("edit" | "delete" | "move") => Kind::Files,
+                        Some("fetch") => Kind::Page,
+                        _ => Kind::Tool(call["title"].as_str().map_or("Tool".into(), title)),
+                    };
+                    if session.allows(&kind) {
+                        return self.io.write_json(&permission(frame, Answer::Once)).await;
+                    }
+                    let input = match &call["rawInput"] {
+                        Value::Null => &call["content"],
+                        input => input,
+                    };
+                    session.ask(Ask::new(&id.to_string(), kind, input), frame.clone());
+                    return Ok(());
+                }
                 json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": {"outcome": "cancelled"}}})
             } else {
                 json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})
@@ -260,6 +291,21 @@ impl Agent {
         }
         Ok(())
     }
+}
+
+/// Answers a permission request for this one call. Ink remembers [`Answer::Always`] itself, because
+/// an agent could keep it longer than the conversation.
+fn permission(request: &Value, answer: Answer) -> Value {
+    let kind = match answer {
+        Answer::Once | Answer::Always => "allow_once",
+        Answer::No => "reject_once",
+    };
+    let option = entries(&request["params"]["options"]).find(|option| option["kind"] == kind);
+    let outcome = match option {
+        Some(option) => json!({"outcome": "selected", "optionId": option["optionId"]}),
+        None => json!({"outcome": "cancelled"}),
+    };
+    json!({"jsonrpc": "2.0", "id": request["id"], "result": {"outcome": outcome}})
 }
 
 fn tool_call(session: &mut Session, update: &Value) {

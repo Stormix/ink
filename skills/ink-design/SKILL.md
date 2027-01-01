@@ -43,20 +43,8 @@ For icons, use the library ID and name from `Icons` or `search_icons`. Phosphor 
 | --- | --- |
 | `execute` (Code Mode, the default) | `get_state` to look, `search` for signatures, `execute` to read and edit, `capture` to see |
 | `apply` (granular tools) | `list_documents` and `get_document`, then `inspect`, `apply` and `edit_design`, `capture` |
-| `execute` whose edits wait for approval (**Ask to edit** in Ink's chat) | The same, but each edit is a proposal. See below |
 
 The guides use `execute`. Functions in their programs, such as `Update` and `Instantiate`, are commands of the same kind in `apply`, and `Design` is `edit_design`.
-
-With **Can edit** in Ink's chat you work like any other agent, and the guides apply as they are. With **Ask to edit**, the user accepts or rejects each proposal. These rules replace what the guides say about committing:
-
-- A proposal changes one page. It can add top-level frames, and add, change, move or remove layers inside existing ones. With `scope: "document"` the same program can add the variables, styles, recipes, components and images that those layers use.
-- It can't change or remove shared variables, styles or libraries that exist, delete or reorder top-level layers, add pages, or use `After`. Suggest **Can edit** when the task needs that. Skip names, reservations and pinned requests.
-- The result has a picture and `layout_issues`. `capture` with `proposal` set to its ID and a `node_id` shows part of it larger.
-- To correct it, send the complete edit again with `replaces` set to that ID, or `snippet_id` with `replacements` and `replaces`. The user keeps one draft instead of several.
-- Read `proposal.lint` for new and worsened findings. For the full comparison, run `return Call("lint", { proposal: id, proposal_version: version })` in a separate read using the draft's ID and version. Replacements compare against the original live design.
-- After `not_pending`, the draft may have been replaced, accepted or rejected. Read again. If the live design changed, send a fresh proposal without `replaces`.
-- If you got no picture, say that you have not seen the result.
-- A proposal with a new frame needs `direction` like any new design. The user sees it in the conversation, and Ink pins it to the frame when they accept.
 
 `you_can` says whether the user lets you `edit` or only `review`. With `review`, try ideas with `dry_run` and suggest them in a comment. Leave the document as it is.
 

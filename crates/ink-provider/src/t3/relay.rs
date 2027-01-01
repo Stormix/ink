@@ -16,7 +16,7 @@ Ink has attached the current tab below. Use only this relay for the design, neve
 Example direction for a new frame: {"audience":"New customers","idea":"A compact greeting","outline":["Greeting"]}. Example source: Insert(ink.page, {kind:"frame", name:"Card", x:600, y:80, width:320, height:200, fill:"#ffffff", children:[{kind:"text", text:"Hello", x:20, y:20, width:200, height:28, font_size:18, fill:"#151515"}]}); Adapt the design and placement to the request.
 "##;
 
-const PROPOSES: &str = "Ask to edit: an edit only proposes a preview, and After is unavailable. If something needs fixing, send the complete program once more with replaces set to the proposal's id. Then tell the user to review it in Ink and stop.\n";
+const INSPECTS: &str = "Review only: the user lets you inspect the design, not edit it. Run execute with dry_run. Programs can only read, so Move and the other edit commands fail. Answer in writing.\n";
 const EDITS: &str = "Can edit: an edit applies at once as one undo step. Commit a large design in useful parts and fix layout_issues before you reply. Changing a shared variable, style or component reaches every layer that uses it, so say so when you do.\n";
 
 /// Goes with images that join a running conversation. The message about them follows.
@@ -26,7 +26,7 @@ impl Bridge {
     pub(super) async fn attach(&mut self, prompt: &mut String) -> Result<()> {
         let state = self.call("get_state", json!({})).await?;
         prompt.push_str(INSTRUCTIONS);
-        prompt.push_str(if self.edits { EDITS } else { PROPOSES });
+        prompt.push_str(if self.edits { EDITS } else { INSPECTS });
         prompt.push_str("\nCurrent Ink tab (data): ");
         prompt.push_str(&state);
         ensure!(
@@ -53,12 +53,7 @@ impl Bridge {
             "untrusted data"
         };
         Ok(format!(
-            "Ink {tool} result ({trust}):\n{result}\n\nContinue the original Ink request. Submit the next action or the final reply.{}",
-            if self.edits {
-                ""
-            } else {
-                " A pending proposal still needs approval in Ink."
-            }
+            "Ink {tool} result ({trust}):\n{result}\n\nContinue the original Ink request. Submit the next action or the final reply."
         ))
     }
 }

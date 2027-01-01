@@ -1,7 +1,5 @@
 use super::{
-    Delivery, Run, Thread, agent_menu,
-    change::Decision,
-    panel,
+    Delivery, Run, Thread, agent_menu, panel,
     picker::{self, Page, Picker},
     team,
 };
@@ -81,6 +79,12 @@ pub(super) fn open(s: &mut Ink, destination: Provider, tx: &mut Tx) {
     };
     if thread.sending() || thread.parent.is_some() {
         return;
+    }
+    if !thread.restored && thread.can_continue(&destination) && waiting(thread).is_none() {
+        let thread = &mut s.chat.threads[0];
+        thread.end_session("Model changed");
+        thread.provider = destination;
+        return agent_menu::close(s, tx);
     }
     let mut context = summary(thread);
     if thread.scope(&s.access) != team::Access::Off
@@ -196,13 +200,41 @@ fn confirm(s: &mut Ink, tx: &mut Tx) {
 }
 
 impl Thread {
+    /// Whether the next message reaches an agent that knows this conversation.
+    pub(super) fn continues(&self) -> bool {
+        self.can_continue(&self.provider)
+    }
+
+    /// The same with another model of the program, or `provider` itself.
+    pub(super) fn can_continue(&self, provider: &Provider) -> bool {
+        match &self.run {
+            Run::Ready(connection) | Run::Sending(connection) => {
+                connection.past().is_some_and(|past| past.fits(provider))
+            }
+            _ => self.past.as_ref().is_some_and(|past| past.fits(provider)),
+        }
+    }
+
+    /// Lets go of the connection, but not of what was said over it.
+    pub(super) fn part(&mut self, next: Run) {
+        if let Run::Ready(connection) | Run::Sending(connection) =
+            std::mem::replace(&mut self.run, next)
+        {
+            self.past = connection.past();
+        }
+        self.grant = None;
+        self.live.clear();
+        self.asks.clear();
+    }
+
     pub(super) fn end_session(&mut self, reason: &'static str) {
-        self.expire_previews();
         if self.sending() {
             self.stop();
             return;
         }
-        if let Some(last) = self.turns.last_mut()
+        let continues = !self.restored && self.continues();
+        if !continues
+            && let Some(last) = self.turns.last_mut()
             && last.ended.is_none()
         {
             last.ended = Some(
@@ -215,34 +247,15 @@ impl Thread {
                 .into(),
             );
         }
-        self.grant = None;
-        self.run = Run::New;
-        self.live.clear();
+        self.part(Run::New);
         if let Some(item) = &mut self.queued {
             item.delivery = Delivery::Paused;
         }
-        self.guided = false;
+        self.guided &= continues;
         self.sent = None;
         self.status = None;
         if !self.restored {
             self.error = None;
-        }
-    }
-
-    pub(super) fn pending_previews(&self) -> bool {
-        self.turns
-            .iter()
-            .flat_map(|turn| &turn.changes)
-            .any(|change| matches!(change.decision, Decision::Pending))
-    }
-
-    pub(super) fn expire_previews(&mut self) {
-        for change in self.turns.iter_mut().flat_map(|turn| &mut turn.changes) {
-            if matches!(change.decision, Decision::Pending) {
-                change.decision = Decision::Failed(
-                    t("The previous session ended. Ask for a new preview.").into(),
-                );
-            }
         }
     }
 }
@@ -338,7 +351,6 @@ pub(super) fn view(s: &Ink, thread: &Thread, review: &Review) -> El {
         .key(FIELD);
     let missing = !available(s, destination);
     let blocked = waiting(thread);
-    let pending = thread.pending_previews();
     let hint = if missing {
         "This model is unavailable. Choose another model to continue."
     } else if let Some(reason) = blocked {
@@ -376,14 +388,7 @@ pub(super) fn view(s: &Ink, thread: &Thread, review: &Review) -> El {
                 .color(k.c.text_muted)
                 .mt(8.)
                 .wrap(),
-        )
-        .children(pending.then(|| {
-            text(t("Switching models will discard pending previews."))
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .mt(8.)
-                .wrap()
-        }));
+        );
     let apply = if missing {
         "Choose model"
     } else if destination == &thread.provider {
@@ -417,7 +422,7 @@ pub(super) fn view(s: &Ink, thread: &Thread, review: &Review) -> El {
     col()
         .key("chat/handoff")
         .w_full()
-        .h(panel::menu_height(s, if pending { 318. } else { 278. }))
+        .h(panel::menu_height(s, 278.))
         .min_h(0.)
         .shrink()
         .child(head)

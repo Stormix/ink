@@ -127,8 +127,7 @@ return made.proof.findings;
 
 Keep `detail` as it is, unless the user wants a lighter version for slow devices. `Call("list_shader_costs", { node_id: id, measure: true })` has the estimate for `full`, `balanced` and `light` in `details`, and the time on this computer in `cost.measured`. Say which of the two you quote. Set `detail` beside `pen`, then `capture` the layer, because fine patterns and text under an effect get softer.
 
-- In a chat with **Ask to edit**, this proposes the edit. The user sees the frames and findings in **Review** and accepts or rejects it. If `proposal.shader.findings` has something you did not intend, say so.
-- In another harness, the edit goes straight into the design. Show the user the sheet or describe it first, unless they already asked you to apply it.
+- With edit access, the edit goes straight into the design. Show the user the sheet or describe it first, unless they already asked you to apply it.
 - With review access, use `dry_run` and describe the result.
 
 After the edit is in the design, `capture` the layer with `at_ms: [0, 1500, 3000]`. Check that text over it stays readable at every moment. Finish by naming the settings the user can adjust and say that Alt+P plays the page.

@@ -16,7 +16,7 @@
       "panel": "changes-applied",
       "events": [],
       "anchors": {
-        "changes-applied-close": "chat/review-back/poster",
+        "changes-applied-close": "changes/close",
         "changes-applied-undo": "edit/420"
       }
     },
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "changes-applied-light/changes-applied-close": "chat/review-back/poster",
+        "changes-applied-light/changes-applied-close": "changes/close",
         "changes-applied-light/changes-applied-66/changes-applied-undo": "edit/420"
       }
     }

@@ -2,7 +2,7 @@
 
 You can message providers directly from Ink and work alongside external MCP clients at the same time. Choose programs you trust because they can send messages and design content to their providers.
 
-With Wet ink selected, open **Settings → Agents** in a design and choose **Stop everyone** to pause agent access to that design. Ink stops chat replies and team tasks, blocks agent reads and edits, and ends temporary grants and pending previews. You can keep editing. Other tabs keep their own access settings.
+With Wet ink selected, open **Settings → Agents** in a design and choose **Stop everyone** to pause agent access to that design. Ink stops chat replies and team tasks, blocks agent reads and edits, and ends temporary grants. You can keep editing. Other tabs keep their own access settings.
 
 Choose **Let them work** to resume. Standing permissions still apply. Send a new message to continue a stopped reply and grant temporary access again if needed. Closing the design ends the pause.
 
@@ -26,7 +26,9 @@ Choose **+** (New chat) beside the conversation tabs to open another chat and ke
 
 Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.
 
-After the first message, changing models opens **Review context**. Check the destination, edit the summary or choose **Clear** to leave out earlier messages. **Switch model** keeps the conversation and draft in place and ends the previous session. Pending previews expire. You can still edit or remove the summary before pressing **Send**. **Cancel** leaves the previous model selected and shares nothing.
+With Claude Code and Codex, changing the model or its reasoning keeps the whole conversation. Changing to another provider opens **Review context** instead. Check the destination, edit the summary or choose **Clear** to leave out earlier messages. **Switch model** keeps the conversation and draft in place and ends the previous session. You can still edit or remove the summary before pressing **Send**. **Cancel** leaves the previous model selected and shares nothing.
+
+Chat uses high reasoning with a model that offers it, until you choose another level.
 
 ### Keep chats on this device
 
@@ -42,12 +44,7 @@ Providers you enabled in T3 Code appear under **T3 Code** in the model picker wi
 
 Ink starts Claude and Codex providers itself, with the binary and home folder from T3’s settings. T3 Code doesn’t need to be open or connected. These chats work like those of a [standalone program](#use-a-standalone-program), with pictures from tools, direct canvas calls, steering for Claude and no limit on tool requests.
 
-Your hooks, plugins, skills, MCP servers and other settings in that home folder stay out of the chat. Codex still reads an `AGENTS.md` there, because it has no option to skip it. Each time the program starts, Ink reads only how to connect:
-
-- **Claude**: entries of `env` in `settings.json` that name the server, the login or the network route. Those are `ANTHROPIC_*`, `AWS_*`, `VERTEX_REGION_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_SKIP_*_AUTH`, `CLAUDE_CODE_CLIENT_*`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLOUD_ML_REGION`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_APPLICATION_CREDENTIALS`, `NODE_EXTRA_CA_CERTS` and the usual proxy variables.
-- **Codex**: `model_provider`, that provider’s entry in `model_providers`, and the settings for its server addresses and sign-in method in `config.toml`. Codex reads `auth.json` itself.
-
-Logins go to the program in its environment. Ink keeps them out of arguments and its own settings, and replaces the ones it passed on if the program prints them.
+The chat has [the tools and settings](#what-the-agent-works-with) of that home folder. Logins in its settings go to the program in its environment. Ink keeps them out of arguments and its own settings, and replaces the ones it passed on if the program prints them.
 
 The picker says why a provider goes through T3 Code instead. Ink can’t start OpenCode, Cursor and other kinds of program from T3 yet. It also leaves a provider to T3 Code when its program or home folder is missing, when T3 Code adds launch arguments or environment variables or manages the login, or when the settings sign in with a command.
 
@@ -55,7 +52,7 @@ The picker says why a provider goes through T3 Code instead. Ink can’t start O
 
 1. Start T3 Code. Choose the provider in Ink, then search for a model.
 2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
-3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Review canvas proposals in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
+3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
 
 Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. **Chat only** leaves the canvas private. When you share a tab, Ink sends a summary and relays text results from the local adapter to the same Scratch thread. T3 retains this data. Tools you configured separately in T3 may have their own access to Ink.
 
@@ -71,9 +68,9 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 | Provider | Program | How messages travel |
 | --- | --- | --- |
-| Codex | `codex` | `exec --json` returns completed messages. Follow-ups resume the specific thread. Use a version that supports `--ignore-user-config`. |
-| Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
-| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. The catalog includes OpenCode (`opencode acp`), Gemini CLI (`gemini --acp`) and GitHub Copilot CLI (`copilot --acp`). Ink declines interactive permission requests. |
+| Codex | `codex` | `exec --json` returns completed messages. Follow-ups resume the specific thread. |
+| Claude Code | `claude` | Print mode streams text. One program answers the whole conversation. |
+| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. The catalog includes OpenCode (`opencode acp`), Gemini CLI (`gemini --acp`) and GitHub Copilot CLI (`copilot --acp`). Ink shows its permission requests in the chat. |
 
 **Check models** starts the chosen program without sending a message. A successful check means the program can list models. You may still need to sign in or grant canvas access.
 
@@ -89,24 +86,33 @@ Scroll up to read earlier messages and choose **Latest** to return to the reply.
 
 To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
-**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Hiding the panel keeps the conversation. Closing the design clears its chats unless you [turned on local history](#keep-chats-on-this-device).
+**Stop** ends the reply and leaves the part you have visible. With Claude Code and Codex, your next message continues the same conversation. Other providers start a new one. Claude Code also closes after 10 minutes without a message, and your next message continues from there. **Retry** sends the last prompt again. Hiding the panel keeps the conversation. Closing the design clears its chats unless you [turned on local history](#keep-chats-on-this-device).
+
+### What the agent works with
+
+Claude Code and Codex start the way you set them up. They have their own tools, such as files, a shell, web search and subagents, and your skills, plugins, hooks, MCP servers and standing instructions. If the design is in a Git repository you trust, they work in that repository and can read its content, components and tokens. Otherwise they get an empty folder.
+
+Claude Code asks before it does something your settings don’t allow. The question appears in the chat with the exact command, file or address. **Allow once** lets it go ahead, **Always allow** covers everything of that kind until the chat ends, and **Don’t allow** tells the agent to continue without it. To stop being asked, add a rule to Claude Code’s own settings. Codex has no questions in this mode and stays inside the sandbox from your `config.toml`. An ACP program asks in the chat too.
+
+A repository can run programs through its agent settings, hooks and Git configuration, and a design can come with a repository from someone else. So chat only works in a repository you already trust. To trust one, open it once in Claude Code or Codex, accept the question about trust and start a new chat.
+
+If your settings already connect the program to Ink as `ink`, the chat uses its own connection to this design instead. With **Chat only** that entry is off.
 
 ### Canvas tools
 
-Choose **Canvas access** beside the message field to change what the provider can do in this tab. Ink keeps your chat and draft. Changing access stops any reply in progress and discards pending previews. Ink starts a new provider session with your next message. You can edit or remove the **Chat summary** of the last exchange before you send. The bundled `ink-mcp` adapter can reach only the design in this tab.
+Choose **Canvas access** beside the message field to change what the provider can do in this tab. Ink keeps your chat and draft. Changing access stops any reply in progress. With Claude Code and Codex the next message continues the same conversation. Other providers start a new session, and you can edit or remove the **Chat summary** of the last exchange before you send. The bundled `ink-mcp` adapter can reach only the design in this tab.
 
 | Access | What Ink shares or allows |
 | --- | --- |
-| **Can edit** | Everything an outside agent with edit access can do in this tab. Edits apply at once, and you can undo each one in History. |
-| **Ask to edit** (default with canvas tools) | Inspect the design and propose edits for your approval. |
+| **Can edit** (default) | Everything an outside agent with edit access can do in this tab. Edits apply at once, and you can undo each one in History. |
 | **Review only** | Inspect the design. Standalone programs can also take captures. |
 | **Chat only** | Your message, without canvas tools. |
 
 If you see **Limited by Agents**, follow the link to check the starting permission for a new chat or the current chat’s access to this design. Changing the window default affects only new agents. A chat you set to **Review only** stays read-only even when the window allows edits.
 
-From **Explore variations**, choose **Draft in Chat**. Your brief comes first, followed by the frame tag and directions. Reopening Explore for that frame lets you update the unsent draft in its original chat tab. Ink keeps the other tabs’ drafts. **Critique** asks for written feedback. **Propose** requests a separate preview for each direction. Ink checks access again when it sends the message.
+From **Explore variations**, choose **Draft in Chat**. Your brief comes first, followed by the frame tag and directions. Reopening Explore for that frame lets you update the unsent draft in its original chat tab. Ink keeps the other tabs’ drafts. **Critique** asks for written feedback. **Draw** puts a separate frame on the canvas for each direction. Ink checks access again when it sends the message.
 
-With **Ask to edit**, try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
+Try “Create two music player layouts beside my existing work, each in its own frame.” You can also start on an empty page.
 
 The message box shows what you have selected on the canvas, such as **Cover** or **3 layers**. The chip follows the selection, and Ink sends the names and identifiers with your message, so you can write “make this lighter”. It names up to 20 layers and tells the agent how many more there are. Point at the chip to read the names. Choose **×** to leave the selection out. The chip comes back when you select something else. A queued message keeps the selection it had when you queued it. The chip is not shown with **Chat only**, for layers you already tagged, or beside a brief for variations.
 
@@ -131,31 +137,19 @@ Click an image, or its name in the message box, to see it over the whole window.
 
 Claude Code, Codex and T3 Code accept images. An ACP program must report that it reads them. The selected model also needs image support. In a T3 Code conversation that shares the canvas, images after the first message take a short extra turn.
 
-Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode, including the home folders of T3 Code providers that Ink starts. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
+Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode, including the home folders of T3 Code providers that Ink starts. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Plugin skills are not listed, but Claude Code can still start them itself.
 
-With **Ask to edit** or **Can edit**, Ink adds its [design guide](../skills/ink-design/SKILL.md) to the first message of a conversation, about 10 KB, so new designs start from a chosen direction. You don't need to start `/skill:ink-design` yourself. The agent opens the other files of the guide when it needs them. Ink also [asks for that direction](#direction-for-a-new-design) with the first frame of a new design and records it on the frame.
+Ask for a skill that comes with Ink and the agent gets it without an install. To leave some out, open **Settings → Agents → Skills that come with Ink** and turn them off. The choice applies to new chats in Ink. Agents connected from outside keep them all.
 
-A new conversation with Claude Code opens at low reasoning effort until its first tool call, so the agent looks at the design before it thinks hard about it. From then on it uses the effort you chose. Codex, ACP agents and T3 Code keep one effort for the whole reply.
+With **Can edit**, Ink adds its [design guide](../skills/ink-design/SKILL.md) to the first message of a conversation, about 10 KB, so new designs start from a chosen direction. You don't need to start `/skill:ink-design` yourself. The agent opens the other files of the guide when it needs them. Turn off **ink-design** in settings to leave it out. Ink also [asks for that direction](#direction-for-a-new-design) with the first frame of a new design and records it on the frame.
 
-Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** also takes the canvas to the draft and fits it in view. The left panel shows the proposed design and, for edits to existing layers, the original alongside it. With the left panel hidden, the chat card folds so you can see the draft. Open it for the details.
+The agent draws on the canvas while you watch, and each of its edits is one undo step. **Stop**, closing the tab or choosing **Review** under **Agents** ends its edit access.
 
-A draft can add frames, and add, change, move or remove layers inside existing ones on the same page. It can also bring the variables, styles, components and images its layers use. **Review** lists these under **Also adds to this design**, and Accept adds everything as one undo step. A draft never changes or removes a shared variable, style or library that exists, and never deletes a top-level layer, because its picture would not show what else that affects. Choose **Can edit** for such work.
+With Claude Code, a design appears while the agent is still writing it. Ink runs the part of the program that is complete on a copy of the design and shows a picture of the result, titled **Drawing**, where the layers will be. A section shows as soon as it is whole. The design itself is unchanged until the program has run, so Layers, History, saves and other agents see none of it. Then the layers take the picture's place as one undo step. If the program fails, the picture goes and nothing is left.
 
-With **Can edit**, the agent draws on the canvas while you watch. **Stop**, closing the tab or choosing **Review** under **Agents** ends its edit access. New chats start with the last of these two roles you chose.
+Keep editing meanwhile. The picture follows your changes. If you change a layer that the program changes too, the program stops with a [conflict](#conflicts) and your change stays. Codex, ACP agents and T3 Code hand over a program only when it is complete, so their work appears when it runs. So does the work of an agent connected from outside, because a harness sends Ink complete calls only.
 
-With Claude Code, a design appears while the agent is still writing it. Ink runs the part of the program that is complete on a copy of the design and shows a picture of the result, titled **Drawing**, where the layers will be. A section shows as soon as it is whole. The design itself is unchanged until the program has run, so Layers, History, saves and other agents see none of it. Then the layers take the picture's place as one undo step, or a draft does with **Ask to edit**. If the program fails, the picture goes and nothing is left.
-
-Keep editing meanwhile. The picture follows your changes. With **Can edit**, if you change a layer that the program changes too, the program stops with a [conflict](#conflicts) and your change stays. Codex, ACP agents and T3 Code hand over a program only when it is complete, so their work appears when it runs. So does the work of an agent connected from outside, because a harness sends Ink complete calls only.
-
-Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
-
-The agent gets a picture of its own draft and can look closer with `capture`. When it corrects a draft, the new version takes the place of the old one, also while you review it. Accept and Reject only act on the version you see. In a T3 Code conversation the agent gets layout problems but no picture.
-
-You can keep working between approvals. If the design changes, ask for a fresh preview. An edit on another page can affect the draft through a shared component or a prototype link.
-
-A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged. To correct one, send the complete edit again with `replaces` set to its ID. `capture` with `proposal` draws it. Both arguments exist only in Ink's chat.
-
-These settings govern the adapter Ink provides. A local program can have other tools or connections of its own. Ink launches it in a temporary directory. Codex runs with a read-only shell sandbox and skips user configuration. Claude Code runs with built-in tools disabled and strict MCP configuration. An ACP program controls its own tools and may require separate setup.
+In a T3 Code conversation the agent gets layout problems but no picture of its work.
 
 ### Dictate a message
 
@@ -184,14 +178,14 @@ Edit the summary to choose what to send to the next provider. Ink keeps recovery
 
 ### Run a team
 
-For a design with two reviews, ask the lead for a proposal followed by component and accessibility checks. The lead can add `"reviews":{"components":"provider-id","accessibility":"provider-id"}` to a task with `"access":"propose"`. Ink shows the configured providers and both read-only tasks before you start. A reviewer can report that no change is needed after inspecting the design. You still decide which proposals to accept.
+For a design with two reviews, ask the lead for a new frame followed by component and accessibility checks. The lead can add `"reviews":{"components":"provider-id","accessibility":"provider-id"}` to a task with `"access":"edit"`. Ink shows the configured providers and both read-only tasks before you start. A reviewer can report that no change is needed after inspecting the design.
 
 
-Turn on **Plan** and describe the work. A lead that goes through T3 Code can propose any provider from T3 Code. Tasks for the ones that go through it too get their own supervised Scratch threads. A lead whose program Ink starts can propose other providers that Ink starts. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, type **@Cover** and choose the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
+Turn on **Plan** and describe the work. A lead that goes through T3 Code can propose any provider from T3 Code. Tasks for the ones that go through it too get their own supervised Scratch threads. A lead whose program Ink starts can propose other providers that Ink starts. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, type **@Cover**, choose the Player cover and ask “Have Pixel try a cobalt fill. Then have Glyph check the artwork for contrast.”
 
-Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Canvas edits still need your approval.
+Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Agents with **Can edit** change the canvas at once.
 
-Independent tasks run together. Agents with canvas access get the tagged layer references. A task that depends on another receives its result. A reviewer inspects one pending preview per conversation. If a design task produces three previews, Ink queues three reviews. Replacing a preview invalidates the review of that version. Retry the affected review to keep earlier results. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
+Independent tasks run together. Agents with canvas access get the tagged layer references. A task that depends on another receives its result. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
 
 Stop one task or the whole plan. Retrying an unchanged task keeps completed results and needs no new approval. Review the team again if a provider or its access changes.
 
@@ -272,11 +266,11 @@ To try it on copies first, set `INK_CONNECT_HOME` to a folder that holds them wh
 
 Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Choose **Agents → Defaults and files** to set access for new agents, allow a folder for copies or grant read access to a library file. These settings last until you close the window.
 
-Open **Agents** in the design you want to share. **Review** lets the agent read and comment. **Edit** also lets it change and save this design. Choose **Access… → Use window default** to apply the current default here. These choices leave the agent’s permissions in other designs alone. A chat with **Ask to edit** still needs your approval for each draft.
+Open **Agents** in the design you want to share. **Review** lets the agent read and comment. **Edit** also lets it change and save this design. Choose **Access… → Use window default** to apply the current default here. These choices leave the agent’s permissions in other designs alone.
 
 For temporary access, open **Access…**, find the current design or an assigned variation and choose 15 minutes, 1 hour, 4 hours or until disconnect. **Temporary access replaces all of that session’s other edit permissions.** The agent can edit only the chosen design or variation, even when you switch tabs. Choose **Revoke** to end it early. When access ends, the agent returns to **Review** everywhere.
 
-An agent keeps the default it received when it first joined the window. Changing that default or reconnecting the same session won’t give it more access. When an outside session’s last connection to a design closes, an explicit **Edit** choice there returns to **Review**. An existing **Review** choice stays in place. A fresh session gets the current default. Ink’s own chat keeps its conversation and pending proposal across a program reconnect.
+An agent keeps the default it received when it first joined the window. Changing that default or reconnecting the same session won’t give it more access. When an outside session’s last connection to a design closes, an explicit **Edit** choice there returns to **Review**. An existing **Review** choice stays in place. A fresh session gets the current default. Ink’s own chat keeps its conversation across a program reconnect.
 
 ### Agent names
 
@@ -324,6 +318,7 @@ For Claude Code: `claude mcp add ink -- C:\path\to\ink\target\debug\ink-mcp.exe`
 | Option | Program | Effect |
 | --- | --- | --- |
 | `--name NAME` | `ink-mcp` | Set the display name for this connection. The designer can override it in the Agents menu. |
+| `--without-skill NAME` | `ink-mcp` | A skill that comes with Ink to leave out. Repeat it for more. |
 | `--tools code\|granular` | `ink-mcp` | Which tools the harness sees. `code`, the default, has five and runs programs. `granular` has one for each operation. |
 | `--pipe GROUP` | both | Only connect programs started with the same group. The default is `ink`, which the app uses. |
 | `--only-pipe ADDRESS` | `ink-mcp` | Within that group, discover only the exact address returned by `Server::pipe()`. Chat uses this to target one open tab. |
@@ -399,7 +394,7 @@ Tools for documents need a `document_id` from `list_documents`.
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
 | `check_shader` | Compile GLSL, get the line at fault or its settings, and draw a draft alone or on its layer at several moments without changing the design. See [Write a shader with an agent](appearance.md#write-a-shader-with-an-agent) |
 | `list_shader_costs` | What each shader on a layer costs, as an estimate from its code and as time measured on this computer. See [Cost and lighter versions](appearance.md#cost-and-lighter-versions) |
-| `lint` | [Check a design](#check-a-design) or review what changed in a chat proposal |
+| `lint` | [Check a design](#check-a-design) |
 | `check_motion` | Measure the contrast of text over moving backgrounds, flashing, and motion to reduce, with the layers and times. See [Check contrast, flashing and reduced motion](motion.md#check-contrast-flashing-and-reduced-motion) |
 | `export_effect` | A shader fill, stroke or effect as [code for the web, React Native, SwiftUI and Android](export.md#effects-as-code), or what keeps it from being exported |
 | `begin_task`, `task_preview` | Start a task or list the edits and layers in one of your tasks |
@@ -454,8 +449,6 @@ For spacing, Ink uses length variables named for space, spacing, padding or gaps
 ```
 
 The report includes the document revision, `findings` and `coverage`. Each finding names a stable `rule`, a layer or instance path in `id`, a property, a theme and any affected interaction. For example, `layout.overflow` reports how far a layer extends past its frame. A check's `skipped` field explains any gaps in coverage. A suggested `fix` leaves the design unchanged.
-
-In **Ask to edit**, use `proposal` with the draft ID and `proposal_version` with its `version` to read that exact draft. A chat reviewing the draft gets this report automatically when it calls `lint`. Drafts always check the whole design, so omit `roots` and `starts`. Ink lists `new` and `worsened` findings first, then `existing` and `resolved` ones. Replacements keep the first draft's baseline. If the live design changes, read it again and send a fresh proposal without `replaces`.
 
 ### Capture the selection and layout issues
 
@@ -569,12 +562,11 @@ An edit that adds a top-level frame starts a new design. Through `execute`, `app
 }
 ```
 
-`audience`, `idea` and `outline` are required and `system` is optional. Ink pins the direction to the new frame as a comment that starts with `Direction:` and returns its `id` under `direction`. History lists it as “Record direction”. A signpost beside the frame’s name [shows it on the canvas](desktop.md#design-directions). With **Ask to edit** it shows in the conversation.
+`audience`, `idea` and `outline` are required and `system` is optional. Ink pins the direction to the new frame as a comment that starts with `Direction:` and returns its `id` under `direction`. History lists it as “Record direction”. A signpost beside the frame’s name [shows it on the canvas](desktop.md#design-directions).
 
 - **More frames of that design.** `"direction": { "follows": "<id>" }` keeps to a recorded direction and adds no comment. Ink notes the new frames on the direction, as “Follow direction” in History, and gives each a pin that leads back to it. When one edit adds several frames with a new direction, the first gets the direction and the others follow it. `get_state` and `get_document` list the open ones under `directions`, with the frame, the author and the text, so a later turn or another agent can keep to it.
 - **Your own direction.** A comment you pin to a frame that starts with `Direction:` counts too, and resolving it retires it.
 - **No direction needed.** Edits inside existing frames, new components, dry runs, imported web pages and agents you limit to review, which cannot edit at all.
-- **Ask to edit in Ink's chat.** The proposal needs the direction. It shows in the conversation with the draft, and Ink pins it when you accept.
 
 Recording or following a direction is a step of its own in History, after the design. The agent's `undo` still reverses the design first.
 

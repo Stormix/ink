@@ -8,101 +8,19 @@ use selection::Selection;
 #[path = "../../../../crates/ink-desktop/src/requests/changes/values.rs"]
 mod values;
 
-#[path = "../../../../crates/ink-desktop/src/requests/changes/warnings.rs"]
-mod warnings;
-
-#[tear_pbt::test]
-fn text_warning_requires_more_than_three_by_two_pixels(dx: u8, dy: u8) {
-    let a = ink_model::Rect {
-        x: 0.,
-        y: 0.,
-        width: 10.,
-        height: 10.,
-    };
-    let b = ink_model::Rect {
-        x: f32::from(dx),
-        y: f32::from(dy),
-        ..a
-    };
-    prop_assert_eq!(warnings::overlaps(a, b), dx < 7 && dy < 8);
-    prop_assert_eq!(warnings::overlaps(b, a), dx < 7 && dy < 8);
-}
-
 #[test]
-fn text_overlap_shortcut_rechecks_the_exact_subset() {
-    let mut doc = document();
-    let words = doc.nodes.get_mut("words").unwrap();
-    words.text = "Ink".into();
-    words.width = 100.;
-    words.height = 40.;
-    words.font_size = 24.;
-    words.fill = Some(ink_model::Fill::Solid {
-        color: "#171717".into(),
-    });
-    let mut second = words.clone();
-    second.id = "second".into();
-    second.name = "Caption".into();
-    second.x = 200.;
-    doc.roots.push(second.id.clone());
-    doc.nodes.insert(second.id.clone(), second);
-    let engine = Engine::new(doc).unwrap();
-    let edit = batch(
-        "clash".into(),
-        0,
-        vec![
-            update("second", json!({"x": 0})),
-            update("inner", json!({"name": "Separate"})),
-        ],
-    );
-    let (set, _) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
-    let preview = engine
-        .preview_changes(&set, &["second".into(), "inner".into()])
-        .unwrap();
-    let before = ink_scene::resolve(preview.before());
-    let after = ink_scene::resolve(preview.after());
-    let warning = warnings::check(
-        &preview,
-        &set,
-        &Default::default(),
-        [&before, &after],
-        DEFAULT_PAGE,
-        |ids| engine.preview_changes(&set, ids).ok(),
-    )
-    .unwrap();
-    assert!(warning.message.contains("Caption"));
-    let fix = warning.shortcut.unwrap();
-    assert_eq!(fix.id, "second");
-    assert_eq!(fix.label, "Keep my Caption");
-    let invalid = warnings::check(
-        &preview,
-        &set,
-        &Default::default(),
-        [&before, &after],
-        DEFAULT_PAGE,
-        |_| Some(preview.clone()),
-    )
-    .unwrap();
-    assert!(invalid.shortcut.is_none());
-    assert_eq!(engine.document().revision, 0);
-}
-
-#[tear_pbt::test]
-fn layout_review_shows_only_the_alignment_that_changed(live: bool) {
+fn layout_review_shows_only_the_alignment_that_changed() {
     let mut engine = Engine::new(document()).unwrap();
     let edit = batch(
         "align".into(),
         0,
         vec![update("inner", json!({"layout":{"justify":"center"}}))],
     );
-    let set = if live {
-        engine.apply(edit).unwrap();
-        engine.edit_changes(1).unwrap()
-    } else {
-        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
-    };
+    engine.apply(edit).unwrap();
+    let set = engine.edit_changes(1).unwrap();
     let layer = set.layers().find(|row| row.id == "inner").unwrap();
-    prop_assert_eq!(values::summary(layer), "Alignment changed");
-    prop_assert_eq!(
+    assert_eq!(values::summary(layer), "Alignment changed");
+    assert_eq!(
         values::details(&layer.properties[0]),
         vec!["Justify content   Start → Center"]
     );
@@ -145,48 +63,7 @@ fn replacement_undo_requires_the_same_name_and_location(same_name: bool, same_pa
 }
 
 #[tear_pbt::test]
-fn matching_edits_can_be_taken_together_or_individually(value: u8, pick_first: bool) {
-    let mut engine = Engine::new(document()).unwrap();
-    let edit = batch(
-        "grouped".into(),
-        0,
-        vec![
-            update("inner", json!({"rotation": u32::from(value) + 1})),
-            update("words", json!({"rotation": u32::from(value) + 1})),
-            update("outer", json!({"name": "Separate"})),
-        ],
-    );
-    let (changes, _) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
-    let mut choices = Selection::new(&changes, None);
-    let parts = choices.parts(&changes);
-    prop_assert_eq!(parts.len(), 2);
-    let pair = parts.iter().find(|p| p.len() == 2).unwrap();
-    prop_assert!(choices.toggle_part(pair));
-    prop_assert_eq!(choices.ids(), vec!["outer".to_owned()]);
-    let id = &pair[usize::from(pick_first)];
-    prop_assert!(choices.toggle(id));
-    let partial = engine.preview_changes(&changes, &choices.ids()).unwrap();
-    prop_assert_eq!(partial.selected().len(), 2);
-    prop_assert!(partial.selected().contains(id));
-    prop_assert!(choices.toggle_part(pair));
-    prop_assert_eq!(choices.selected.len(), 3);
-    prop_assert!(choices.toggle_part(&["outer".into()]));
-    let preview = engine.preview_changes(&changes, &choices.ids()).unwrap();
-    prop_assert_eq!(preview.selected(), pair.as_slice());
-    engine
-        .apply_changes("editor", "grouped", &preview, false, None)
-        .unwrap();
-    prop_assert_eq!(engine.history().count(), 1);
-    prop_assert_eq!(
-        &engine.document().nodes["outer"],
-        &document().nodes["outer"]
-    );
-    engine.undo("editor", "undo", None, false).unwrap();
-    prop_assert_eq!(engine.document(), &at(&document(), 2));
-}
-
-#[tear_pbt::test]
-fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value: u8) {
+fn a_conflict_blocks_the_required_group_but_not_its_neighbors(value: u8) {
     let mut engine = Engine::new(document()).unwrap();
     let create = |id: &str, parent: &str| Command::Create {
         node: Node {
@@ -207,43 +84,22 @@ fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value:
             update("words", json!({"name":"New title"})),
         ],
     );
-    let set = if live {
-        engine.apply(edit).unwrap();
-        engine.edit_changes(1).unwrap()
-    } else {
-        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
-    };
+    engine.apply(edit).unwrap();
+    let set = engine.edit_changes(1).unwrap();
     let mut choices = Selection::new(&set, None);
-    let parts = choices.parts(&set);
-    prop_assert_eq!(parts.len(), 2);
-    let linked = parts.iter().find(|part| part.len() == 2).unwrap();
-    prop_assert!(choices.toggle_part(linked));
-    prop_assert_eq!(choices.checked("art"), live);
-    prop_assert_eq!(choices.checked("card"), live);
-    prop_assert!(choices.toggle_part(linked));
-    if live {
-        prop_assert!(choices.toggle("art"));
-        prop_assert!(choices.toggle("words"));
-    }
+    prop_assert!(choices.toggle("art"));
+    prop_assert!(choices.toggle("card"));
+    prop_assert!(choices.toggle("words"));
     let all_ids = choices.ids();
     let all = engine.preview_changes(&set, &all_ids).unwrap();
     prop_assert_eq!(all.selected(), all_ids.as_slice());
-    if live {
-        apply(
-            &mut engine,
-            "later",
-            update("art", json!({"x":u32::from(value) + 1})),
-        );
-    } else {
-        apply(
-            &mut engine,
-            "layout",
-            update("outer", json!({"layout":{"direction":"row"}})),
-        );
-    }
+    apply(
+        &mut engine,
+        "later",
+        update("art", json!({"x":u32::from(value) + 1})),
+    );
     let fresh = engine.refresh_changes(&set).unwrap();
     let mut choices = Selection::new(&fresh, Some(&choices));
-    prop_assert!(!choices.toggle_part(linked));
     for id in ["card", "art"] {
         prop_assert!(choices.blocked.contains(id));
         prop_assert!(!choices.checked(id));
@@ -267,26 +123,21 @@ fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value:
 }
 
 #[tear_pbt::test]
-fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
+fn checking_a_layer_only_previews_the_current_decision(value: u8) {
     let mut engine = Engine::new(document()).unwrap();
     let edit = batch(
         "review".into(),
         0,
         vec![
             update("inner", json!({"x": u32::from(value) + 1})),
-            update("words", json!({"name": "Proposed"})),
+            update("words", json!({"name": "Changed"})),
         ],
     );
-    let set = if live {
-        engine.apply(edit).unwrap();
-        engine.edit_changes(1).unwrap()
-    } else {
-        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
-    };
+    engine.apply(edit).unwrap();
+    let set = engine.edit_changes(1).unwrap();
     let mut choices = Selection::new(&set, None);
-    prop_assert_eq!(choices.checked("inner"), !live);
-    prop_assert_eq!(choices.checked("words"), !live);
-    prop_assert!(choices.toggle(if live { "inner" } else { "words" }));
+    prop_assert!(!choices.checked("inner") && !choices.checked("words"));
+    prop_assert!(choices.toggle("inner"));
     prop_assert!(choices.checked("inner"));
     prop_assert!(!choices.checked("words"));
     let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
@@ -295,13 +146,7 @@ fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
     apply(&mut engine, "unrelated", update("inner", json!({"y": 17})));
     prop_assert!(
         engine
-            .apply_changes(
-                "editor",
-                if live { "stale" } else { "review" },
-                &preview,
-                false,
-                None
-            )
+            .apply_changes("editor", "stale", &preview, false, None)
             .is_err()
     );
     let set = engine.refresh_changes(&set).unwrap();
@@ -322,109 +167,13 @@ fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
     let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
     let before = engine.shared_document();
     let applied = engine
-        .apply_changes(
-            "editor",
-            if live { "revert" } else { "review" },
-            &preview,
-            false,
-            None,
-        )
+        .apply_changes("editor", "revert", &preview, false, None)
         .unwrap();
     prop_assert_eq!(engine.document().nodes["inner"].x, 400.);
     engine
         .undo("editor", "restore", Some(applied.revision), false)
         .unwrap();
     prop_assert_eq!(engine.document(), &at(&before, before.revision + 2));
-}
-
-#[tear_pbt::test]
-fn a_changed_layout_blocks_its_own_rows_only(value: u8, add_child: bool) {
-    let mut engine = Engine::new(document()).unwrap();
-    let child = if add_child {
-        Command::Create {
-            node: Node {
-                id: "new".into(),
-                name: "New layer".into(),
-                ..Node::default()
-            },
-            parent: Some("outer".into()),
-            index: None,
-        }
-    } else {
-        update("inner", json!({"x": u32::from(value) + 1}))
-    };
-    let edit = batch(
-        "move".into(),
-        0,
-        vec![child, update("words", json!({"name":"New title"}))],
-    );
-    let (changes, _) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
-    apply(
-        &mut engine,
-        "layout",
-        update("outer", json!({"layout":{"direction":"row"}})),
-    );
-    let changes = engine.refresh_changes(&changes).unwrap();
-    let id = if add_child { "new" } else { "inner" };
-    let blocked = changes.layers().find(|row| row.id == id).unwrap();
-    prop_assert!(
-        blocked
-            .conflicts
-            .iter()
-            .any(|c| c.id == "outer" && c.field == "layout")
-    );
-    prop_assert!(engine.preview_changes(&changes, &[id.into()]).is_err());
-    let preview = engine.preview_changes(&changes, &["words".into()]).unwrap();
-    let before = engine.shared_document();
-    engine
-        .apply_changes("editor", "move", &preview, false, None)
-        .unwrap();
-    prop_assert_eq!(&engine.document().nodes["outer"], &before.nodes["outer"]);
-    prop_assert_eq!(engine.document().nodes["words"].name.as_str(), "New title");
-    prop_assert!(!engine.document().nodes.contains_key("new"));
-    prop_assert_eq!(engine.document().nodes["inner"].x, 0.);
-}
-
-#[tear_pbt::test]
-fn taking_every_layer_matches_the_batch_and_a_subset_is_one_edit(value: u8, first: bool) {
-    let mut engine = Engine::new(document()).unwrap();
-    let x = u32::from(value) + 1;
-    let edit = batch(
-        "draft".into(),
-        0,
-        vec![
-            update("inner", json!({"x": x})),
-            update("words", json!({"name": "New title"})),
-            update("inner", json!({"y": 17})),
-        ],
-    );
-    let (changes, view) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
-    let both = ["inner".into(), "words".into()];
-    let whole = engine.preview_changes(&changes, &both).unwrap();
-    let mut reference = Engine::new(document()).unwrap();
-    reference.apply(edit).unwrap();
-    prop_assert_eq!(whole.after().as_ref(), reference.document());
-    prop_assert_eq!(whole.after(), &view);
-    prop_assert_eq!(engine.document(), &document());
-    let picked = if first { "inner" } else { "words" };
-    let other = if first { "words" } else { "inner" };
-    let preview = engine.preview_changes(&changes, &[picked.into()]).unwrap();
-    let receipt = engine
-        .apply_changes("editor", "draft", &preview, false, None)
-        .unwrap();
-    prop_assert_eq!(receipt.affected, vec![picked.to_string()]);
-    prop_assert_eq!(engine.history().count(), 1);
-    prop_assert_eq!(&engine.document().nodes[picked], &view.nodes[picked]);
-    prop_assert_eq!(&engine.document().nodes[other], &document().nodes[other]);
-    prop_assert!(
-        engine
-            .apply_changes("editor", "draft", &whole, false, None)
-            .is_err()
-    );
-    engine.undo("editor", "undo", None, false).unwrap();
-    prop_assert_eq!(engine.document(), &at(&document(), 2));
-    engine.redo("editor", "redo", None, false).unwrap();
-    prop_assert_eq!(engine.document(), &at(preview.after(), 3));
 }
 
 #[tear_pbt::test]
@@ -592,34 +341,32 @@ fn child_selection_follows_the_frame_and_only_its_shared_values(value: u8) {
             update("words", json!({"design":{"bindings":{"fill":"other"}}})),
         ],
     );
-    let (changes, full) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
-    let mut choices = Selection::new(&changes, None);
-    prop_assert!(choices.toggle("card"));
-    prop_assert!(!choices.checked("art"));
-    prop_assert!(choices.toggle("art"));
-    prop_assert!(choices.checked("card"));
-    prop_assert!(choices.toggle("words"));
-    prop_assert_eq!(choices.ids(), vec!["art".to_owned(), "card".to_owned()]);
+    engine.apply(edit).unwrap();
+    let made = engine.shared_document();
+    let changes = engine.edit_changes(1).unwrap();
     let row = changes.layers().find(|r| r.id == "art").unwrap();
     prop_assert_eq!(row.kind, LayerKind::Created);
-    prop_assert!(row.dependencies.iter().any(|id| id == "card"));
     prop_assert!(
         row.shared
             .iter()
             .any(|name| name == "design.variables.base")
     );
-    let preview = engine.preview_changes(&changes, &["art".into()]).unwrap();
+    let mut choices = Selection::new(&changes, None);
+    prop_assert!(choices.toggle("card"));
+    prop_assert!(choices.checked("art"));
+    prop_assert!(!choices.checked("words"));
+    prop_assert_eq!(choices.ids(), vec!["art".to_owned(), "card".to_owned()]);
+    let preview = engine.preview_changes(&changes, &["card".into()]).unwrap();
     prop_assert_eq!(preview.selected(), &["art".to_owned(), "card".to_owned()]);
     engine
-        .apply_changes("editor", "frames", &preview, false, None)
+        .apply_changes("editor", "revert", &preview, false, None)
         .unwrap();
-    let taken = engine.document();
-    prop_assert_eq!(&taken.nodes["card"], &full.nodes["card"]);
-    prop_assert_eq!(&taken.nodes["art"], &full.nodes["art"]);
-    prop_assert_eq!(&taken.nodes["words"], &document().nodes["words"]);
-    prop_assert!(!taken.design.variables.contains_key("other"));
-    prop_assert_eq!(taken.design.variables.len(), 2);
-    prop_assert_eq!(taken.validate(), Ok(()));
-    engine.undo("editor", "restore", None, false).unwrap();
-    prop_assert_eq!(engine.document(), &at(&document(), 2));
+    let left = engine.document();
+    prop_assert!(!left.nodes.contains_key("card") && !left.nodes.contains_key("art"));
+    prop_assert_eq!(&left.nodes["words"], &made.nodes["words"]);
+    prop_assert!(left.design.variables.contains_key("other"));
+    prop_assert_eq!(left.design.variables.len(), 1);
+    prop_assert_eq!(left.validate(), Ok(()));
+    engine.undo("editor", "restore", Some(2), false).unwrap();
+    prop_assert_eq!(engine.document(), &at(&made, 3));
 }

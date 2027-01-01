@@ -270,16 +270,11 @@ fn model_choices_belong_to_the_conversation(id: u64, change_model: bool) {
     prop_assert!(original.same_connection(&selected));
     prop_assert!(original != selected);
     let providers = [original.clone(), provider("read")];
-    let mut plan = team::parse(&reply(), id, &providers, Access::Propose)
+    let mut plan = team::parse(&reply(), id, &providers, Access::Edit)
         .unwrap()
         .unwrap();
     prop_assert!(plan.approve(id));
-    prop_assert!(!plan.start(
-        0,
-        10,
-        &[selected.clone(), provider("read")],
-        Access::Propose
-    ));
+    prop_assert!(!plan.start(0, 10, &[selected.clone(), provider("read")], Access::Edit));
     selected.executable.push_str("-other");
     prop_assert!(!original.same_connection(&selected));
 }
@@ -288,7 +283,7 @@ fn reply() -> String {
     let plan = json!({
         "context": "Cover",
         "tasks": [
-            {"name":"Pixel","provider":"art","access":"propose","prompt":"Stage cobalt"},
+            {"name":"Pixel","provider":"art","access":"edit","prompt":"Stage cobalt"},
             {"name":"Copy","provider":"read","access":"off","prompt":"Check spelling"},
             {"name":"Glyph","provider":"read","access":"review","prompt":"Verify contrast","after":["Pixel","Copy"]}
         ]
@@ -299,7 +294,7 @@ fn reply() -> String {
 #[tear_pbt::test]
 fn retry_preserves_completed_siblings(id: u64, first: bool, cancel: bool) {
     let providers = [provider("art"), provider("read")];
-    let scope = Access::Propose;
+    let scope = Access::Edit;
     let mut plan = team::parse(&reply(), id, &providers, scope)
         .unwrap()
         .unwrap();
@@ -360,24 +355,24 @@ fn retry_preserves_completed_siblings(id: u64, first: bool, cancel: bool) {
 #[tear_pbt::test]
 fn restricted_child_needs_approval(id: u64) {
     let providers = [provider("art"), provider("read")];
-    let mut plan = team::parse(&reply(), id, &providers, Access::Propose)
+    let mut plan = team::parse(&reply(), id, &providers, Access::Edit)
         .unwrap()
         .unwrap();
     prop_assert!(plan.approve(id));
-    prop_assert!(plan.start(0, 10, &providers, Access::Propose));
+    prop_assert!(plan.start(0, 10, &providers, Access::Edit));
     plan.restrict(0, Access::Review);
     plan.finish(10, true);
-    plan.refresh(&providers, Access::Propose);
-    prop_assert!(!plan.start(0, 11, &providers, Access::Propose));
+    plan.refresh(&providers, Access::Edit);
+    prop_assert!(!plan.start(0, 11, &providers, Access::Edit));
     prop_assert!(plan.approve(id));
-    prop_assert!(plan.start(0, 11, &providers, Access::Propose));
+    prop_assert!(plan.start(0, 11, &providers, Access::Edit));
     prop_assert_eq!(plan.tasks[0].access, Access::Review);
 }
 
 #[tear_pbt::test]
 fn team_changes_require_new_approval(change: u8, id: u64) {
     let mut providers = vec![provider("art"), provider("read")];
-    let mut scope = Access::Propose;
+    let mut scope = Access::Edit;
     let mut plan = team::parse(&reply(), id, &providers, scope)
         .unwrap()
         .unwrap();
@@ -413,7 +408,7 @@ fn team_changes_require_new_approval(change: u8, id: u64) {
 
 #[tear_pbt::test]
 fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
-    let scope = [Access::Off, Access::Review, Access::Propose, Access::Edit][scope as usize % 4];
+    let scope = [Access::Off, Access::Review, Access::Edit][scope as usize % 3];
     let providers = [provider("art"), provider("read")];
     let instructions = team::instructions(&providers, scope);
     prop_assert!(!instructions.contains("private-"));
@@ -422,28 +417,26 @@ fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
     let plan = team::parse(&reply, 1, &providers, scope).unwrap().unwrap();
     prop_assert_eq!(plan.context, "Cover");
     prop_assert_eq!(&plan.tasks[0].prompt, "Stage cobalt");
-    prop_assert_eq!(plan.tasks[0].access, scope.min(Access::Propose));
+    prop_assert_eq!(plan.tasks[0].access, scope);
     prop_assert_eq!(plan.tasks[1].access, Access::Off);
     prop_assert_eq!(plan.tasks[2].access, scope.min(Access::Review));
-    let direct = reply.replace("\"propose\"", "\"edit\"");
-    let direct = team::parse(&direct, 1, &providers, scope).unwrap().unwrap();
-    prop_assert_eq!(direct.tasks[0].access, scope);
     let malformed = match invalid % 5 {
         0 => reply.replace("\"art\"", "\"unknown\""),
         1 => reply.replace("\"Glyph\"", "\"Copy\""),
         2 => reply.replace("[\"Pixel\",\"Copy\"]", "[\"Glyph\"]"),
-        3 => reply.replace("\"propose\"", "\"owner\""),
+        3 => reply.replace("\"edit\"", "\"owner\""),
         _ => reply.replace("\"context\"", "\"approved\":true,\"context\""),
     };
     prop_assert!(team::parse(&malformed, 1, &providers, scope).is_err());
 }
 
 #[tear_pbt::test]
-fn separate_review_grants(id: u64, replace: bool) {
+fn reviews_follow_the_edit(id: u64, delivered: bool) {
     let providers = [provider("art"), provider("read")];
-    let request = json!({"context":"Pricing","tasks":[{"name":"Cards","provider":"art","access":"propose","prompt":"Three alternatives","reviews":{"components":"read","accessibility":"art"}}]});
+    let request = json!({"context":"Pricing","tasks":[{"name":"Cards","provider":"art","access":"edit","prompt":"Three alternatives","reviews":{"components":"read","accessibility":"art"}}]});
     let reply = format!("Plan\n```ink-team\n{request}\n```");
-    let mut plan = team::parse(&reply, id, &providers, Access::Propose)
+    prop_assert!(team::parse(&reply, id, &providers, Access::Review).is_err());
+    let mut plan = team::parse(&reply, id, &providers, Access::Edit)
         .unwrap()
         .unwrap();
     prop_assert_eq!(plan.tasks.len(), 3);
@@ -453,36 +446,22 @@ fn separate_review_grants(id: u64, replace: bool) {
             .all(|task| task.access == Access::Review)
     );
     prop_assert!(plan.approve(id));
-    prop_assert!(plan.start(0, 1, &providers, Access::Propose));
-    plan.finish(1, true);
-    let mut versions = vec!["A@1".to_string(), "B@1".into(), "C@1".into()];
-    for (child, index) in [(2, 0), (3, 1)] {
-        prop_assert!(plan.start(1, child, &providers, Access::Propose));
-        let next = plan.tasks[1].next_review(&versions).cloned();
-        prop_assert_eq!(next.as_ref(), Some(&versions[index]));
-        plan.tasks[1].reviewing = next;
-        if index == 1 {
-            if replace {
-                versions[1] = "B@2".into();
-            } else {
-                versions.remove(1);
-            }
-        }
-        plan.evaluate(1, child, true, &versions);
+    prop_assert!(!plan.start(1, 2, &providers, Access::Edit));
+    prop_assert!(plan.start(0, 1, &providers, Access::Edit));
+    plan.evaluate(0, 1, true);
+    prop_assert!(plan.start(1, 2, &providers, Access::Edit));
+    plan.evaluate(1, 9, true);
+    prop_assert_eq!(plan.tasks[1].status, Status::Running);
+    plan.evaluate(1, 2, delivered);
+    if !delivered {
+        prop_assert_eq!(plan.tasks[1].status, Status::Failed);
+        prop_assert!(plan.tasks[1].problem.is_some());
+        prop_assert!(plan.retry(1));
+        prop_assert!(plan.start(1, 3, &providers, Access::Edit));
+        plan.evaluate(1, 3, true);
     }
-    prop_assert_eq!(plan.tasks[1].status, Status::Failed);
-    prop_assert!(plan.retry(1));
-    for n in 1..versions.len() {
-        let child = 4 + n as u64;
-        prop_assert!(plan.start(1, child, &providers, Access::Propose));
-        let next = plan.tasks[1].next_review(&versions).cloned();
-        prop_assert_eq!(next.as_ref(), Some(&versions[n]));
-        plan.tasks[1].reviewing = next;
-        plan.evaluate(1, child, true, &versions);
-    }
-    prop_assert_eq!(plan.tasks[1].reviewed.len(), versions.len());
-    prop_assert_eq!(plan.tasks[1].reports().count(), versions.len());
-    prop_assert_eq!(plan.tasks[2].status, Status::Queued);
+    prop_assert_eq!(plan.tasks[1].status, Status::Completed);
+    prop_assert!(plan.start(2, 4, &providers, Access::Edit));
 }
 
 #[tear_pbt::test]

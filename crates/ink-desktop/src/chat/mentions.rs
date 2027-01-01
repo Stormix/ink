@@ -233,14 +233,10 @@ impl Thread {
                 "Critique",
                 "Critique each direction and suggest improvements in writing.",
             )),
-            Access::Propose | Access::Edit if self.planning => {
+            Access::Edit if self.planning => {
                 Some(("Plan", "Plan a separate editable copy for each direction."))
             }
             Access::Edit => Some(("Draw", "Draw a separate editable copy for each direction.")),
-            Access::Propose => Some((
-                "Propose",
-                "Propose a separate editable copy for each direction.",
-            )),
         }
     }
 
@@ -777,7 +773,7 @@ fn can_suggest(s: &Ink, thread: &Thread) -> bool {
         && !thread.draft.is_composing()
         && thread.dictation.is_none()
         && thread.mentions.images.is_empty()
-        && super::signal::waiting(thread).is_none()
+        && !super::signal::waiting(thread)
 }
 
 fn suggest(s: &mut Ink, id: u64, message: &str, tx: &mut Tx) {

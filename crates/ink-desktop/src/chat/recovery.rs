@@ -14,18 +14,6 @@ pub(super) struct Recovery {
     pub interrupted: bool,
     pub lineage: Option<u64>,
     follow_up: Option<String>,
-    previews: Vec<Preview>,
-}
-
-#[derive(Clone, Hash, Serialize, Deserialize)]
-struct Preview {
-    id: String,
-    version: String,
-    revision: u64,
-    label: String,
-    targets: Vec<String>,
-    regressions: usize,
-    skipped: usize,
 }
 
 impl Recovery {
@@ -80,28 +68,6 @@ impl Recovery {
         }
     }
 
-    pub fn forget(&mut self, id: &str) {
-        self.previews.retain(|p| p.id != id);
-    }
-
-    pub fn stage(&mut self, p: &ink_agent::Proposal) {
-        self.forget(&p.id);
-        self.previews.push(Preview {
-            id: p.id.clone(),
-            version: p.version.to_string(),
-            revision: p.revision,
-            label: p.label.chars().take(100).collect(),
-            targets: p.targets.iter().take(40).cloned().collect(),
-            regressions: p.regressions(),
-            skipped: p
-                .lint
-                .coverage
-                .iter()
-                .filter(|c| c.skipped.is_some())
-                .count(),
-        });
-    }
-
     pub fn restore(&mut self, lineage: Option<u64>) {
         if !self.revisions.is_empty() && (lineage.is_none() || self.lineage != lineage) {
             self.uncertain = true;
@@ -112,10 +78,7 @@ impl Recovery {
     }
 
     pub fn needs_review(&self) -> bool {
-        self.uncertain
-            || self.interrupted
-            || !self.revisions.is_empty()
-            || !self.previews.is_empty()
+        self.uncertain || self.interrupted || !self.revisions.is_empty()
     }
 
     pub fn describe(&self, snapshot: Option<&Snapshot>, handoff: bool) -> String {
@@ -194,27 +157,6 @@ impl Recovery {
             lines.push(format!(
                 "Retry only the failed {step} step. Keep the applied edits."
             ));
-        }
-        for p in &self.previews {
-            let info = if handoff {
-                format!(" · {} v{} · {}", p.id, p.version, p.targets.join(", "))
-            } else {
-                String::new()
-            };
-            let visual = if snapshot.is_some_and(|s| s.document.revision != p.revision) {
-                "Preview out of date"
-            } else if self.text_only {
-                "Visual review unavailable"
-            } else {
-                "Visual review pending"
-            };
-            lines.push(format!(
-                "{}{} · {} regressions · {} skipped · {visual}",
-                p.label, info, p.regressions, p.skipped
-            ));
-        }
-        if handoff && !self.previews.is_empty() {
-            lines.push("Generate fresh previews for unaccepted edits.".into());
         }
         lines.join("\n")
     }

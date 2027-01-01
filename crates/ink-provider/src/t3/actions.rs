@@ -23,7 +23,6 @@ pub(super) fn schema() -> Value {
             "label":{"type":"string","description":"Short edit label for execute"},
             "page_id":{"type":"string"},
             "scope":{"type":"string","enum":["page","document"],"description":"For execute. Default page"},
-            "replaces":{"type":"string","description":"For execute: id of the pending proposal this edit takes the place of"},
             "dry_run":{"type":"boolean"}
         }
     })
@@ -60,7 +59,6 @@ pub(super) enum Action {
         page_id: Option<String>,
         #[serde(default)]
         scope: Scope,
-        replaces: Option<String>,
         base_revision: Option<u64>,
         direction: Option<Value>,
         #[serde(default)]
@@ -90,7 +88,6 @@ impl Actions {
                 label,
                 page_id,
                 scope,
-                replaces,
                 base_revision,
                 direction,
                 dry_run,
@@ -113,7 +110,7 @@ impl Actions {
                         self.runs.push_back((id.clone(), self.inspected));
                         self.inspected
                     };
-                    json!({ "request_id": id, "base_revision":base_revision.or(base), "direction":direction, "source":source, "label":label, "page_id":page_id, "scope":scope, "replaces":replaces, "dry_run":dry_run })
+                    json!({ "request_id": id, "base_revision":base_revision.or(base), "direction":direction, "source":source, "label":label, "page_id":page_id, "scope":scope, "dry_run":dry_run })
                 })
             }
         };

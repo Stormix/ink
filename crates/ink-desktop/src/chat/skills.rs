@@ -1,13 +1,22 @@
-//! Skills the user starts with `/skill:NAME`. Ink runs providers without their own settings, so it
-//! finds the skills itself and adds their instructions to the message.
-use std::{env, path::Path, sync::Arc};
+//! Skills the user starts with `/skill:NAME`. Ink finds them itself and adds their instructions to
+//! the message, so they work with every provider.
+use std::{
+    env,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result};
 use ink_agent::{SkillInfo, SkillSource, Skills};
 use ink_provider::models;
 use rune::TextEdit;
 
-use crate::{settings::t, state::Ink, tabs};
+use crate::{
+    files,
+    settings::{prefs, t},
+    state::Ink,
+    tabs,
+};
 
 pub(super) const PREFIX: &str = "/skill:";
 const GUIDE: &str = "ink:ink-design";
@@ -22,6 +31,15 @@ pub(super) struct State {
 pub(super) struct Catalog {
     pub skills: Skills,
     list: Vec<Arc<SkillInfo>>,
+    /// The skills it leaves out.
+    off: Vec<String>,
+}
+
+impl State {
+    /// The user switched skills since the folders were read.
+    pub fn outdated(&self) -> bool {
+        !self.scanning && self.catalog.off != prefs().skills_off
+    }
 }
 
 /// Skill pills use their own text as their token.
@@ -55,18 +73,30 @@ pub(super) fn refresh(s: &mut Ink) {
     );
 }
 
+/// The Git repository a design is in, where an agent works on it. A design that is only saved
+/// somewhere, such as in Downloads, says nothing about the files beside it. `document` has to be as
+/// [`files::display`] writes it, like the home folder.
+pub(super) fn project(document: &Path) -> Option<PathBuf> {
+    let home = env::home_dir();
+    document
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join(".git").exists())
+        .filter(|dir| Some(*dir) != home.as_deref())
+        .map(Path::to_owned)
+}
+
 impl Catalog {
     fn scan(document: Option<&Path>) -> Self {
+        let off = prefs().skills_off.clone();
         let home = env::home_dir();
-        let project = document
-            .and_then(Path::parent)
-            .map(|folder| {
-                folder
-                    .ancestors()
-                    .find(|dir| dir.join(".git").exists())
-                    .unwrap_or(folder)
+        let document = document.map(|path| PathBuf::from(files::display(path)));
+        let project = document.as_deref().and_then(|path| {
+            project(path).or_else(|| {
+                let folder = path.parent()?;
+                (Some(folder) != home.as_deref()).then(|| folder.to_owned())
             })
-            .filter(|dir| Some(*dir) != home.as_deref());
+        });
         let installed = [
             ("agents", home.as_ref().map(|dir| dir.join(".agents"))),
             ("claude", models::home("CLAUDE_CONFIG_DIR", ".claude")),
@@ -83,10 +113,13 @@ impl Catalog {
         .chain(ink_provider::t3::skill_folders())
         .filter(|(_, dir)| dir.is_dir())
         .collect();
-        let skills = Skills::new(project, installed).unwrap_or_default();
+        let skills = Skills::new(project.as_deref(), installed)
+            .unwrap_or_default()
+            .without(off.clone());
         Self {
             list: skills.available().into_iter().map(Arc::new).collect(),
             skills,
+            off,
         }
     }
 
@@ -152,8 +185,11 @@ impl Catalog {
         Ok(skills)
     }
 
-    /// Ink's own design guide, for an agent that can propose edits.
+    /// Ink's own design guide, for an agent that can edit. Empty when the user turned it off.
     pub fn guide(&self) -> Result<String> {
+        if !self.list.iter().any(|skill| skill.id == GUIDE) {
+            return Ok(String::new());
+        }
         let (text, files) = self.skills.instructions(GUIDE)?;
         Ok(format!(
             "\n\n[Ink design guide]\nInk added its guide {GUIDE}. For a new design, choose a direction as it describes before you draw, and make the result look polished and finished. For a small edit, go straight to the edit. The access described above comes first. Open its other files with Ink's read_skill when they help: {}.\n<guide>\n{text}\n</guide>",
@@ -175,7 +211,7 @@ impl Catalog {
             let (text, files) = self.skills.instructions(&skill.id).with_context(|| {
                 format!("Couldn’t read {PREFIX}{name}. Check its SKILL.md or remove the skill.")
             })?;
-            message.push_str(&format!("\n\n[Skill {PREFIX}{name}]\nThe user started this skill. Follow its instructions for this request within the access described above. Skip steps that need tools you do not have here, such as a shell or file edits, and tell the user which ones."));
+            message.push_str(&format!("\n\n[Skill {PREFIX}{name}]\nThe user started this skill. Follow its instructions for this request within the access described above. Skip steps that need tools you do not have here, and tell the user which ones."));
             if !files.is_empty() {
                 let files = files.join(", ");
                 if canvas {
