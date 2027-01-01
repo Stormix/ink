@@ -350,6 +350,8 @@ struct Reply {
     complete: bool,
     wrote: bool,
     streaming: bool,
+    /// Claude's last error was about signing in.
+    signed_out: bool,
     /// Canvas programs being written in this message: the call and its arguments so far, by the
     /// index of the block.
     writing: HashMap<u64, (String, String)>,
@@ -401,7 +403,8 @@ impl Reply {
                 record_usage(session, event);
             }
             Some("turn.failed") => {
-                bail!("Codex could not finish. Check your model and Codex login.")
+                let reason = event["error"]["message"].as_str().unwrap_or_default();
+                bail!(failure(session, reason, reason.contains("sign in again")))
             }
             _ => {}
         }
@@ -439,6 +442,7 @@ impl Reply {
                 claude_quota(session, &event["rate_limit_info"]);
             }
             Some("assistant") if !event["error"].is_null() && parent.is_null() => {
+                self.signed_out = event["error"] == "authentication_failed";
                 claude_quota(session, &event["api_error_params"]["rate_limit_info"]);
             }
             Some("stream_event") => {
@@ -510,10 +514,21 @@ impl Reply {
                 }
             }
             Some("result") if parent.is_null() => {
-                ensure!(
-                    event["subtype"] == "success" && event["is_error"] != true,
-                    "Claude Code could not finish. Check your model and Claude login."
-                );
+                if event["subtype"] != "success" || event["is_error"] == true {
+                    let reason = match event["result"].as_str() {
+                        Some(text) => text.to_owned(),
+                        None => {
+                            let errors = event["errors"].as_array().into_iter().flatten();
+                            let errors: Vec<_> = errors.filter_map(Value::as_str).collect();
+                            errors.join("\n")
+                        }
+                    };
+                    // A rejected API key is also an authentication failure, and signing in doesn't
+                    // replace it.
+                    let signed_out =
+                        self.signed_out && reason.to_ascii_lowercase().contains("login");
+                    bail!(failure(session, &reason, signed_out));
+                }
                 if !self.wrote {
                     self.text(session, &event["result"])?;
                 }
@@ -523,6 +538,36 @@ impl Reply {
             _ => {}
         }
         Ok(())
+    }
+}
+
+fn failure(session: &Session, reason: &str, signed_out: bool) -> String {
+    let (program, login, command, variable) = match session.provider.driver {
+        Driver::Codex => ("Codex", "Codex", "codex login", "CODEX_HOME"),
+        _ => (
+            "Claude Code",
+            "Claude",
+            "claude auth login",
+            "CLAUDE_CONFIG_DIR",
+        ),
+    };
+    if signed_out {
+        let place = match &session.provider.home {
+            Some(home) if home.custom => {
+                format!(" with {variable} set to {}", home.path.display())
+            }
+            _ => String::new(),
+        };
+        return format!(
+            "Your {login} login is missing or expired. Run {command} in a terminal{place}, then retry."
+        );
+    }
+    let reason = detail(&reason.trim().into());
+    // `detail` hides the whole text when it quotes a key.
+    if reason.is_empty() || reason == "[omitted]" {
+        format!("{program} could not finish. Check your model and {login} login.")
+    } else {
+        reason
     }
 }
 
