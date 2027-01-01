@@ -2,7 +2,7 @@ mod plan;
 mod review;
 mod shader_frames;
 mod trace;
-mod usage;
+pub(super) mod usage;
 
 use super::{Run, Thread, Turn, images, selection, team};
 use crate::widgets::Button;

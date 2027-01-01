@@ -384,8 +384,6 @@ fn overview(s: &Ink, thread: &Thread) -> El {
     let value = effort.map_or(t("Default"), |setting| {
         picker::chosen(setting, &provider.options)
     });
-    let usage = timeline::usage_percent(thread);
-    let percent = usage.map(|p| format!("{p}%")).unwrap_or_default();
     let mut body = col()
         .key("models/overview")
         .w_full()
@@ -413,17 +411,7 @@ fn overview(s: &Ink, thread: &Thread) -> El {
             |s, tx| open(s, Page::Access, tx),
         ))
         .child(el().h(if busy { 0. } else { 10. }))
-        .child(item(
-            if usage.is_some_and(|p| p >= 90) {
-                "models/usage-row"
-            } else {
-                "chat/usage"
-            },
-            t("Context and usage"),
-            &percent,
-            true,
-            |s, tx| open(s, Page::Usage, tx),
-        ));
+        .child(usage_row(thread));
     if !busy {
         body = body.child(el().h(6.)).child(item(
             "models/manage",
@@ -736,6 +724,102 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
         body,
         if limited { 294. } else { 264. },
     )
+}
+
+fn usage_row(thread: &Thread) -> El {
+    let k = &*menu_kit();
+    let show = |s: &mut Ink, tx: &mut Tx| open(s, Page::Usage, tx);
+    let (label, value, percent, near_limit) = match timeline::usage::measured(thread) {
+        None => (t("Context"), t("No usage yet").to_owned(), None, false),
+        Some(u) => {
+            if let Some(p) = timeline::usage::percent_used(u) {
+                (
+                    t("Context"),
+                    tf("{0}% used", &[&p.to_string()]),
+                    Some(p),
+                    p >= 90,
+                )
+            } else if let Some(used) = u.quota_used_percent {
+                let left = 100u8.saturating_sub(used);
+                (
+                    t("Quota"),
+                    tf("{0}% left", &[&left.to_string()]),
+                    Some(left.into()),
+                    false,
+                )
+            } else {
+                let (label, value) = timeline::usage::token_summary(u);
+                return item("chat/usage", label, &value, true, show);
+            }
+        }
+    };
+    let reported = percent.is_some();
+    let mut ruler = row().items_center().gap(2.);
+    for tick in 1..=20 {
+        let height = if !reported {
+            2.
+        } else if tick % 5 == 0 {
+            12.
+        } else {
+            8.
+        };
+        let filled = percent.is_some_and(|p| tick * 5 <= p);
+        ruler = ruler.child(el().size(2., height).fill(if filled {
+            k.c.text_accent
+        } else {
+            k.c.border_strong
+        }));
+    }
+    let line = row()
+        .w_full()
+        .h(28.)
+        .px(10.)
+        .items_center()
+        .child(
+            text(label)
+                .font(k.ty.ui)
+                .w(58.)
+                .truncate()
+                .help_when_truncated(label)
+                .color(if reported {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                }),
+        )
+        .child(ruler);
+    if !reported {
+        return line.key("chat/usage").fill(k.c.layer_01).child(
+            text(value)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .ml(10.)
+                .shrink()
+                .truncate(),
+        );
+    }
+    let line = line
+        .child(el().grow(1.))
+        .child(text(&value).font(k.ty.mono).color(if near_limit {
+            k.c.warning.fg
+        } else {
+            k.c.text_muted
+        }))
+        .child(
+            icon(&icons::CHEVRON_RIGHT, 12.)
+                .color(k.c.text_muted)
+                .ml(8.),
+        );
+    keyboard_button(k.interactive(line))
+        .key(if near_limit {
+            "models/usage-row"
+        } else {
+            "chat/usage"
+        })
+        .role("button")
+        .label(t("Context and usage"))
+        .description(format!("{label}, {value}"))
+        .on_press(show)
 }
 
 fn usage(s: &Ink, thread: &Thread, direct: bool) -> El {

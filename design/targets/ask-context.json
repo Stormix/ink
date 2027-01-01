@@ -1,0 +1,28 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Agent menu before the first usage report",
+  "viewport": [1440, 900],
+  "captureAt": "2.2",
+  "frameOrigin": [12, 660],
+  "key": "chat/usage",
+  "modes": {
+    "dark": {
+      "frame": "frame-e789267ddd33d38e",
+      "panel": "frame-e789267ddd33d38e",
+      "events": [
+        { "t": 1.02, "type": "tap", "key": "chat/model-trigger" }
+      ]
+    },
+    "light": {
+      "frame": "frame-1da1bc123c17220c",
+      "panel": "frame-1da1bc123c17220c",
+      "events": [
+        { "t": 0.1, "type": "key", "name": "k", "cmd": true },
+        { "t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01 },
+        { "t": 0.65, "type": "key", "name": "Enter" },
+        { "t": 1.02, "type": "tap", "key": "chat/model-trigger" }
+      ]
+    }
+  }
+}
