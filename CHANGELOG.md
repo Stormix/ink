@@ -1,3 +1,16 @@
+## 0.3.5 (2027-01-01)
+
+### Features
+
+- Chat now starts Claude Code and Codex with your own settings, tools, skills and MCP servers, and in the design’s Git repository if you trust it. Claude Code asks in the chat before it does something your settings don’t allow. Its replies no longer start at low reasoning effort.
+- Stop a reply, or change the model or canvas access, and Claude Code or Codex still knows the whole conversation. Before, it continued from a short summary.
+- Chats now edit the design directly, and **Ask to edit** is gone. Undo any edit in History, or choose **Review only** to keep an agent from editing.
+- Turn the skills that come with Ink on or off for chat in Settings → Agents.
+
+### Fixes
+
+- See why Claude Code or Codex could not finish a chat. If your login is missing or expired, Ink now tells you how to sign in again.
+
 ## 0.3.4 (2027-01-01)
 
 ### Fixes
