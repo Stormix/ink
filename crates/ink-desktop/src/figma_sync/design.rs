@@ -4,21 +4,25 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::RecvTimeoutError, mpsc::channel},
-    time::Duration,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{RecvTimeoutError, channel},
+    },
+    time::{Duration, Instant},
 };
 
 use ink_model::Document;
 use ink_owner::{Library, Place};
 use ink_pen::figma::{
-    live::{self, Settled},
+    live::{self, Auto, Settled},
     merge::{self, Clash},
     outgoing::{self, Offer, Scope},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Refusal, refuse, review};
+use super::{FIGMA, Refusal, refuse, review};
 use crate::{
     files, interchange,
     link::Link,
@@ -29,9 +33,19 @@ use crate::{
 
 /// How long the window has to open a design.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// How long the plugin waits for an edit here before it asks again.
+const WATCH: Duration = Duration::from_secs(15);
+/// An agent makes many edits in a row, and they go to Figma together.
+const PAUSE: Duration = Duration::from_millis(300);
+/// Nobody in Figma should wait longer than this for the first of them.
+const LONGEST: Duration = Duration::from_secs(2);
 
 /// Two syncs at once, or a sync and an answer, would each write over what the other remembers.
 static MEMORY: Mutex<()> = Mutex::new(());
+
+/// Counts the answers to questions. Choosing Ink's version changes nothing in the design, but
+/// Figma can have it from then on.
+static ANSWERS: AtomicU64 = AtomicU64::new(0);
 
 /// The design that a Figma file goes to.
 #[derive(Serialize, Deserialize)]
@@ -62,15 +76,21 @@ pub struct Sender<'a> {
 pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     let sent = live::import(body).map_err(|error| (422, error))?;
     let _memory = memory();
+    let answers = ANSWERS.load(Ordering::Acquire);
     let known = find(&sent.file).or_else(broken)?;
     let linked = match &known {
         Some(path) => read(path).or_else(broken)?,
         None => None,
     };
+    let is_live = sent.live.is_some();
     let tab = match &linked {
+        Some(linked) if is_live => opened(from, &linked.design)?,
         Some(linked) => open(from, linked)?,
         None => None,
     };
+    if is_live && tab.is_none() {
+        return closed();
+    }
     let file = sent.file.clone();
     let page = sent.document.pages[0].id.clone();
     let (layers, notes) = (sent.document.nodes.len(), sent.notes.clone());
@@ -98,6 +118,7 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
                 layers: sent.origins,
                 is_whole: sent.order.is_none(),
                 settled: sent.settled,
+                live: sent.live,
             };
             let done = ask(from, move |s, reply| {
                 reply(tabs::with(s, tab, |s| update.apply(s)));
@@ -126,6 +147,7 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     };
     linked.pages.insert(page.clone(), after);
     let questions = done.clashes.len();
+    let design = linked.design.clone();
     linked.clashes.insert(page, done.clashes);
     write(&linked, &file, known.as_deref()).or_else(|error| {
         broken(tf(
@@ -136,6 +158,8 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     Ok(json!({
         "layers": layers, "notes": notes, "updated": is_update, "questions": questions,
         "changes": done.changes, "edits": done.offer.edits, "stays": done.offer.stays,
+        "design": design, "before": done.before, "revision": done.revision,
+        "answers": answers,
     }))
 }
 
@@ -146,6 +170,9 @@ struct Done {
     /// How many layers changed here.
     changes: usize,
     offer: Offer,
+    /// The revisions of the design that this sync started from and ended with.
+    before: u64,
+    revision: u64,
 }
 
 struct Update {
@@ -161,12 +188,14 @@ struct Update {
     is_whole: bool,
     /// What became of the edits from Ink.
     settled: Option<Settled>,
+    live: Option<Auto>,
 }
 
 impl Update {
-    /// Commits what changed in Figma as one edit of the person at this window, so it can be undone.
+    /// Commits what changed in Figma as one edit, so it can be undone. It belongs to the person at
+    /// this window when someone pressed the button, and to Figma when it came by itself.
     fn apply(self, s: &mut Ink) -> Result<Done, String> {
-        if !s.finish_drafts() {
+        if self.live.is_none() && !s.finish_drafts() {
             return Err(t("Finish the edit in Ink first").into());
         }
         let Self {
@@ -178,14 +207,21 @@ impl Update {
             layers,
             is_whole,
             settled,
+            live,
         } = self;
+        // A design that is not in front doesn't follow what agents do to it.
+        if s.full().revision != s.owner.revision() {
+            s.reload();
+        }
         let here = s.full().clone();
         let plan = merge::plan(before.as_ref(), &after, &here)?;
         let changes = plan.count();
         let (commands, mut clashes) = (plan.commands, plan.clashes);
         let is_changed = !commands.is_empty();
         // These are about the design itself, also while a state or a keyframe is being edited.
-        if is_changed && !s.commit(here.revision, "Update from Figma", commands) {
+        if is_changed && live.is_some() {
+            s.commit_beside(FIGMA, here.revision, "Live edit", commands)?;
+        } else if is_changed && !s.commit(here.revision, "Update from Figma", commands) {
             return Err(t("The design changed meanwhile. Sync again.").into());
         }
         if let Some(before) = &before {
@@ -209,15 +245,27 @@ impl Update {
         }
 
         let name = tabs::title(s, s.tab_id).to_owned();
-        interchange::report(s, tf("Updated {0}", &[&name]), &notes);
+        if live.is_none() {
+            interchange::report(s, tf("Updated {0}", &[&name]), &notes);
+        }
         if is_changed {
             typography::fetch_missing(s, s.tab_id, None, vec![]);
         }
         others.insert(after.pages[0].id.clone(), clashes.clone());
+        let is_asking = review::has_new(s, &clashes);
         review::remember(s, &others);
-        review::keep(s, &offer.stays);
+        // A few frames say nothing about what the others keep here.
+        if live != Some(Auto::Changed) {
+            review::keep(s, &offer.stays);
+        }
         // The plugin comes back with what became of the edits, which is the better time to say it.
-        if offer.edits.is_empty() {
+        // A sync that came by itself only speaks up when there is something to choose.
+        let has_news = if live.is_some() {
+            is_asking
+        } else {
+            offer.edits.is_empty()
+        };
+        if has_news {
             review::say(s, &name, is_changed, sent);
         }
         Ok(Done {
@@ -225,6 +273,8 @@ impl Update {
             clashes,
             changes,
             offer,
+            before: here.revision,
+            revision: s.full().revision,
         })
     }
 }
@@ -236,14 +286,15 @@ fn create(from: &Sender, sent: live::Sent) -> Result<(String, Done), Refusal> {
             let made = tabs::with(s, tab, |s| {
                 review::remember(s, &BTreeMap::new());
                 review::keep(s, &[]);
-                (s.full().id.clone(), s.owner.status().place)
+                let place = s.owner.status().place;
+                (s.full().id.clone(), place, s.full().revision)
             });
             if let Some(made) = made {
                 reply(made);
             }
         });
     })?;
-    let Some((design, place)) = made else {
+    let Some((design, place, revision)) = made else {
         return refuse(500, t("A new design couldn’t be created"));
     };
     let done = Done {
@@ -251,6 +302,8 @@ fn create(from: &Sender, sent: live::Sent) -> Result<(String, Done), Refusal> {
         clashes: vec![],
         changes: 0,
         offer: Offer::default(),
+        before: revision,
+        revision,
     };
     Ok((design, done))
 }
@@ -279,6 +332,66 @@ fn ask<T: Send + 'static>(
         Err(RecvTimeoutError::Disconnected) => Ok(None),
         Err(RecvTimeoutError::Timeout) => refuse(503, t("Ink is busy. Try again in a moment.")),
     }
+}
+
+/// The tab of a design that is open, which the person here may not be looking at.
+fn opened(from: &Sender, design: &str) -> Result<Option<u64>, Refusal> {
+    let design = design.to_owned();
+    let found = ask(from, move |s, reply| reply(tabs::with_design(s, &design)))?;
+    Ok(found.flatten())
+}
+
+fn closed<T>() -> Result<T, Refusal> {
+    refuse(
+        410,
+        t("The design was closed in Ink. Sync again to open it."),
+    )
+}
+
+/// Answers once a design is newer than the revision that the plugin knows, or someone answered a
+/// question, or after a while without news.
+pub fn wait(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
+    #[derive(Deserialize)]
+    struct Request {
+        design: String,
+        revision: u64,
+        answers: u64,
+    }
+    let Ok(Request {
+        design,
+        revision,
+        answers,
+    }) = serde_json::from_slice(body)
+    else {
+        return refuse(400, "The request is incomplete");
+    };
+    let found = ask(from, move |s, reply| {
+        let tab = tabs::with_design(s, &design);
+        let owner = tab.and_then(|tab| tabs::owner_in(s, tab));
+        // Listening comes first, so that no edit falls in between.
+        reply(owner.map(|owner| (owner.subscribe(), owner.revision())));
+    })?;
+    let Some((edits, mut now)) = found.flatten() else {
+        return closed();
+    };
+    let start = Instant::now();
+    let answered = || ANSWERS.load(Ordering::Acquire);
+    while now == revision && answered() == answers && start.elapsed() < WATCH {
+        match edits.recv_timeout(PAUSE) {
+            Ok(change) => now = change.revision,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return closed(),
+        }
+    }
+    if now != revision {
+        let first = Instant::now();
+        while first.elapsed() < LONGEST
+            && let Ok(change) = edits.recv_timeout(PAUSE)
+        {
+            now = change.revision;
+        }
+    }
+    Ok(json!({ "revision": now, "answers": answered() }))
 }
 
 /// Brings the design to the front, from its file when it is closed. `None` when it is gone.
@@ -355,7 +468,9 @@ pub fn answered(s: &Ink, answers: Vec<Clash>) {
                     clashes.retain(|clash| !answers.iter().any(|a| a.is_about_same(clash)));
                 }
                 true
-            })
+            })?;
+            ANSWERS.fetch_add(1, Ordering::AcqRel);
+            io::Result::Ok(())
         },
         |s, result, _| {
             if let Err(error) = result {

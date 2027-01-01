@@ -42,6 +42,8 @@ pub struct State {
     pub sync: Option<figma_sync::Server>,
     /// What Ink and Figma both changed and nobody chose yet, by document ID.
     pub questions: BTreeMap<String, Vec<figma::merge::Clash>>,
+    /// The documents whose questions someone left for later.
+    pub later: BTreeSet<String>,
     /// What Figma didn't get from Ink the last time, by document ID.
     pub stays: BTreeMap<String, Vec<figma::outgoing::Stay>>,
     /// What is running, by job number.

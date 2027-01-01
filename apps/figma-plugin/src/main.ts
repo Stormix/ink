@@ -1,6 +1,7 @@
 import { Reader } from "./layers";
-import { type Design, type FromMain, type FromPage, VERSION, describe, isRecord } from "./messages";
+import { type Design, type FromMain, type FromPage, type Live, VERSION, describe, isRecord } from "./messages";
 import { inkId } from "./names";
+import { Watcher } from "./watcher";
 import { Writer } from "./writer";
 
 const TOKEN = "token";
@@ -10,14 +11,19 @@ function send(message: FromMain) {
   figma.ui.postMessage(message);
 }
 
+function isLive(value: unknown): value is Live | undefined {
+  return value === undefined || value === "all" || value === "changed";
+}
+
 function isFromPage(value: unknown): value is FromPage {
   if (!isRecord(value)) return false;
   switch (value.type) {
     case "ready":
-    case "read":
       return true;
+    case "read":
+      return isLive(value.live);
     case "write":
-      return Array.isArray(value.edits);
+      return Array.isArray(value.edits) && isLive(value.live);
     case "token":
       return value.token === null || typeof value.token === "string";
     default:
@@ -60,6 +66,25 @@ interface Last {
 
 let last: Last | undefined;
 
+/** What the button synced, and what stays the same from then on. */
+interface Scope {
+  page: PageNode;
+  /** The layers directly on the page, or all of them, also later ones. */
+  ids: ReadonlySet<string> | "all";
+}
+
+let scope: Scope | undefined;
+/** How each layer directly on the page was sent last, to tell an edit from Ink's own echo. */
+const sent = new Map<string, string>();
+let sentOrder = "";
+/** Base64 by Figma's image hash. Encoding them for every edit would take long. */
+let encoded: Record<string, string> = {};
+const watcher = new Watcher(() => send({ type: "changed" }));
+
+function orderOf(page: PageNode): string {
+  return page.children.map((node) => node.id).join();
+}
+
 async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<string, string>): Promise<Design> {
   const about = {
     file: figma.root.name,
@@ -69,7 +94,13 @@ async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<
     order: nodes.length < page.children.length ? page.children.map((node) => ({ id: node.id, ink: inkId(node) })) : undefined,
   };
   const reader = new Reader();
-  const layers = nodes.map((node) => reader.read(node));
+  const layers = nodes.map((node) => {
+    const layer = reader.read(node);
+    sent.set(node.id, JSON.stringify(layer));
+    watcher.remember(node);
+    return layer;
+  });
+  sentOrder = orderOf(page);
   const known = new Map<string, string>();
   const see = (node: SceneNode) => {
     known.set(node.id, JSON.stringify(reader.own(node)));
@@ -80,12 +111,47 @@ async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<
   await Promise.all(
     [...reader.images].map(async (hash) => {
       if (hash in images) return;
+      const known = encoded[hash];
+      if (known !== undefined) {
+        images[hash] = known;
+        return;
+      }
       const image = figma.getImageByHash(hash);
       // Ink names the layers whose image is missing.
-      if (image) images[hash] = figma.base64Encode(await image.getBytesAsync());
+      if (image) images[hash] = encoded[hash] = figma.base64Encode(await image.getBytesAsync());
     }),
   );
   return { version: VERSION, ...about, layers, images };
+}
+
+/** Reads what the button asks for, and keeps an eye on it from then on. */
+async function start(): Promise<Design> {
+  // Someone can go to another page while the images load.
+  const page = figma.currentPage;
+  const nodes = chosen();
+  scope = { page, ids: nodes.length === page.children.length ? "all" : new Set(nodes.map((node) => node.id)) };
+  sent.clear();
+  encoded = {};
+  watcher.follow(page);
+  return read(page, nodes, {});
+}
+
+/** Reads what stays the same again. Nothing when it is as Ink knows it. */
+async function again(live: Live): Promise<Design | undefined> {
+  if (!scope) throw new Error("Sync again first");
+  const { page, ids } = scope;
+  if (page.removed) throw new Error("The page that was synced is gone");
+  const changed = watcher.take();
+  const nodes = page.children.filter((node) => ids === "all" || ids.has(node.id));
+  if (nodes.length === 0) return undefined;
+  if (live === "all") return { ...(await read(page, nodes, {})), live };
+  const reader = new Reader();
+  const isNew = (node: SceneNode) =>
+    (changed === "all" || changed.has(node.id)) && sent.get(node.id) !== JSON.stringify(reader.read(node));
+  const edited = nodes.filter(isNew);
+  if (edited.length === 0 && sentOrder === orderOf(page)) return undefined;
+  // Any layer will do when only the order is new, or when one is gone.
+  return { ...(await read(page, edited.length > 0 ? edited : nodes.slice(0, 1), {})), live };
 }
 
 /** Makes the edits that Ink answered with, and reads the same layers again. */
@@ -113,11 +179,12 @@ async function handle(message: FromPage) {
       send({ type: "start", token: typeof token === "string" ? token : null });
       return selected();
     }
-    case "read":
-      // Someone can go to another page while the images load.
-      return send({ type: "design", design: await read(figma.currentPage, chosen(), {}) });
+    case "read": {
+      const design = message.live ? await again(message.live) : await start();
+      return send(design ? { type: "design", design } : { type: "same" });
+    }
     case "write":
-      return send({ type: "design", design: await write(message.edits) });
+      return send({ type: "design", design: { ...(await write(message.edits)), live: message.live } });
     case "token":
       return figma.clientStorage.setAsync(TOKEN, message.token);
   }

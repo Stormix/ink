@@ -48,6 +48,9 @@ const GONE_AFTER: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_secs(30);
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Who made the edits that come from Figma by themselves.
+pub const FIGMA: &str = "figma";
+
 /// Names another port, so that a trial window leaves the plugin of the installed Ink alone.
 const OTHER_PORT: &str = "INK_FIGMA_PORT";
 
@@ -434,6 +437,24 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
                 &body,
             )
         }
+        ("POST", "/wait") => {
+            let Some(token) = head
+                .token
+                .as_ref()
+                .filter(|token| shared.pairing().admits(token))
+            else {
+                return refuse(401, "Connect to Ink first");
+            };
+            let token = token.to_owned();
+            let body = read_body(reader, &head, MAX_ASK)?;
+            design::wait(
+                &design::Sender {
+                    link: &shared.link,
+                    token,
+                },
+                &body,
+            )
+        }
         _ => refuse(404, "Ink has nothing here"),
     }
 }
@@ -597,7 +618,7 @@ pub fn panel(s: &Ink) -> El {
             } else if pairing.token.is_some() {
                 vec![
                     note(t(
-                        "Figma is connected. Press Sync with Ink in the plugin to open a design here, or to bring both up to date.",
+                        "Figma is connected. Press Sync with Ink in the plugin to open a design here. Both stay the same while the plugin is open.",
                     )),
                     button("figma-stop", "Disconnect", stop),
                 ]

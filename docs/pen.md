@@ -136,7 +136,11 @@ Use [Ink 0.3.2 or later](https://ink.stormix.dev/docs/install/) and Figma deskto
 3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Sync with Ink**.
 4. The first time, both windows show a number. Choose **Allow** in Ink only if the numbers match.
 
-The first time opens a new design. After that, **Sync with Ink** brings both sides up to date, also when the design is closed or was saved somewhere else. Every page of the Figma file goes to its own page. If the design is gone from Home, the plugin starts a new one.
+The first time opens a new design. From then on both sides stay the same by themselves, for as long as the plugin window is open. An edit in Figma reaches Ink about half a second after it ends, and an edit in Ink, also by an agent, goes back as soon. Choose **Pause** to keep edits on their own side. **Sync with Ink** brings both sides up to date again, also when the design is closed or was saved somewhere else. Every page of the Figma file goes to its own page. If the design is gone from Home, the plugin starts a new one.
+
+The plugin follows the page that you synced, also when you go to another one. To follow that one instead, choose **Pause** and sync there. Figma ends plugins with their file, so the file has to stay open too. If Ink closes, the plugin waits until it is back. If only the design is closed, the plugin stops and says so.
+
+What comes by itself never ends what you are typing or dragging in Ink, and never brings another design to the front. It is a **Live edit** by **Figma** in the history. Undo reaches it, like an agent’s edit.
 
 With layers selected, the plugin sends the whole frames around them and leaves the rest of the page as it was. Frames that are gone from the page in Figma go in Ink too.
 
@@ -149,7 +153,7 @@ Simple edits made in Ink go back to Figma in the same sync, as one step to undo 
 
 Everything else stays in Ink and as it was in Figma, such as effects, gradients, images, fonts of existing layers, new names, deleted layers and layers that moved to another frame. The plugin and Ink’s import panel list it by layer. A layer that someone changes in Figma during the sync is left alone until the next one. Undoing an update in Ink is an edit too, so the next sync takes simple parts of it back to Figma.
 
-An update adds what changed in Figma since the last one, as one step to undo. Work done in Ink stays. If both sides changed the same property, or one deleted a layer that the other changed, Ink keeps what it has and asks. **Review** in the message, or in the import panel, lists each one with both versions. Whatever you leave for later comes up again with the next update.
+An update adds what changed in Figma since the last one, as one step to undo. Work done in Ink stays. If both sides changed the same property, or one deleted a layer that the other changed, Ink keeps what it has and asks. **Review** in the message, or in the import panel, lists each one with both versions. The message stays until you answer or dismiss it. Whatever you leave for later comes up again when something else changes on both sides, or when you press **Sync with Ink**.
 
 A copy of a Figma file updates the same design as the original, because Figma copies the plugin's name for the file too.
 

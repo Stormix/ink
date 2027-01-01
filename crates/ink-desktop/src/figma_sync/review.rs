@@ -9,7 +9,7 @@ use ink_pen::figma::{
 };
 use rune::{El, col, row, text};
 use rune_kit::{ButtonVariant, Dialog, SegmentedControl};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::design;
 use crate::{
@@ -40,10 +40,24 @@ struct Item {
 pub fn remember(s: &mut Ink, clashes: &BTreeMap<String, Vec<Clash>>) {
     let design = s.full().id.clone();
     let all: Vec<_> = clashes.values().flatten().cloned().collect();
-    s.ext.interchange.questions.insert(design, all);
+    let last = s.ext.interchange.questions.get(&design);
+    // Someone may be answering them while other edits keep coming.
+    if last.is_some_and(|last| json!(last) == json!(all)) {
+        return;
+    }
     // The list on screen is about an older version now.
     s.confirm
-        .take_if(|confirm| matches!(confirm, Confirm::Figma(_)));
+        .take_if(|confirm| matches!(confirm, Confirm::Figma(review) if review.design == design));
+    s.notice
+        .take_if(|notice| matches!(notice.offer, Some(Offer::FigmaReview)));
+    s.ext.interchange.questions.insert(design, all);
+}
+
+/// Whether one of these was not asked before.
+pub fn has_new(s: &Ink, clashes: &[Clash]) -> bool {
+    let open = open_questions(s);
+    let is_known = |clash: &Clash| open.iter().any(|known| known.is_about_same(clash));
+    clashes.iter().any(|clash| !is_known(clash))
 }
 
 fn open_questions(s: &Ink) -> &[Clash] {
@@ -112,6 +126,12 @@ pub fn say(s: &mut Ink, name: &str, is_changed: bool, sent: usize) {
         }
         return;
     }
+    let design = s.full().id.clone();
+    s.ext.interchange.later.remove(&design);
+    offer(s, title, count);
+}
+
+fn offer(s: &mut Ink, title: String, count: usize) {
     s.say(
         title,
         tn(
@@ -121,6 +141,24 @@ pub fn say(s: &mut Ink, name: &str, is_changed: bool, sent: usize) {
         ),
     );
     s.offer(Offer::FigmaReview);
+}
+
+/// Brings open questions back after another message took their place, or after the design was in
+/// the back when they came up. True when it did.
+pub fn ask_again(s: &mut Ink) -> bool {
+    let count = count(s);
+    let is_later = s.ext.interchange.later.contains(&s.full().id);
+    if count == 0 || is_later || s.at_home || s.notice.is_some() || s.confirm.is_some() {
+        return false;
+    }
+    offer(s, t("Review changes from Figma").into(), count);
+    true
+}
+
+/// Leaves the questions alone until the next sync asks something.
+pub fn put_off(s: &mut Ink) {
+    let design = s.full().id.clone();
+    s.ext.interchange.later.insert(design);
 }
 
 pub fn show(s: &mut Ink) {
@@ -146,6 +184,7 @@ pub fn show(s: &mut Ink) {
 
 fn later(s: &mut Ink) {
     s.confirm = None;
+    put_off(s);
 }
 
 fn finish(s: &mut Ink) {

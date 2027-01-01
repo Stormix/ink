@@ -771,6 +771,9 @@ pub fn name<'a>(s: &'a Ink, session: &str) -> &'a str {
     if session == HUMAN {
         return t("You");
     }
+    if session == crate::figma_sync::FIGMA {
+        return "Figma";
+    }
     s.names.get(session).map_or(t("An agent"), String::as_str)
 }
 
@@ -985,7 +988,10 @@ fn notice(s: &Ink) -> Option<El> {
     }
     Some(
         out.child(mini("dismiss".into(), &icons::CLOSE, "Dismiss", |s, _| {
-            s.notice = None
+            let notice = s.notice.take();
+            if notice.is_some_and(|notice| matches!(notice.offer, Some(Offer::FigmaReview))) {
+                crate::figma_sync::review::put_off(s);
+            }
         })),
     )
 }

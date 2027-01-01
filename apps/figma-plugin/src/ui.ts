@@ -1,8 +1,15 @@
-import { type Design, type FromMain, type FromPage, describe, isRecord } from "./messages";
+import { type Design, type FromMain, type FromPage, type Live, describe, isRecord } from "./messages";
 
 const INK = "http://localhost:47615";
 /** How often to look whether someone pressed Allow. */
 const LOOK = 500;
+/** Someone who drags a layer changes it many times, and Ink gets where it ends up. */
+const QUIET = 400;
+/** Nobody in Ink waits longer than this for an edit that goes on. */
+const LONGEST = 2000;
+/** How long to wait before another try when a sync doesn't work, at first and at most. */
+const FIRST_RETRY = 1000;
+const LAST_RETRY = 30_000;
 
 function element<T extends HTMLElement>(id: string, kind: { new (): T }): T {
   const found = document.getElementById(id);
@@ -20,6 +27,30 @@ const button = element("send", HTMLButtonElement);
 
 let token: string | null = null;
 let selected = 0;
+/** Whether the design is being read or sent, or Ink's edits are being made. */
+let isBusy = false;
+/** Whether someone pressed the button while the last automatic sync was still going on. */
+let isAsked = false;
+
+/** A page that stays the same in Ink and Figma. */
+interface Following {
+  /** Ink's ID of the design. */
+  design: string;
+  page: string;
+  /** The last revision in Ink that Figma has everything of. */
+  seen: number;
+  /** The last revision that Ink told about. */
+  latest: number;
+  /** How many questions were answered in Ink, by the last sync that took them in. */
+  answers: number;
+  behind: Live | undefined;
+  retry: number;
+  questions: number;
+  stays: string[];
+  notes: string[];
+}
+
+let following: Following | undefined;
 
 /** An answer from Ink that is not a success. */
 class Refused extends Error {
@@ -44,7 +75,7 @@ interface View {
   more?: string;
   notes?: string[];
   isError?: boolean;
-  isBusy?: boolean;
+  isWorking?: boolean;
 }
 
 function fill(list: HTMLUListElement, lines: string[] = []) {
@@ -65,7 +96,9 @@ function show(view: View) {
   fill(stays, view.stays);
   more.textContent = view.more ?? "";
   fill(notes, view.notes);
-  button.disabled = view.isBusy ?? false;
+  button.disabled = view.isWorking ?? false;
+  button.textContent = following ? "Pause" : "Sync with Ink";
+  button.classList.toggle("quiet", following !== undefined);
 }
 
 function count(number: number, thing: string): string {
@@ -75,7 +108,7 @@ function count(number: number, thing: string): string {
 function showSelection() {
   show({
     title: selected === 0 ? "Whole page" : `${count(selected, "layer")} selected`,
-    hint: selected === 0 ? "Changes go both ways. Select layers to sync only their frames." : "Syncs the whole frames around them, both ways.",
+    hint: selected === 0 ? "Edits go both ways while this window is open. Select layers to sync only their frames." : "Syncs the whole frames around them, both ways, while this window is open.",
   });
 }
 
@@ -108,6 +141,8 @@ function keep(next: string | null) {
 function fail(error: unknown) {
   // Someone disconnected the plugin in Ink, so the next try asks again.
   if (error instanceof Refused && error.status === 401) keep(null);
+  following = undefined;
+  isBusy = false;
   show({ title: describe(error), isError: true });
 }
 
@@ -122,9 +157,9 @@ async function pair(file: string) {
   if (typeof request !== "string" || typeof shown !== "number") {
     throw new Error("Ink gave an answer that this plugin can’t read");
   }
-  show({ title: "Check the number in Ink", number: shown, hint: "Press Allow only if the numbers match.", isBusy: true });
+  show({ title: "Check the number in Ink", number: shown, hint: "Press Allow only if the numbers match.", isWorking: true });
   while (token === null) {
-    await new Promise((resolve) => setTimeout(resolve, LOOK));
+    await sleep(LOOK);
     const answer = await ask("/connect", { request });
     if (answer.waiting === true) continue;
     if (typeof answer.token !== "string") throw new Error("Ink gave an answer that this plugin can’t read");
@@ -150,21 +185,28 @@ function listed(value: unknown): string[] {
 }
 
 async function deliver(design: Design) {
-  if (design.settled === undefined) {
-    first = undefined;
-    show({ title: "Looking for Ink…", isBusy: true });
+  if (design.settled === undefined) first = undefined;
+  if (design.settled === undefined && !design.live) {
+    show({ title: "Looking for Ink…", isWorking: true });
     await pair(design.file);
   }
-  show({ title: "Syncing…", isBusy: true });
+  if (!design.live) show({ title: "Syncing…", isWorking: true });
   const answer = await ask("/sync", design);
+  if (design.live) {
+    if (following) learn(following, design, answer);
+  } else if (design.settled === undefined) {
+    start = { design: text(answer.design), revision: amount(answer.revision) };
+  }
   if (design.settled === undefined && Array.isArray(answer.edits) && answer.edits.length > 0) {
     first = answer;
     // Figma makes them and comes back here with how that went.
-    return send({ type: "write", edits: answer.edits });
+    return send({ type: "write", edits: answer.edits, live: design.live });
   }
-  const changes = Array.isArray(answer.notes)
-    ? answer.notes.filter((note): note is string => typeof note === "string")
-    : [];
+  isBusy = false;
+  if (design.live) {
+    if (following) showFollowing(following);
+    return next();
+  }
   const questions = amount(answer.questions);
   // The second half brings what Figma did by itself, such as a text layer named after its new words.
   const got = amount((first ?? answer).changes);
@@ -176,19 +218,170 @@ async function deliver(design: Design) {
     if (got > 0) lines.push(`Ink got ${count(got, "change")}.`);
     if (gave > 0) lines.push(`Figma got ${count(gave, "change")}.`);
   }
-  if (questions > 0) {
-    const things = questions === 1 ? "1 thing" : `${questions} things`;
+  following = {
+    design: start.design,
+    page: design.page,
+    seen: start.revision,
+    latest: start.revision,
+    answers: 0,
+    behind: undefined,
+    retry: FIRST_RETRY,
+    questions: 0,
+    stays: [],
+    notes: [],
+  };
+  // The second half only brought what Figma did by itself, unless someone edited in between.
+  learn(following, design, answer);
+  showFollowing(following, lines.join(" "));
+  watch(following);
+  next();
+}
+
+/** Where Ink was when the button's sync began to count. */
+let start = { design: "", revision: 0 };
+
+function text(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Ink gave an answer that this plugin can’t read");
+  return value;
+}
+
+/** Keeps what one answer from Ink says about the design. */
+function learn(now: Following, design: Design, answer: Record<string, unknown>) {
+  const isAll = design.live !== "changed";
+  // Whatever Ink changed before this sync is in its answer only when it got all the layers.
+  if ((isAll && design.settled === undefined) || amount(answer.before) === now.seen) now.seen = amount(answer.revision);
+  now.questions = amount(answer.questions);
+  now.retry = FIRST_RETRY;
+  if (!isAll) return;
+  now.answers = amount(answer.answers);
+  now.stays = listed(answer.stays);
+  now.notes = Array.isArray(answer.notes) ? answer.notes.filter((note): note is string => typeof note === "string") : [];
+}
+
+function showFollowing(now: Following, news?: string) {
+  const lines = [`Edits on “${now.page}” go both ways while this window is open.`];
+  if (news) lines.unshift(news);
+  if (now.questions > 0) {
+    const things = now.questions === 1 ? "1 thing" : `${now.questions} things`;
     lines.push(`${things} changed on both sides. Choose in Ink.`);
   }
-  const only = listed(answer.stays);
-  if (only.length > 0) lines.push("These stay only in Ink:");
+  if (now.stays.length > 0) lines.push("These stay only in Ink:");
   show({
-    title: "Synced with Ink",
+    title: "In sync with Ink",
     hint: lines.join(" "),
-    stays: only,
-    more: changes.length > 0 ? "Ink shows these differently:" : "",
-    notes: changes,
+    stays: now.stays,
+    more: now.notes.length > 0 ? "Ink shows these differently:" : "",
+    notes: now.notes,
   });
+}
+
+/** Starts the next sync, if there is a reason for one and none is going on. */
+function next() {
+  if (isBusy) return;
+  if (isAsked) return begin();
+  if (!following) return;
+  if (following.latest > following.seen) following.behind = "all";
+  const live = following.behind;
+  if (!live) return;
+  following.behind = undefined;
+  isBusy = true;
+  send({ type: "read", live });
+}
+
+/** Hears from Ink about each edit there, for as long as the page is followed. */
+async function watch(now: Following) {
+  while (following === now) {
+    try {
+      const revision = Math.max(now.latest, now.seen);
+      const answer = await ask("/wait", { design: now.design, revision, answers: now.answers });
+      now.latest = Math.max(now.latest, amount(answer.revision));
+      if (amount(answer.answers) !== now.answers) {
+        now.answers = amount(answer.answers);
+        now.behind = "all";
+      }
+      next();
+    } catch (error) {
+      if (!(await recover(now, error))) return;
+      now.behind = "all";
+      next();
+    }
+  }
+}
+
+/** Waits until it makes sense to try again. False when it doesn't, or when nobody wants it any more. */
+async function recover(now: Following, error: unknown): Promise<boolean> {
+  if (following !== now) return false;
+  if (error instanceof Refused) {
+    // Ink is busy or the design changed meanwhile. Any other answer stays the same the next time.
+    if (error.status !== 409 && error.status !== 503) {
+      fail(error);
+      return false;
+    }
+    await sleep(now.retry);
+    now.retry = Math.min(now.retry * 2, LAST_RETRY);
+    return following === now;
+  }
+  show({ title: "Waiting for Ink…", hint: "Ink didn’t answer. Syncing goes on by itself once it does." });
+  // Reading the design again only makes sense when somebody is there to take it.
+  while (following === now) {
+    await sleep(LOOK);
+    const isBack = await ask("/status").then(
+      () => true,
+      () => false,
+    );
+    if (isBack) return following === now;
+  }
+  return false;
+}
+
+function sleep(time: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, time));
+}
+
+/** An automatic sync that didn't work. Nobody knows what Ink got of it, so the next one has everything. */
+async function repeat(now: Following | undefined, error: unknown) {
+  if (now && (await recover(now, error))) now.behind = "all";
+  isBusy = false;
+  next();
+}
+
+let quiet: ReturnType<typeof setTimeout> | undefined;
+let since: number | undefined;
+
+/** Someone edited the page in Figma. */
+function notice() {
+  if (!following) return;
+  since ??= Date.now();
+  clearTimeout(quiet);
+  quiet = setTimeout(
+    () => {
+      since = undefined;
+      if (following) following.behind ??= "changed";
+      next();
+    },
+    Math.max(0, Math.min(QUIET, since + LONGEST - Date.now())),
+  );
+}
+
+function begin() {
+  isAsked = false;
+  isBusy = true;
+  // Clearing the selection while pairing would otherwise send the whole page.
+  show({ title: "Reading the design…", isWorking: true });
+  send({ type: "read" });
+}
+
+function press() {
+  if (following) {
+    following = undefined;
+    return show({ title: "Paused", hint: "Edits stay on their own side until you sync again." });
+  }
+  // What goes on behind the scenes ends first.
+  if (isBusy) {
+    isAsked = true;
+    return show({ title: "Reading the design…", isWorking: true });
+  }
+  begin();
 }
 
 // Figma is the only one who can send messages to this page.
@@ -203,11 +396,16 @@ function receive(message: FromMain) {
       return showSelection();
     case "selection":
       selected = message.count;
-      if (!button.disabled) showSelection();
+      if (!following && !isBusy) showSelection();
       return;
     case "design":
-      deliver(message.design).catch(fail);
+      deliver(message.design).catch((error: unknown) => (message.design.live ? repeat(following, error) : fail(error)));
       return;
+    case "changed":
+      return notice();
+    case "same":
+      isBusy = false;
+      return next();
     case "failed":
       fail(new Error(message.message));
   }
@@ -217,10 +415,6 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
   const message = isRecord(event.data) ? event.data.pluginMessage : undefined;
   if (isFromMain(message)) receive(message);
 });
-button.addEventListener("click", () => {
-  // Clearing the selection while pairing would otherwise send the whole page.
-  show({ title: "Reading the design…", isBusy: true });
-  send({ type: "read" });
-});
+button.addEventListener("click", press);
 button.disabled = true;
 send({ type: "ready" });

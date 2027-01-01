@@ -16,7 +16,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Goes up when the plugin and Ink no longer understand each other.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 #[derive(Deserialize)]
 struct Payload {
@@ -34,6 +34,9 @@ struct Payload {
     /// What the plugin made of the edits that Ink answered with, once it is done with them.
     #[serde(default)]
     settled: Option<Settled>,
+    /// Only when the plugin keeps both sides the same by itself.
+    #[serde(default)]
+    live: Option<Auto>,
     /// Base64 by Figma's image hash.
     #[serde(default)]
     images: BTreeMap<String, String>,
@@ -44,6 +47,16 @@ struct Root {
     id: String,
     #[serde(default)]
     ink: Option<String>,
+}
+
+/// What a sync that nobody pressed a button for brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Auto {
+    /// Everything that is kept the same.
+    All,
+    /// Only the frames that changed in Figma.
+    Changed,
 }
 
 #[derive(Debug, Deserialize)]
@@ -271,6 +284,7 @@ pub struct Sent {
     /// Figma's IDs of the layers, by Ink's.
     pub origins: BTreeMap<String, String>,
     pub settled: Option<Settled>,
+    pub live: Option<Auto>,
 }
 
 /// Turns one sync into a document with the layers on a single page.
@@ -352,6 +366,7 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         order,
         origins,
         settled: payload.settled,
+        live: payload.live,
     })
 }
 

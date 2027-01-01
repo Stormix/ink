@@ -888,6 +888,27 @@ impl Ink {
         self.commit_batch(base, label, commands, false)
     }
 
+    /// Commits edits that come from outside this window. Like an agent's, they leave whatever the
+    /// person here is typing or dragging alone.
+    pub fn commit_beside(
+        &mut self,
+        author: &str,
+        base: u64,
+        label: &str,
+        commands: Vec<Command>,
+    ) -> Result<(), String> {
+        let batch = Batch {
+            author: author.into(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            base_revision: base,
+            label: label.into(),
+            commands,
+        };
+        let result = self.owner.apply_on(&self.page_id, batch);
+        self.adopt(self.owner.snapshot());
+        result.map(drop).map_err(|failure| failure.message)
+    }
+
     /// A preview can depend on properties outside the edited layers. Never rebase it.
     pub fn commit_exact(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
         self.settle_nudge();
@@ -1521,8 +1542,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
 
+    changed |= crate::figma_sync::review::ask_again(s);
+    // Something that needs an answer stays until it has one.
     if let Some(notice) = &mut s.notice
         && notice.retry.is_none()
+        && !matches!(notice.offer, Some(Offer::FigmaReview))
         && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
     {
         let lasts = notice.error

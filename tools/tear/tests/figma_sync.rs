@@ -3,7 +3,7 @@
 use ink_engine::Engine;
 use ink_model::{Batch, Command, Direction, Document, Kind, Node, Patch, Sizing};
 use ink_pen::figma::{
-    live,
+    live::{self, Auto},
     merge::{self, About, Plan},
     outgoing::{self, Done, Offer, Scope},
 };
@@ -263,6 +263,18 @@ fn unusable_syncs_are_refused() {
     assert!(sync(json!([])).is_err());
     let twin = || layer("1:1", "RECTANGLE", [0., 0.], [9., 9.], json!({}));
     assert!(sync(json!([twin(), twin()])).is_err());
+}
+
+/// Ink has to tell a sync that came by itself from one that someone asked for, because only the
+/// second may interrupt the person who works there.
+#[test]
+fn a_sync_says_whether_it_came_by_itself() {
+    let one = json!([layer("1:1", "RECTANGLE", [0., 0.], [9., 9.], json!({}))]);
+    let live = |live: Value| sync_of(&json!({"layers": one, "live": live})).map(|sent| sent.live);
+    assert_eq!(send(one.clone(), None).unwrap().live, None);
+    assert_eq!(live(json!("all")).unwrap(), Some(Auto::All));
+    assert_eq!(live(json!("changed")).unwrap(), Some(Auto::Changed));
+    assert!(live(json!("sometimes")).is_err());
 }
 
 /// One layer of a small page: whether it is there, the frame it is in, its place among the others,
