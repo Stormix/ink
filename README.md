@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/web/public/favicon.svg" alt="" width="68" height="68">
+  <img src="apps/web/public/apple-touch-icon.png" alt="" width="68" height="68">
   <h1>Ink</h1>
   <p>A native design editor for you and your coding agents.<br>Draw a screen, ask for a variation, and edit both side by side on the same canvas.</p>
 

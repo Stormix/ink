@@ -35,14 +35,17 @@ copy.addEventListener('click', async () => {
   resetTimer = window.setTimeout(resetCopy, 2000);
 });
 
-function showSnippet({ id, how, code }: Agent) {
-  document.getElementById('setup-how')!.textContent = how;
-  const shell = id === 'a' || id === 'b';
-  const tokens = shell
-    ? /(?<command>^\w+ mcp add)|(?<flag>--[\w-]*)|(?<string>'(?:''|[^'])*')/g
-    : /(?<key>"(?:\\.|[^"\\])*")(?=\s*:)|(?<string>"(?:\\.|[^"\\])*")|(?<literal>\b(?:true|false)\b)/g;
+function showSnippet(agent: Agent) {
+  const { id, how, code } = agent;
+  document.querySelector('#setup-how span')!.textContent = how;
+  document.querySelector('.scope-detail')!.textContent = 'detail' in agent ? agent.detail : '';
+  if (id === 'a' || id === 'b') {
+    setupCode.textContent = code;
+    return;
+  }
+  const tokens = /(?<key>"(?:\\.|[^"\\])*")(?=\s*:)|(?<string>"(?:\\.|[^"\\])*")|(?<literal>\b(?:true|false)\b)/g;
   // Keep the T3 request plain and preserve every character between tokens for selection.
-  if (!shell) tokens.lastIndex = code.indexOf('{');
+  tokens.lastIndex = code.indexOf('{');
   const fragment = document.createDocumentFragment();
   let end = 0;
   for (const match of code.matchAll(tokens)) {

@@ -1,6 +1,6 @@
 ---
 interface Props {
-  scene: 'hero' | 'build' | 'end';
+  scene: 'build' | 'end';
 }
 
 const { scene } = Astro.props;
@@ -34,7 +34,7 @@ const image = mark ? 'mark' : `silk-${scene}`;
         nearby.unobserve(target);
         const mark = target.classList.contains('end');
         startInk(target.querySelector('canvas'), {
-          seed: target.classList.contains('hero') ? 0 : 2.7,
+          seed: 2.7,
           frame: target.querySelector('.still'),
           mark,
           push: mark ? [0, -0.4, -2.4] : [0, 0, 0],
@@ -55,26 +55,21 @@ const image = mark ? 'mark' : `silk-${scene}`;
     inset-inline: 0;
     pointer-events: none;
   }
-  .hero {
-    top: 446px;
-  }
-  @media (max-width: 760px) {
-    .hero {
-      top: 640px;
-    }
-  }
   .build {
-    top: -70px;
+    top: 117px;
+    height: calc(100% - 127px);
   }
   .still {
     position: relative;
     left: 50%;
-    width: clamp(1200px, 100%, 1600px);
+    width: min(100%, 1650px);
+    height: 100%;
     transform: translateX(-50%);
   }
   img {
     width: 100%;
-    height: auto;
+    height: 100%;
+    object-fit: cover;
   }
   canvas {
     position: absolute;
@@ -95,11 +90,24 @@ const image = mark ? 'mark' : `silk-${scene}`;
   }
   .end {
     position: relative;
-    margin: -22px auto 0;
-    height: min(46vw, 800px);
+    margin: -120px auto 16px;
+    height: min(60vw, 990px);
   }
-  .end .still {
-    width: min(100%, 1650px);
+  @media (max-width: 760px) {
+    .build {
+      top: 250px;
+      height: calc(100% - 270px);
+    }
+    .build .still {
+      width: 940px;
+    }
+    .end {
+      margin: 4px auto 0;
+      height: clamp(260px, 76vw, 460px);
+    }
+    .end .still {
+      width: 126%;
+    }
   }
   .end canvas {
     top: -34%;

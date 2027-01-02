@@ -1,51 +1,43 @@
 :root {
   color-scheme: light;
-  --background: #e9ebf1;
-  --foreground: #191b27;
-  --muted: #535869;
-  --accent: #3a50cf;
-  --primary: #191b27;
-  --primary-text: #ffffff;
+  --background: #f4f8ff;
+  --foreground: #000208;
+  --muted: #51596b;
+  --accent: #0016a0;
+  --panel: #fff;
+  --code-panel: #e7eefb;
+  --soft: #e3e9f4;
+  --line: #00020826;
+  --horizon: url('/images/horizon-light.webp');
   --syntax-keyword: #a03e57;
-  --syntax-name: #3a50cf;
   --syntax-value: #7d5110;
-  --shadow-color: #23283f;
-  --line: #191b271f;
-  --glass: #f7f8fc99;
-  --glass-strong: #f7f8fccc;
-  --glass-edge: #ffffffd9;
-  --glass-highlight: #ffffff;
   --canvas: #e8e9ed;
   --canvas-dot: #cfd1d7;
   --chrome: #fcfcfd;
   --divider: #dcdde1;
   --ui-text: #1d1f23;
-  --ui-muted: #6b6e74;
+  --ui-muted: #62656b;
   --field: #eff0f4;
   --selection: #dbe6ff;
-  --ui-accent: #1f5fd0;
+  --ui-accent: #0016a0;
   --cursor-one: #2b62c4;
   --cursor-two: #17755a;
-  --cursor-three: #1f5fd0;
-  --cursor-label: #ffffff;
+  --cursor-three: #0016a0;
+  --cursor-label: #fff;
 }
 :root.dark {
   color-scheme: dark;
-  --background: #12131c;
-  --foreground: #f0f1f6;
-  --muted: #a5a9ba;
-  --accent: #9dacff;
-  --primary: #f0f1f6;
-  --primary-text: #12131c;
+  --background: #000208;
+  --foreground: #f4f8ff;
+  --muted: #a8afbd;
+  --accent: #91beff;
+  --panel: #0b0d14;
+  --code-panel: #0c101c;
+  --soft: #171a22;
+  --line: #f4f8ff29;
+  --horizon: url('/images/horizon-dark.webp');
   --syntax-keyword: #ff9fae;
-  --syntax-name: #9dacff;
   --syntax-value: #e8c287;
-  --shadow-color: #000000;
-  --line: #f0f1f624;
-  --glass: #1a1c2b80;
-  --glass-strong: #191b29cc;
-  --glass-edge: #ffffff21;
-  --glass-highlight: #ffffff33;
   --canvas: #07070a;
   --canvas-dot: #26272c;
   --chrome: #0a0a0d;
@@ -53,40 +45,18 @@
   --ui-text: #e5e6ea;
   --ui-muted: #999a9e;
   --field: #1a1b1f;
-  --selection: #2f2858;
-  --ui-accent: #755ae4;
+  --selection: #102b60;
+  --ui-accent: #4f97ff;
   --cursor-one: #b8d2ff;
   --cursor-two: #9cdcc6;
-  --cursor-three: #998cfc;
+  --cursor-three: #91beff;
   --cursor-label: #14151d;
 }
 :root {
-  --backdrop: rgb(9 11 22 / 55%);
-  --glass-filter: blur(28px) saturate(1.5);
-  --radius-pill: 999px;
-  --radius-frame: 26px;
-  --radius-window: 14px;
-  --radius-panel: 16px;
-  --radius-terminal: 30px;
-  --radius-card: 32px;
-  --radius-frame-small: 19px;
-  --radius-window-small: 12px;
-  --radius-terminal-small: 24px;
-  --radius-choice: 28px;
-  --radius-illustration: 20px;
-  --radius-inset-small: 17px;
-  --radius-skip: 10px;
-  --radius-thumbnail: 6px;
-  --shadow-glass:
-    inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 var(--glass-highlight),
-    0 40px 90px -34px color-mix(in srgb, var(--shadow-color) 50%, transparent),
-    0 10px 30px -12px color-mix(in srgb, var(--shadow-color) 22%, transparent);
+  --ink-rule: linear-gradient(90deg, transparent, #0016a0, #0a2bff, #c2dcff, #0a2bff, #0016a0, transparent);
+  --primary: var(--foreground);
+  --primary-text: var(--background);
+  --backdrop: rgb(0 2 8 / 64%);
   --shadow-outline: inset 0 0 0 1px var(--line);
   --shadow-cabin: 0 1.875cqw 5cqw #173f3933;
-  --shadow-sample:
-    0 50px 100px -30px color-mix(in srgb, var(--shadow-color) 48%, transparent),
-    0 14px 34px -10px color-mix(in srgb, var(--shadow-color) 24%, transparent);
-  --shadow-pin: 0 0.625cqw 2.188cqw #0003;
-  --glow-blue: #8fa2f4a6;
-  --glow-rose: #f3b3afa6;
 }

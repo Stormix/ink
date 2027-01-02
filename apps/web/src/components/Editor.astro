@@ -3,7 +3,7 @@ const examples = [
   {
     name: 'Layers',
     image: 'editor',
-    caption: 'Select the cover to resize it or change its colour. You can work on your own or edit any layer your agent draws.',
+    caption: 'Select the cover to change its size or colour. You can edit any layer your agent draws.',
     alt: 'A music player in Ink with the orange cover selected. Its size and fill are on the right.',
   },
   {
@@ -27,26 +27,23 @@ const examples = [
 ];
 ---
 
-<section id="features" class="w sec editor-1" aria-labelledby="editor">
-  <h2 id="editor" class="editor-2 prompts-5">What you can do in Ink</h2>
+<section id="features" class="w" aria-labelledby="editor">
+  <h2 id="editor" class="section-title">What you can do<br class="phone-break" /> in Ink</h2>
   <fieldset class="feature-gallery" aria-label="Editor screenshots">
     {examples.map(({ name, image, caption, alt }, index) => (
       <>
-        <label class="feature-choice ch gx">
+        <label class="feature-choice ch">
           <input type="radio" name="feature" value={image} checked={index === 0} aria-describedby={`caption-${image}`} />
           {name}
         </label>
         <figure class="feature-example">
-          <figcaption class="editor-3" id={`caption-${image}`}>{caption}</figcaption>
+          <figcaption class="description" id={`caption-${image}`}>{caption}</figcaption>
           <div class="hero-3">
-            <div class="glow"></div>
             {['light', 'dark'].map(theme => {
               const src = `/images/${image}${theme === 'light' ? '-light' : ''}-2560.webp`;
               return (
                 <a class:list={['feature-shot', theme === 'light' ? 'il' : 'id']} href={src} target="_blank" rel="noopener">
-                  <div class="bez gx">
-                    <img loading="lazy" decoding="async" src={src} width="2560" height="1640" alt={alt} />
-                  </div>
+                  <img loading="lazy" decoding="async" src={src} width="2560" height="1640" alt={alt} />
                   <span>
                     View full size
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -61,38 +58,38 @@ const examples = [
       </>
     ))}
   </fieldset>
-  <dl class="feat editor-6">
-    <div class="editor-7">
-      <dt class="editor-8">Vectors</dt>
-      <dd class="editor-9">Draw a curve with the pen tool or cut one shape out of another.</dd>
+  <dl class="feature-list">
+    <div>
+      <dt>Vectors</dt>
+      <dd>Draw a curve or cut one shape out of another.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Auto layout</dt>
-      <dd class="editor-9">Arrange layers in rows or columns. Let a button grow with its label or fill the row.</dd>
+    <div>
+      <dt>Auto layout</dt>
+      <dd>Arrange layers in rows or columns that fit their content.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Components</dt>
-      <dd class="editor-9">Save button variants in a shared library. Use a slot to swap the icon on one button.</dd>
+    <div>
+      <dt>Components</dt>
+      <dd>Share button variants and swap icons on individual buttons.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Variables and themes</dt>
-      <dd class="editor-9">Give a colour different values for light and dark themes. Import or export CSS variables.</dd>
+    <div>
+      <dt>Variables and themes</dt>
+      <dd>Switch colours by theme and export them as CSS variables.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Notes and comments</dt>
-      <dd class="editor-9">Pin a comment where you want a change and send it to your agent.</dd>
+    <div>
+      <dt>Notes and comments</dt>
+      <dd>Pin a comment to a layer and send it to your agent.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Slides</dt>
-      <dd class="editor-9">Press F5 to present your slides in Ink or save the deck as a PDF.</dd>
+    <div>
+      <dt>Slides</dt>
+      <dd>Press F5 to present a deck or save your slides as a PDF.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Import</dt>
-      <dd class="editor-9">Bring in a web page or a Figma, SVG or Pen file and edit the layers.</dd>
+    <div>
+      <dt>Import</dt>
+      <dd>Edit layers from a website, Figma, SVG or Pen file.</dd>
     </div>
-    <div class="editor-7">
-      <dt class="editor-8">Export</dt>
-      <dd class="editor-9">Save your work as PNG, JPEG, WebP, SVG, PDF or HTML.</dd>
+    <div>
+      <dt>Export</dt>
+      <dd>Save as PNG, JPEG, WebP, SVG, PDF or HTML.</dd>
     </div>
   </dl>
 </section>

@@ -5,33 +5,27 @@ import { release } from '../downloads';
 import Download from './Download.astro';
 ---
 
-<footer class="footer-1">
-  <div class="w footer-2">
-    <div class="prompts-5">
-      <h2 class="footer-3">Give your agent a canvas</h2>
-      <div class="footer-4">
-        <Download />
-      </div>
-      <p class="footer-5">Ink saves your designs on your computer. You don’t need an Ink account.</p>
-    </div>
+<footer class="footer">
+  <div class="w">
+    <h2 class="section-title">Start a design<br class="phone-break" /> in Ink</h2>
+    <Download />
+    <p class="description">Ink saves your designs on your computer. You don’t need an Ink account.</p>
   </div>
   <InkScene scene="end" />
-  <div class="w footer-7">
-    <div class="ft gx">
-      <Logo class="footer-8" />
-      <span class="footer-9">Open source under AGPL-3.0-only</span>
-      <a class="tl" href="https://github.com/stormixlabs/ink">
-        GitHub
-      </a>
-      <a class="tl" href={release}>
-        Releases
-      </a>
-      <a class="tl" href="/docs/">
-        Docs
-      </a>
-      <a class="tl" href="/licences.txt">
-        Font licences
-      </a>
-    </div>
+  <div class="w footer-links">
+    <Logo class="footer-logo" />
+    <span class="licence">Open source under AGPL-3.0-only</span>
+    <a class="tl" href="https://github.com/stormixlabs/ink">
+      GitHub
+    </a>
+    <a class="tl" href={release}>
+      Releases
+    </a>
+    <a class="tl" href="/docs/">
+      Docs
+    </a>
+    <a class="tl" href="/licences.txt">
+      Licences
+    </a>
   </div>
 </footer>

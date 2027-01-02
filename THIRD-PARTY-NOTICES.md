@@ -319,9 +319,6 @@ Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.g
 ```text
 Fonts used by the website, under the SIL Open Font License 1.1. Files ending in -sample contain only the characters the page uses.
 
-Host Grotesk
-Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk)
-
 Funnel Display
 Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel)
 
@@ -336,12 +333,6 @@ Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrumen
 
 Newsreader
 Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
-
-Anybody
-Copyright 2020 The Anybody Project Authors (https://github.com/Etcetera-Type-Co/Anybody)
-
-Bricolage Grotesque
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
 
 Gabarito
 Copyright 2023 The Gabarito Project Authors (https://github.com/naipefoundry/gabarito)

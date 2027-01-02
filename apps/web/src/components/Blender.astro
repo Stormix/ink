@@ -4,25 +4,24 @@ import { blenderAddOn } from '../downloads';
 const steps = [
   {
     name: 'Send it from Blender',
-    text: 'Select your objects and press Send to Ink. Send them again after a change and every view of the model updates.',
+    text: 'Select your objects and choose Send to Ink. Send them again to update every view.',
   },
   {
-    name: 'Put your design on it',
-    text: 'Pick a material, then click a frame. The label on this space bar is an Ink layer, so new text shows up on the key.',
+    name: 'Design on the model',
+    text: 'Choose a material and click a frame. Edit the label in Ink to change the space bar.',
   },
   {
     name: 'Make it move',
-    text: 'Play the animations from Blender on Ink’s timeline. Move the camera and the focus, then export a video.',
+    text: 'Play the Blender animation in Ink. Adjust the camera and focus, then export a video.',
   },
 ];
 ---
 
-<section id="blender" class="w sec blender" aria-labelledby="blender-title">
-  <h2 id="blender-title" class="editor-2 prompts-5">Bring in your Blender models</h2>
-  <p class="editor-3">Turn a 3D model on the canvas, light it and design around it. It’s a layer like any other.</p>
+<section id="blender" class="w blender" aria-labelledby="blender-title">
+  <h2 id="blender-title" class="section-title">Bring in your<br class="phone-break" /> Blender models</h2>
+  <p class="description">Turn the model, light it and design around it on the same canvas.</p>
   <div class="hero-3 stage" data-model>
-    <div class="glow"></div>
-    <div class="bez gx">
+    <div class="player">
       <div class="winbox">
         {['light', 'dark'].map(theme => (
           <video
@@ -46,11 +45,11 @@ const steps = [
       </button>
     </div>
   </div>
-  <dl class="steps">
+  <dl class="feature-list steps">
     {steps.map(({ name, text }) => (
       <div>
-        <dt class="editor-8">{name}</dt>
-        <dd class="editor-9">{text}</dd>
+        <dt>{name}</dt>
+        <dd>{text}</dd>
       </div>
     ))}
   </dl>
@@ -62,12 +61,12 @@ const steps = [
 
 <style>
   .blender {
-    padding-top: 120px;
+    padding-top: 80px;
   }
   .stage {
-    margin-top: 48px;
+    margin-top: 66px;
   }
-  .bez {
+  .player {
     position: relative;
   }
   .winbox video {
@@ -78,10 +77,12 @@ const steps = [
   }
   .toggle {
     position: absolute;
-    right: 28px;
-    bottom: 28px;
+    right: 24px;
+    bottom: 24px;
+    width: 48px;
+    height: 48px;
     color: var(--foreground);
-    background: var(--glass-strong);
+    background: var(--panel);
   }
   .toggle svg {
     width: 20px;
@@ -97,8 +98,8 @@ const steps = [
   .steps {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 32px 48px;
-    margin: 56px 0 0;
+    gap: 26px 41px;
+    margin: 45px 0 0;
   }
   .links {
     display: flex;
@@ -106,22 +107,25 @@ const steps = [
     justify-content: center;
     align-items: center;
     gap: 16px 28px;
-    margin-top: 48px;
+    margin-top: 78px;
   }
   .guide {
     color: var(--accent);
     text-underline-offset: 3px;
+    font-weight: 520;
   }
   @media (max-width: 800px) {
-    .blender {
-      padding-top: 88px;
-    }
+    .blender { padding-top: 49px; }
+    .stage { margin-top: 50px; }
+    .links { margin-top: 40px; gap: 26px; }
     .steps {
       grid-template-columns: 1fr;
     }
     .toggle {
-      right: 16px;
-      bottom: 16px;
+      right: 12px;
+      bottom: 12px;
+      width: 32px;
+      height: 32px;
     }
   }
 </style>

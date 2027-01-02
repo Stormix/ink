@@ -8,6 +8,10 @@ function notice(heading: string) {
 }
 
 export function GET() {
-  const body = [notice('Website fonts'), notice('SIL Open Font License 1.1')].join('\n\n');
+  const body = [
+    'Icon, horizon and example artwork from Ink, licensed under AGPL-3.0-only.\nhttps://github.com/stormixlabs/ink/blob/main/LICENSE',
+    notice('Website fonts'),
+    notice('SIL Open Font License 1.1'),
+  ].join('\n\n');
   return new Response(body + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }

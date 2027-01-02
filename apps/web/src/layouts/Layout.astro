@@ -1,4 +1,5 @@
 ---
+import '@fontsource-variable/geist';
 import '../styles/landing.css';
 
 interface Props {
@@ -14,10 +15,10 @@ const { title } = Astro.props;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#e9ebf1" />
+    <meta name="theme-color" content="#f4f8ff" />
     <script is:inline src="/theme.js"></script>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/host-grotesk-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <slot name="head" />
   </head>
   <body>

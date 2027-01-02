@@ -41,7 +41,7 @@ void main(){
   vec3 V=normalize(eye-pos),N=normalize(nor);if(dot(N,V)<0.)N=-N;
   float t=uv.x*.72+uv.y*.28;vec3 base=mix(ramp(light,t),ramp(dark,t),night);
   vec3 L1=normalize(vec3(-5.,-8.,9.)),L2=normalize(vec3(7.,-4.,5.)),L3=normalize(vec3(0.,6.,6.));
-  vec3 c1=mix(vec3(1.),vec3(.81,.85,1.),night),c2=mix(vec3(1.,.90,.87),vec3(1.,.79,.74),night),c3=mix(vec3(.87,.90,1.),vec3(.44,.53,1.),night);
+  vec3 c1=mix(vec3(1.),vec3(.81,.85,1.),night),c2=mix(vec3(.90,.95,1.),vec3(.66,.80,1.),night),c3=mix(vec3(.87,.90,1.),vec3(.44,.53,1.),night);
   vec3 k=mix(vec3(.50,.22,.22),vec3(.34,.34,.20),night);
   float d1=dot(N,L1),d2=dot(N,L2),d3=dot(N,L3);
   vec3 lit=k.x*c1*max(d1,0.)+k.y*c2*max(d2,0.)+k.z*c3*max(d3,0.);
@@ -66,22 +66,22 @@ const SHEETS = [
     at: [0, 0.4, 0.55],
     shape: [1.0, 3.4],
     seed: 0.4,
-    light: '#3f57d8 #7f93ee #e9c3cf #f0a3a0 #f7dcd2',
-    dark: '#1a2a9a #4a62e8 #8b6fd0 #e07f86 #f2b8a8',
+    light: '#0016a0 #0a2bff #4f97ff #c2dcff #f4f8ff',
+    dark: '#000b4a #0016a0 #0a2bff #4f97ff #c2dcff',
   },
   {
     at: [0, -1.0, -0.9],
     shape: [1.25, 4.2],
     seed: 2.3,
-    light: '#efc3c6 #cdd5fa #8297f3 #4259dc #2a3fbc',
-    dark: '#e58f8c #7f6fd8 #3f57e0 #1c2ca0 #0c1550',
+    light: '#f4f8ff #c2dcff #4f97ff #0a2bff #0016a0',
+    dark: '#4f97ff #0a2bff #0016a0 #000b4a #000208',
   },
   {
     at: [0, 1.45, -3.3],
     shape: [1.1, 5.2],
     seed: 4.1,
-    light: '#dfe4fb #cfd7fa #f0cfd6 #b4c1f7 #e3e8ff',
-    dark: '#0b1038 #1f2f9c #43368a #18236c #070a22',
+    light: '#c2dcff #4f97ff #f4f8ff #4f97ff #c2dcff',
+    dark: '#000208 #000b4a #0a2bff #0016a0 #000208',
   },
 ];
 function matrix(eye, to, fx, aspect) {
@@ -115,7 +115,7 @@ float lamp(vec3 r,vec3 to,float size,float soft){return 1.-smoothstep(size,size+
 // what the polish reflects: a pale room by day, a dark one at night, and the ink all around
 vec3 room(vec3 r){
   float band=sin(r.x*2.6+r.y*3.4+time*.25)*.5+.5,low=smoothstep(.35,-.5,r.y);
-  vec3 ink=mix(mix(vec3(.09,.16,.82),vec3(.95,.42,.40),smoothstep(.35,.85,band)),mix(vec3(.02,.04,.45),vec3(.80,.24,.22),smoothstep(.45,.95,band)),night);
+  vec3 ink=mix(mix(vec3(.09,.16,.82),vec3(.45,.72,1.),smoothstep(.35,.85,band)),mix(vec3(.02,.04,.45),vec3(.04,.22,.98),smoothstep(.45,.95,band)),night);
   return mix(mix(vec3(.72,.77,.90),vec3(.03,.035,.10),night),ink,low*.85+.1);
 }
 void main(){
@@ -123,7 +123,7 @@ void main(){
   vec3 base=mix(day,dusk,night),R=reflect(-V,N);
   // lamps close enough for the light to change across each face
   vec3 L1=normalize(vec3(-3.4,1.2,6.2)-pos),L2=normalize(vec3(4.6,-1.6,3.4)-pos),L3=normalize(vec3(.6,5.2,3.6)-pos);
-  vec3 c1=mix(vec3(1.),vec3(.86,.89,1.),night),c2=mix(vec3(1.,.88,.84),vec3(1.,.72,.66),night),c3=mix(vec3(.90,.93,1.),vec3(.50,.58,1.),night);
+  vec3 c1=mix(vec3(1.),vec3(.86,.89,1.),night),c2=mix(vec3(.88,.94,1.),vec3(.55,.75,1.),night),c3=mix(vec3(.90,.93,1.),vec3(.50,.58,1.),night);
   float w=.25;
   vec3 lit=.62*c1*max((dot(N,L1)+w)/(1.+w),0.)+mix(.22,.34,night)*c2*max(dot(N,L2),0.)+mix(.30,.30,night)*c3*max(dot(N,L3),0.);
   float f=.045+.80*pow(1.-max(dot(N,V),0.),5.);
@@ -334,8 +334,8 @@ function startInk(
     : [];
   const paint = mark
     ? [
-        ['#3f57f0', '#4a60ff'],
-        ['#15172a', '#eef0fb'],
+        ['#0a2bff', '#0a2bff'],
+        ['#f4f8ff', '#f4f8ff'],
       ].map((p) => p.map(lin))
     : [];
   const sheets = SHEETS.map((s) => ({

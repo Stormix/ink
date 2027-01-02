@@ -7,7 +7,8 @@ export const agents = [
   {
     id: 'a',
     tool: 'Claude Code',
-    how: 'Run this in your project folder. It only applies to that project.',
+    how: 'Run this in your project folder.',
+    detail: 'It only applies to that project.',
     code: `claude mcp add --scope local ink -- '${adapter}'`,
   },
   {

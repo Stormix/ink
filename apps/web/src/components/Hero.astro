@@ -1,24 +1,20 @@
 ---
-import InkScene from './InkScene.astro';
 import Logo from './Logo.astro';
 import Download from './Download.astro';
 import { releaseNotes, tag } from '../downloads';
 ---
 
 <section class="hero-1">
-  <InkScene scene="hero" />
+  <div class="horizon" aria-hidden="true"></div>
   <div class="w hero-3">
-    <div class="ht hero-4">
-      <h1 class="hero-5">
-        Your coding agent <br />
-        can design now
-      </h1>
-      <p class="hero-6">Ink is a design editor where you and your coding agent work on the same canvas.</p>
+    <div class="hero-4">
+      <h1 class="hero-5">Design with your agents</h1>
+      <p class="hero-6">Ask Claude Code, Codex or Cursor to draw a screen in Ink. Edit any layer on the same canvas while your agent works.</p>
       <div class="hero-7">
         <Download />
       </div>
       <p class="hero-11">
-        <a href={releaseNotes}>Ink {tag}</a> is free and open source. The Mac build is experimental and needs Apple Silicon.
+        <a href={releaseNotes}>Ink {tag}</a> is free and open source. The experimental Mac build requires Apple Silicon.
       </p>
     </div>
     <div class="demo">
@@ -339,7 +335,7 @@ import { releaseNotes, tag } from '../downloads';
             <div class="f1 hero-40">
               <div class="hero-41">Booking</div>
               <div
-                class="sp hero-42"
+                class="hero-42"
                 role="img"
                 aria-label="Booking screen for a night train from Paris to Vienna, with a lit train crossing a lake at dusk"
               >
@@ -431,7 +427,7 @@ import { releaseNotes, tag } from '../downloads';
             <div class="f2 hero-67">
               <div class="hero-41">Night</div>
               <div
-                class="sp hero-42"
+                class="hero-42"
                 role="img"
                 aria-label="The same journey as one tall night sky, from sunset in Paris to sunrise in Vienna"
               >
@@ -608,7 +604,7 @@ import { releaseNotes, tag } from '../downloads';
             <div class="f3 hero-81">
               <div class="hero-41">Cabin</div>
               <div
-                class="sp hero-42"
+                class="hero-42"
                 role="img"
                 aria-label="Choosing a bunk in a detailed model of the sleeper cabin"
               >
