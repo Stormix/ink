@@ -157,6 +157,23 @@ An update adds what changed in Figma since the last one, as one step to undo. Wo
 
 A copy of a Figma file updates the same design as the original, because Figma copies the plugin's name for the file too.
 
+### Get from Ink
+
+**Get from Ink** in the plugin takes the page on screen in Ink to Figma as editable layers. Select frames in Ink first to take only those. It fills the current Figma page if that is empty and makes a new one otherwise. After that the page syncs like any other, and getting it again updates the same Figma page. One Figma file goes with one design in Ink.
+
+| In Ink | In Figma |
+| --- | --- |
+| Frames, rows, columns and wrapping rows | Frames with auto layout, sizing and limits |
+| Text, styled words, bullets and numbers | Live text |
+| Paths and icons | Vectors, in a frame when there is room around them |
+| Fills, gradients, images, strokes, corners, shadows and blurs | The same |
+| Components | Components |
+| Instances that differ only in words, fills and what shows | Instances |
+| Other instances | Frames with the same layers |
+| Combined shapes, masks, text on a path and effects that Figma lacks | Drawings made of vectors |
+
+Grids arrive without auto layout, with every layer in its place. A component has to be on the same page as its instances. Text in a font that Figma doesn’t have shows in Inter or the nearest weight. The plugin and Ink’s import panel list all of this by layer. Icons, instances and drawings stay what they are in Ink when they come back: only their name, place, size and whether they show follow Figma.
+
 To build [the plugin](../apps/figma-plugin) from source, run `pnpm install --frozen-lockfile` and `pnpm --filter @ink/figma-plugin check` at the repository root. In step 2, select `apps/figma-plugin/manifest.json`.
 
 Ink listens on `127.0.0.1:47615` while it is open. After **Allow**, the plugin sends a secret that both keep, so Ink doesn’t ask again. **Disconnect** in the import panel forgets the plugin and stops listening until you choose **Connect to Figma**. The plugin can send up to 256 MB and 60,000 layers at a time.

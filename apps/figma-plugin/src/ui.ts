@@ -1,4 +1,5 @@
-import { type Design, type FromMain, type FromPage, type Live, describe, isRecord } from "./messages";
+import { pictures } from "./images";
+import { type Design, type FromMain, type FromPage, type Live, describe, isRecord, otherFont } from "./messages";
 
 const INK = "http://localhost:47615";
 /** How often to look whether someone pressed Allow. */
@@ -24,6 +25,7 @@ const stays = element("stays", HTMLUListElement);
 const more = element("more", HTMLParagraphElement);
 const notes = element("notes", HTMLUListElement);
 const button = element("send", HTMLButtonElement);
+const getButton = element("get", HTMLButtonElement);
 
 let token: string | null = null;
 let selected = 0;
@@ -99,6 +101,8 @@ function show(view: View) {
   button.disabled = view.isWorking ?? false;
   button.textContent = following ? "Pause" : "Sync with Ink";
   button.classList.toggle("quiet", following !== undefined);
+  getButton.disabled = view.isWorking ?? false;
+  getButton.hidden = following !== undefined;
 }
 
 function count(number: number, thing: string): string {
@@ -108,7 +112,7 @@ function count(number: number, thing: string): string {
 function showSelection() {
   show({
     title: selected === 0 ? "Whole page" : `${count(selected, "layer")} selected`,
-    hint: selected === 0 ? "Edits go both ways while this window is open. Select layers to sync only their frames." : "Syncs the whole frames around them, both ways, while this window is open.",
+    hint: selected === 0 ? "Edits go both ways while this window is open. Select layers to sync only their frames. Get from Ink brings the page that is open there." : "Syncs the whole frames around them, both ways, while this window is open.",
   });
 }
 
@@ -174,14 +178,14 @@ function amount(value: unknown): number {
   return typeof value === "number" ? value : 0;
 }
 
-/** Each layer once, with everything that is only in Ink. */
+/** Each layer once, with everything that is different in Figma. */
 function listed(value: unknown): string[] {
-  const layers = new Map<string, string[]>();
+  const layers = new Map<string, Set<string>>();
   for (const stay of Array.isArray(value) ? value : []) {
     if (!isRecord(stay) || typeof stay.name !== "string" || typeof stay.what !== "string") continue;
-    layers.set(stay.name, [...(layers.get(stay.name) ?? []), stay.what]);
+    layers.set(stay.name, (layers.get(stay.name) ?? new Set()).add(stay.what));
   }
-  return [...layers].map(([name, what]) => `${name}: ${what.join(", ")}`);
+  return [...layers].map(([name, what]) => `${name}: ${[...what].join(", ")}`);
 }
 
 async function deliver(design: Design) {
@@ -200,7 +204,7 @@ async function deliver(design: Design) {
   if (design.settled === undefined && Array.isArray(answer.edits) && answer.edits.length > 0) {
     first = answer;
     // Figma makes them and comes back here with how that went.
-    return send({ type: "write", edits: answer.edits, live: design.live });
+    return send({ type: "write", edits: answer.edits, images: await pictures(answer.images), live: design.live });
   }
   isBusy = false;
   if (design.live) {
@@ -254,7 +258,9 @@ function learn(now: Following, design: Design, answer: Record<string, unknown>) 
   now.retry = FIRST_RETRY;
   if (!isAll) return;
   now.answers = amount(answer.answers);
-  now.stays = listed(answer.stays);
+  const fonts = Object.entries(design.fonts).map(([name, other]) => ({ name, what: otherFont(other) }));
+  // Ink only tells of fonts right after the plugin looked for them.
+  now.stays = listed([...(Array.isArray(answer.stays) ? answer.stays : []), ...fonts]);
   now.notes = Array.isArray(answer.notes) ? answer.notes.filter((note): note is string => typeof note === "string") : [];
 }
 
@@ -265,7 +271,7 @@ function showFollowing(now: Following, news?: string) {
     const things = now.questions === 1 ? "1 thing" : `${now.questions} things`;
     lines.push(`${things} changed on both sides. Choose in Ink.`);
   }
-  if (now.stays.length > 0) lines.push("These stay only in Ink:");
+  if (now.stays.length > 0) lines.push("Figma shows these differently:");
   show({
     title: "In sync with Ink",
     hint: lines.join(" "),
@@ -371,6 +377,22 @@ function begin() {
   send({ type: "read" });
 }
 
+/** Asks Ink for the page that is open there. The sync after that brings it. */
+async function get({ file, fileId, pages }: { file: string; fileId: string; pages: string[] }) {
+  show({ title: "Looking for Ink…", isWorking: true });
+  await pair(file);
+  show({ title: "Getting the page…", isWorking: true });
+  const answer = await ask("/give", { fileId, pages });
+  send({ type: "open", page: text(answer.page), name: text(answer.name), isNew: answer.isNew === true });
+}
+
+function pressGet() {
+  if (isBusy || following) return;
+  isBusy = true;
+  show({ title: "Looking for Ink…", isWorking: true });
+  send({ type: "get" });
+}
+
 function press() {
   if (following) {
     following = undefined;
@@ -401,6 +423,9 @@ function receive(message: FromMain) {
     case "design":
       deliver(message.design).catch((error: unknown) => (message.design.live ? repeat(following, error) : fail(error)));
       return;
+    case "file":
+      get(message).catch(fail);
+      return;
     case "changed":
       return notice();
     case "same":
@@ -416,5 +441,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
   if (isFromMain(message)) receive(message);
 });
 button.addEventListener("click", press);
+getButton.addEventListener("click", pressGet);
 button.disabled = true;
+getButton.disabled = true;
 send({ type: "ready" });

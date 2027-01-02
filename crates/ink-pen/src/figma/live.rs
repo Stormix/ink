@@ -16,7 +16,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Goes up when the plugin and Ink no longer understand each other.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 #[derive(Deserialize)]
 struct Payload {
@@ -27,6 +27,9 @@ struct Payload {
     page: String,
     #[serde(rename = "pageId")]
     page_id: String,
+    /// Ink's ID of a page that came from there.
+    #[serde(default, rename = "pageInk")]
+    page_ink: Option<String>,
     /// Every layer directly on the page, from back to front, when `layers` has only some of them.
     #[serde(default)]
     order: Option<Vec<Root>>,
@@ -40,6 +43,9 @@ struct Payload {
     /// Base64 by Figma's image hash.
     #[serde(default)]
     images: BTreeMap<String, String>,
+    /// Ink's IDs of images that came from there, by Figma's hash.
+    #[serde(default, rename = "imageNames")]
+    image_names: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +79,8 @@ struct Layer {
     id: String,
     /// The ID that a layer from Ink has there.
     ink: Option<String>,
+    /// Ink has another kind of layer for this, such as an instance or an icon.
+    keeps: Option<String>,
     name: String,
     r#type: String,
     visible: Option<bool>,
@@ -283,6 +291,10 @@ pub struct Sent {
     pub order: Option<Vec<String>>,
     /// Figma's IDs of the layers, by Ink's.
     pub origins: BTreeMap<String, String>,
+    /// Whether the page began in Ink.
+    pub is_from_ink: bool,
+    /// Layers that Ink has as something else, and what they are in Figma.
+    pub kept: BTreeMap<String, String>,
     pub settled: Option<Settled>,
     pub live: Option<Auto>,
 }
@@ -301,10 +313,12 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
     let mut payload: Payload = serde_json::from_slice(json).map_err(unreadable)?;
     // Ink names a file after it.
     let file = std::mem::take(&mut payload.file_id);
-    if !(1..=128).contains(&file.len()) || !file.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if !is_file(&file) {
         return Err("The Figma plugin didn’t say which file this is".into());
     }
-    if payload.layers.is_empty() {
+    let page_ink = payload.page_ink.take().filter(|id| is_id(id));
+    // A page that Ink is about to fill starts without layers.
+    if payload.layers.is_empty() && page_ink.is_none() {
         return Err("Select something in Figma first".into());
     }
 
@@ -312,7 +326,9 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         nodes: BTreeMap::new(),
         assets: BTreeMap::new(),
         sent: std::mem::take(&mut payload.images),
+        image_names: std::mem::take(&mut payload.image_names),
         report: Report::default(),
+        is_from_ink: page_ink.is_some(),
         names: names(&payload.layers),
     };
     let parent = Parent {
@@ -321,15 +337,16 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         depth: 0,
     };
     let roots = live.children(&payload.layers, parent)?;
-    if roots.is_empty() {
+    if roots.is_empty() && page_ink.is_none() {
         return Err("The Figma selection has nothing that Ink can draw".into());
     }
     let mut document = Document {
         name: title(&payload.file, "Figma design"),
         ..Document::default()
     };
+    let is_from_ink = page_ink.is_some();
     let page = Page {
-        id: node_id(&payload.page_id),
+        id: page_ink.unwrap_or_else(|| node_id(&payload.page_id)),
         name: title(&payload.page, "Page 1"),
     };
     for id in &roots {
@@ -346,9 +363,13 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         ids.collect()
     });
     let mut origins = BTreeMap::new();
+    let mut kept = BTreeMap::new();
     each(&payload.layers, &mut |layer| {
         let id = live.id(layer);
         if live.nodes.contains_key(&id) {
+            if let Some(keeps) = layer.keeps.as_ref().filter(|_| is_from_ink) {
+                kept.insert(id.clone(), keeps.clone());
+            }
             origins.insert(id, layer.id.clone());
         }
     });
@@ -365,9 +386,16 @@ pub fn import(json: &[u8]) -> Result<Sent, String> {
         file,
         order,
         origins,
+        is_from_ink,
+        kept,
         settled: payload.settled,
         live: payload.live,
     })
+}
+
+/// Whether the plugin could have given a file this name.
+pub fn is_file(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 fn title(name: &str, usual: &str) -> String {
@@ -409,7 +437,9 @@ struct Live {
     nodes: BTreeMap<String, Node>,
     assets: BTreeMap<String, ink::Asset>,
     sent: BTreeMap<String, String>,
+    image_names: BTreeMap<String, String>,
     report: Report,
+    is_from_ink: bool,
 }
 
 impl Live {
@@ -514,6 +544,17 @@ impl Live {
     }
 
     fn layer(&mut self, layer: &Layer, parent: Parent) -> Result<Option<String>, String> {
+        if !self.is_from_ink || layer.keeps.is_none() {
+            return self.convert(layer, parent);
+        }
+        // Ink has the real layer, so nothing is lost by what Figma shows for it.
+        let before = self.report.clone();
+        let made = self.convert(layer, parent);
+        self.report = before;
+        made
+    }
+
+    fn convert(&mut self, layer: &Layer, parent: Parent) -> Result<Option<String>, String> {
         let mut node = Node {
             name: layer.name.chars().take(1000).collect(),
             visible: layer.visible != Some(false),
@@ -884,7 +925,10 @@ impl Live {
     }
 
     fn asset(&mut self, hash: &str, layer: &str) -> Option<String> {
-        let id = format!("fig-image-{}", hash.replace('/', "_"));
+        let id = match self.image_names.get(hash).filter(|id| is_id(id)) {
+            Some(ink) => ink.clone(),
+            None => format!("fig-image-{}", hash.replace('/', "_")),
+        };
         if self.assets.contains_key(&id) {
             return Some(id);
         }

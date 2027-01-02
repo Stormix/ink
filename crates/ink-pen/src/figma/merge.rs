@@ -174,7 +174,8 @@ pub fn is_open(clash: &Clash, before: &Document, after: &Document, here: &Docume
     }
 }
 
-pub(super) fn subtree<'a>(document: &'a Document, root: &'a str) -> Vec<&'a str> {
+/// A layer and everything in it.
+pub fn subtree<'a>(document: &'a Document, root: &'a str) -> Vec<&'a str> {
     let mut found = vec![];
     let mut stack = vec![root];
     while let Some(id) = stack.pop() {

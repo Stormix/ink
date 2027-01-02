@@ -1,6 +1,6 @@
 import { Reader } from "./layers";
-import { type Design, type FromMain, type FromPage, type Live, VERSION, describe, isRecord } from "./messages";
-import { inkId } from "./names";
+import { type Design, type FromMain, type FromPage, type Live, type Picture, VERSION, describe, isRecord } from "./messages";
+import { forgetInk, imageNames, inkId, keepImageNames, keepInkId, replacedFonts } from "./names";
 import { Watcher } from "./watcher";
 import { Writer } from "./writer";
 
@@ -19,11 +19,14 @@ function isFromPage(value: unknown): value is FromPage {
   if (!isRecord(value)) return false;
   switch (value.type) {
     case "ready":
+    case "get":
       return true;
+    case "open":
+      return typeof value.page === "string" && typeof value.name === "string" && typeof value.isNew === "boolean";
     case "read":
       return isLive(value.live);
     case "write":
-      return Array.isArray(value.edits) && isLive(value.live);
+      return Array.isArray(value.edits) && Array.isArray(value.images) && isLive(value.live);
     case "token":
       return value.token === null || typeof value.token === "string";
     default:
@@ -91,6 +94,7 @@ async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<
     fileId: fileId(),
     page: page.name,
     pageId: page.id,
+    pageInk: inkId(page),
     order: nodes.length < page.children.length ? page.children.map((node) => ({ id: node.id, ink: inkId(node) })) : undefined,
   };
   const reader = new Reader();
@@ -121,7 +125,9 @@ async function read(page: PageNode, nodes: readonly SceneNode[], images: Record<
       if (image) images[hash] = encoded[hash] = figma.base64Encode(await image.getBytesAsync());
     }),
   );
-  return { version: VERSION, ...about, layers, images };
+  const names = Object.fromEntries([...imageNames()].filter(([hash]) => hash in images));
+  const fonts = Object.fromEntries(replacedFonts(page));
+  return { version: VERSION, ...about, layers, images, imageNames: names, fonts };
 }
 
 /** Reads what the button asks for, and keeps an eye on it from then on. */
@@ -143,7 +149,8 @@ async function again(live: Live): Promise<Design | undefined> {
   if (page.removed) throw new Error("The page that was synced is gone");
   const changed = watcher.take();
   const nodes = page.children.filter((node) => ids === "all" || ids.has(node.id));
-  if (nodes.length === 0) return undefined;
+  // Ink can still fill a page that began there.
+  if (nodes.length === 0 && inkId(page) === undefined) return undefined;
   if (live === "all") return { ...(await read(page, nodes, {})), live };
   const reader = new Reader();
   const isNew = (node: SceneNode) =>
@@ -154,12 +161,55 @@ async function again(live: Live): Promise<Design | undefined> {
   return { ...(await read(page, edited.length > 0 ? edited : nodes.slice(0, 1), {})), live };
 }
 
+/** Puts images from Ink in the file. Ink hears of them by its own names later. */
+function addImages(pictures: Picture[]): Map<string, string> {
+  const names = imageNames();
+  const hashes = new Map<string, string>();
+  for (const { id, bytes } of pictures) {
+    try {
+      const { hash } = figma.createImage(bytes);
+      hashes.set(id, hash);
+      names.set(hash, id);
+    } catch {
+      // The layer that needs it says so.
+      continue;
+    }
+  }
+  if (hashes.size > 0) keepImageNames(names);
+  return hashes;
+}
+
+/** Shows the page that one from Ink goes to, and makes it when the file has none. */
+async function open(id: string, name: string, isNew: boolean): Promise<Design> {
+  let page = figma.root.children.find((page) => inkId(page) === id);
+  if (page && isNew) {
+    // Ink no longer knows this page, so what is on it stays as it is.
+    await page.loadAsync();
+    for (const node of [page, ...page.findAll()]) forgetInk(node);
+    page = undefined;
+  }
+  if (!page) {
+    const { currentPage } = figma;
+    const isFree = currentPage.children.length === 0 && inkId(currentPage) === undefined;
+    page = isFree ? currentPage : figma.createPage();
+    page.name = name;
+    keepInkId(page, id);
+  }
+  await figma.setCurrentPageAsync(page);
+  scope = { page, ids: "all" };
+  sent.clear();
+  encoded = {};
+  watcher.follow(page);
+  return read(page, page.children, {});
+}
+
 /** Makes the edits that Ink answered with, and reads the same layers again. */
-async function write(edits: unknown[]): Promise<Design> {
+async function write(edits: unknown[], pictures: Picture[]): Promise<Design> {
   if (!last) throw new Error("Sync again first");
   const { page, roots, images, layers } = last;
   const reader = new Reader();
-  const writer = new Writer(page.id, (node) => layers.get(node.id) === JSON.stringify(reader.own(node)));
+  const isSame = (node: SceneNode) => layers.get(node.id) === JSON.stringify(reader.own(node));
+  const writer = new Writer(page.id, isSame, addImages(pictures));
   const settled = await writer.apply(edits);
   // All of it is one step to undo.
   if (settled.done.length > 0) figma.commitUndo();
@@ -183,14 +233,20 @@ async function handle(message: FromPage) {
       const design = message.live ? await again(message.live) : await start();
       return send(design ? { type: "design", design } : { type: "same" });
     }
+    case "get": {
+      const pages = figma.root.children.map(inkId).filter((id): id is string => id !== undefined);
+      return send({ type: "file", file: figma.root.name, fileId: fileId(), pages });
+    }
+    case "open":
+      return send({ type: "design", design: await open(message.page, message.name, message.isNew) });
     case "write":
-      return send({ type: "design", design: { ...(await write(message.edits)), live: message.live } });
+      return send({ type: "design", design: { ...(await write(message.edits, message.images)), live: message.live } });
     case "token":
       return figma.clientStorage.setAsync(TOKEN, message.token);
   }
 }
 
-figma.showUI(__html__, { width: 280, height: 272, themeColors: true });
+figma.showUI(__html__, { width: 280, height: 308, themeColors: true });
 figma.on("selectionchange", selected);
 figma.on("currentpagechange", selected);
 figma.ui.onmessage = (message: unknown) => {

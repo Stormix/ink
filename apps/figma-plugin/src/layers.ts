@@ -1,4 +1,4 @@
-import { inkId } from "./names";
+import { inkId, inkKind } from "./names";
 
 // Reports layers in the plugin API's own terms. Ink decides what to make of them, in
 // crates/ink-pen/src/figma/live.rs.
@@ -26,6 +26,7 @@ export class Reader {
     return {
       id: node.id,
       ink: inkId(node),
+      keeps: inkKind(node),
       name: node.name,
       type: node.type,
       visible: node.visible,

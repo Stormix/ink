@@ -4,6 +4,7 @@
 //! text. Everything else is listed for people to see, and stays as it is in Figma. That keeps this
 //! small, because each thing that goes back has to keep up with Figma.
 
+use super::full::{Full, Given, Same, alike};
 use super::merge::{About, Clash, at, copy, members, near, part, subtree, value};
 use super::tree::{Tree, same_size, same_space};
 use crate::{paint, stack};
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The part of an edit that makes a layer.
-const NEW: &str = "new";
+pub const NEW: &str = "new";
 /// A new layer goes above the nearest of these that Figma has.
 const NEIGHBORS: usize = 20;
 
@@ -24,6 +25,10 @@ const NEIGHBORS: usize = 20;
 pub struct Offer {
     pub edits: Vec<Edit>,
     pub stays: Vec<Stay>,
+    /// The new layers of a page from Ink, to compare with what Figma makes of them.
+    pub given: BTreeMap<String, Given>,
+    /// The images in them, by Ink's ID.
+    pub images: BTreeMap<String, Value>,
 }
 
 /// One thing for the plugin to do.
@@ -59,6 +64,16 @@ pub struct Scope<'a> {
     pub layers: &'a BTreeMap<String, String>,
     /// Whether they are all of the page.
     pub is_whole: bool,
+    /// Only for a page that began in Ink. Figma gets all of it then, not only simple layers.
+    pub from_ink: Option<FromInk<'a>>,
+}
+
+pub struct FromInk<'a> {
+    pub same: &'a Same,
+    /// Layers that are something else in Figma, such as a drawing, by Ink's ID.
+    pub kept: &'a BTreeMap<String, String>,
+    /// The layers directly on the page that someone chose to send, or none for all of them.
+    pub only: Option<&'a BTreeSet<String>>,
 }
 
 /// One page of a document the way it is drawn, so that variables and styles have their values.
@@ -89,7 +104,15 @@ pub fn offer(
     open: &[Clash],
 ) -> Result<Offer, String> {
     let page = figma.pages.first().ok_or("The Figma page is missing")?;
-    let ink = drawn(ink, &page.id)?;
+    let source = ink;
+    let mut ink = drawn(source, &page.id)?;
+    let full = match &scope.from_ink {
+        Some(from) => {
+            ink = alike(&ink, figma, from.same);
+            Some(Full::new(source, &page.id)?)
+        }
+        None => None,
+    };
     let mut work = Work {
         was: Tree::new(figma),
         now: Tree::new(&ink),
@@ -97,6 +120,7 @@ pub fn offer(
         open: BTreeMap::new(),
         edits: vec![],
         stays: BTreeSet::new(),
+        full,
     };
     for clash in open {
         let part = match &clash.about {
@@ -113,9 +137,15 @@ pub fn offer(
         }
     }
     work.new_in(None, &ink.roots);
+    let (given, images) = work
+        .full
+        .map(|full| (full.given, full.images))
+        .unwrap_or_default();
     Ok(Offer {
         edits: work.edits,
         stays: work.stays.into_iter().collect(),
+        given,
+        images,
     })
 }
 
@@ -127,9 +157,16 @@ struct Work<'a> {
     open: BTreeMap<&'a str, BTreeSet<String>>,
     edits: Vec<Edit>,
     stays: BTreeSet<Stay>,
+    full: Option<Full<'a>>,
 }
 
 impl<'a> Work<'a> {
+    /// What a layer of Ink is in Figma, when that is something else.
+    fn kept(&self, id: &str) -> Option<&'a str> {
+        let from = self.scope.from_ink.as_ref()?;
+        from.kept.get(id).map(String::as_str)
+    }
+
     fn waits(&self, id: &str, part: &str) -> bool {
         let parts = self.open.get(id);
         parts.is_some_and(|parts| parts.contains(part) || parts.contains(""))
@@ -167,6 +204,11 @@ impl<'a> Work<'a> {
         };
         if own.kind != last.kind {
             return self.stay(own, "another kind of layer in Ink");
+        }
+        match self.kept(id) {
+            Some("DRAWING") => self.stay(own, "a drawing in Figma"),
+            Some("COPY") => self.stay(own, "a copy without its component in Figma"),
+            _ => {}
         }
         let mut changed = changes(last, own);
         changed.retain(|path| !self.waits(id, &part(path)));
@@ -331,7 +373,13 @@ impl<'a> Work<'a> {
                 continue;
             };
             if self.was.node(id).is_some() {
-                self.new_in(Some(&node.id), &node.children);
+                if self.kept(id).is_none() {
+                    self.new_in(Some(&node.id), &node.children);
+                }
+                continue;
+            }
+            let only = self.scope.from_ink.as_ref().and_then(|from| from.only);
+            if parent.is_none() && only.is_some_and(|only| !only.contains(id)) {
                 continue;
             }
             if !is_sent || self.waits(id, "") {
@@ -345,7 +393,14 @@ impl<'a> Work<'a> {
                 self.stay(node, "new frame around other layers");
                 continue;
             }
-            let Some(layer) = self.layer(node) else {
+            let layer = match &mut self.full {
+                Some(full) => full.layer(id, self.now.document),
+                None => self.layer(node),
+            };
+            let Some(layer) = layer else {
+                if self.full.is_some() {
+                    self.stay(node, "nothing to show in Figma");
+                }
                 continue;
             };
             let below = ids[..index].iter().rev().take(NEIGHBORS);
@@ -353,8 +408,11 @@ impl<'a> Work<'a> {
                 .map(|id| self.scope.layers.get(id).unwrap_or(id))
                 .collect();
             let into = parent.and_then(|parent| self.scope.layers.get(parent));
-            let value = json!({ "into": into, "in": self.frame_around(id), "above": below,
+            let mut value = json!({ "into": into, "in": self.frame_around(id), "above": below,
                 "layer": layer });
+            if self.full.is_some() {
+                value["full"] = json!(true);
+            }
             self.edit(node, NEW, value);
         }
     }
@@ -472,7 +530,7 @@ impl<'a> Work<'a> {
     }
 }
 
-fn side(align: Align) -> &'static str {
+pub(super) fn side(align: Align) -> &'static str {
     match align {
         Align::Center => "CENTER",
         Align::End => "MAX",
@@ -481,7 +539,7 @@ fn side(align: Align) -> &'static str {
     }
 }
 
-fn words(node: &Node) -> Value {
+pub(super) fn words(node: &Node) -> Value {
     let kind = &node.typography;
     json!({
         "characters": node.text,
@@ -509,13 +567,13 @@ fn words(node: &Node) -> Value {
     })
 }
 
-fn rows(space: Affine) -> Value {
+pub(super) fn rows(space: Affine) -> Value {
     let [a, b, c, d, x, y] = space.as_coeffs();
     json!([[a, c, x], [b, d, y]])
 }
 
 /// The properties that differ, without the ones that say nothing about how a layer looks.
-fn changes(last: &Node, own: &Node) -> BTreeSet<String> {
+pub(super) fn changes(last: &Node, own: &Node) -> BTreeSet<String> {
     fn visit(at: &str, a: &Value, b: &Value, deep: bool, out: &mut BTreeSet<String>) {
         if near(a, b) {
             return;
@@ -554,7 +612,7 @@ fn take(changed: &mut BTreeSet<String>, of: &str) -> bool {
 }
 
 /// What a person calls a property that Figma doesn't get.
-fn label(path: &str, node: &Node) -> Option<&'static str> {
+pub(super) fn label(path: &str, node: &Node) -> Option<&'static str> {
     let (section, _) = path.split_once('.').unwrap_or((path, ""));
     let is_type = section == "typography" || section == "text" || section.starts_with("font_");
     // Every layer has a font, but only text shows it.
@@ -591,7 +649,7 @@ fn label(path: &str, node: &Node) -> Option<&'static str> {
 // Paints
 
 /// A plain color the way Figma has it, or nothing for any other paint.
-fn solid(paint: &Paint) -> Option<Value> {
+pub(super) fn solid(paint: &Paint) -> Option<Value> {
     let Source::Solid { color } = &paint.source else {
         return None;
     };

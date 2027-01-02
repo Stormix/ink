@@ -1,9 +1,11 @@
 // Makes the edits that Ink worked out, in crates/ink-pen/src/figma/outgoing.rs. A layer that
 // someone changed in Figma meanwhile is left alone, because other people work in the same file.
 
+import { Builder } from "./builder";
 import { list, matrix, maybe, number, oneOf, record, string } from "./json";
-import { type Settled, describe } from "./messages";
+import { type Settled, describe, otherFont } from "./messages";
 import { keepInkId } from "./names";
+import { FontFinder, setLayout, setPadding, side, solid } from "./parts";
 
 type Json = Record<string, unknown>;
 
@@ -24,13 +26,18 @@ function edit(value: unknown): Edit {
 export class Writer {
   /** Figma's IDs of the new layers, by Ink's. */
   private readonly made = new Map<string, string>();
-  private readonly fonts = new Map<string, FontName>();
+  private readonly fonts = new FontFinder();
+  private readonly builder: Builder;
 
   constructor(
     private readonly pageId: string,
     /** Whether a layer is still the way Ink knows it. */
     private readonly isSame: (node: SceneNode) => boolean,
-  ) {}
+    /** Figma's hashes of the images in new layers, by Ink's ID. */
+    images: ReadonlyMap<string, string>,
+  ) {
+    this.builder = new Builder(this.made, this.fonts, images);
+  }
 
   /** The layers it put directly on the page. */
   readonly roots: string[] = [];
@@ -44,12 +51,17 @@ export class Writer {
         // Fonts take a moment to load, so they come before the look at what changed meanwhile.
         const node = next.node === null ? null : await this.find(next.node);
         if (node?.type === "TEXT" && next.part !== "position") await loadFonts(node);
-        if (next.part === "new") await this.loadFonts(record(next.value.layer));
+        if (next.part === "new") {
+          const layer = record(next.value.layer);
+          await (next.value.full === true ? this.builder.prepare(layer) : this.loadFonts(layer));
+        }
         ready.push({ edit: next, node });
       } catch (error) {
         settled.failed.push({ name: next.name, what: describe(error) });
       }
     }
+    // An instance can only be made once its component is there.
+    ready.sort((a, b) => Number(hasComponent(b.edit)) - Number(hasComponent(a.edit)));
     const changed = new Set(ready.filter(({ node }) => node && !this.isSame(node)).map(({ node }) => node?.id));
     for (const { edit, node } of ready) {
       try {
@@ -61,6 +73,9 @@ export class Writer {
       } catch (error) {
         settled.failed.push({ name: edit.name, what: describe(error) });
       }
+    }
+    for (const [family, other] of this.fonts.replaced) {
+      settled.failed.push({ name: family, what: otherFont(other) });
     }
     return settled;
   }
@@ -121,7 +136,8 @@ export class Writer {
       index = at + 1;
       break;
     }
-    const node = this.build(layer, parent, index);
+    const node =
+      value.full === true ? this.builder.build(layer, parent, index) : this.build(layer, parent, index);
     if (parent.type === "PAGE") this.roots.push(node.id);
   }
 
@@ -159,7 +175,7 @@ export class Writer {
     }
     const text = maybe(layer.text, record);
     if (node.type === "TEXT" && text) {
-      node.fontName = this.font(text);
+      node.fontName = this.fonts.get(text);
       node.characters = string(text.characters);
       node.fontSize = Math.max(1, number(text.size));
       const lines = maybe(text.lineHeight, number);
@@ -186,23 +202,18 @@ export class Writer {
     if (!isArranged || isAbsolute) node.relativeTransform = matrix(layer.transform);
   }
 
-  // Fonts
-
-  private font(text: Json): FontName {
-    const found = this.fonts.get(fontKey(text));
-    if (!found) throw new Error(`Figma doesn’t have the font ${string(text.family)}`);
-    return found;
-  }
-
   private async loadFonts(layer: Json) {
     const text = maybe(layer.text, record);
-    if (text) {
-      const font = await pick(string(text.family), number(text.weight), text.italic === true);
-      await figma.loadFontAsync(font);
-      this.fonts.set(fontKey(text), font);
-    }
+    if (text) await this.fonts.load(text, false);
     for (const child of list(layer.children)) await this.loadFonts(record(child));
   }
+}
+
+/** Whether a new layer is a component, or has one in it. */
+function hasComponent(edit: Edit): boolean {
+  const visit = (layer: Json): boolean =>
+    layer.component === true || list(layer.children ?? []).some((child) => visit(record(child)));
+  return edit.part === "new" && visit(record(edit.value.layer));
 }
 
 function make(type: "FRAME" | "RECTANGLE" | "ELLIPSE" | "TEXT") {
@@ -216,11 +227,6 @@ function make(type: "FRAME" | "RECTANGLE" | "ELLIPSE" | "TEXT") {
     case "TEXT":
       return figma.createText();
   }
-}
-
-/** Figma has no layers without a size, apart from lines. */
-function side(value: unknown): number {
-  return Math.max(0.01, number(value));
 }
 
 /** Some layers get their place from something that Ink doesn't have. */
@@ -248,14 +254,6 @@ function setSize(node: SceneNode, width: number | null, height: number | null) {
 
 // Layout
 
-function setPadding(node: FrameNode | ComponentNode | ComponentSetNode | InstanceNode, value: unknown) {
-  const [top = 0, right = 0, bottom = 0, left = 0] = list(value).map(number);
-  node.paddingTop = top;
-  node.paddingRight = right;
-  node.paddingBottom = bottom;
-  node.paddingLeft = left;
-}
-
 function setSpacing(node: SceneNode, value: Json) {
   const isFrame =
     node.type === "FRAME" || node.type === "COMPONENT" || node.type === "COMPONENT_SET" || node.type === "INSTANCE";
@@ -272,35 +270,7 @@ function setSpacing(node: SceneNode, value: Json) {
   if ("padding" in value) setPadding(node, value.padding);
 }
 
-function setLayout(node: FrameNode, layout: Json) {
-  node.layoutMode = oneOf(layout.mode, ["HORIZONTAL", "VERTICAL"]);
-  node.layoutSizingHorizontal = "FIXED";
-  node.layoutSizingVertical = "FIXED";
-  node.itemSpacing = number(layout.gap);
-  setPadding(node, layout.padding);
-  // Figma turns this on for new frames.
-  node.strokesIncludedInLayout = layout.strokes === true;
-  node.primaryAxisAlignItems = oneOf(layout.justify, ["MIN", "CENTER", "MAX", "SPACE_BETWEEN"]);
-  node.counterAxisAlignItems = layout.align === "SPACE_BETWEEN" ? "MIN" : oneOf(layout.align, ["MIN", "CENTER", "MAX"]);
-  // Only rows can wrap in Figma.
-  if (layout.wrap === true && node.layoutMode === "HORIZONTAL") {
-    node.layoutWrap = "WRAP";
-    node.counterAxisSpacing = maybe(layout.lines, number);
-  }
-}
-
 // Colors
-
-function solid(value: unknown): SolidPaint {
-  const { color, opacity, visible } = record(value);
-  const { r, g, b } = record(color);
-  return {
-    type: "SOLID",
-    color: { r: number(r), g: number(g), b: number(b) },
-    opacity: number(opacity),
-    visible: visible === true,
-  };
-}
 
 function paints(own: readonly Paint[], value: Json): Paint[] {
   // Ink leaves out the kinds of paint it doesn't know, and counting would then go wrong.
@@ -342,49 +312,4 @@ function setText(node: SceneNode, was: string, now: string) {
   // New words look like the ones they replace, or else like the ones before them.
   if (added) node.insertCharacters(start, added, old > start || start === 0 ? "AFTER" : "BEFORE");
   if (old > start) node.deleteCharacters(start + added.length, old + added.length);
-}
-
-let known: Promise<Font[]> | undefined;
-
-function fontKey(text: Json): string {
-  return JSON.stringify([text.family, text.weight, text.italic]);
-}
-
-/** The font of a family with the weight and slant that Ink asks for. */
-async function pick(family: string, weight: number, italic: boolean): Promise<FontName> {
-  known ??= figma.listAvailableFontsAsync();
-  const own = (await known).filter(({ fontName }) => fontName.family.toLowerCase() === family.toLowerCase());
-  if (own.length === 0) throw new Error(`Figma doesn’t have the font ${family}`);
-  const rated = own
-    .map(({ fontName }) => {
-      const style = face(fontName.style);
-      return { fontName, off: Math.abs(style.weight - weight) + (style.italic === italic ? 0 : 1000) };
-    })
-    // Of equal ones, the shortest name is the plain one, not a condensed or display cut.
-    .sort((a, b) => a.off - b.off || a.fontName.style.length - b.fontName.style.length);
-  const best = rated[0];
-  if (!best || best.off > 50) throw new Error(`Figma doesn’t have ${family} in ${weight}${italic ? " italic" : ""}`);
-  return best.fontName;
-}
-
-/** Reads a style name such as `Semi Bold Italic` the way Ink does. */
-function face(style: string): { weight: number; italic: boolean } {
-  const name = style.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const weights: [string, number][] = [
-    ["extralight", 200],
-    ["ultralight", 200],
-    ["extrabold", 800],
-    ["ultrabold", 800],
-    ["semibold", 600],
-    ["demibold", 600],
-    ["thin", 100],
-    ["hairline", 100],
-    ["light", 300],
-    ["medium", 500],
-    ["bold", 700],
-    ["black", 900],
-    ["heavy", 900],
-  ];
-  const weight = weights.find(([word]) => name.includes(word))?.[1] ?? 400;
-  return { weight, italic: name.includes("italic") || name.includes("oblique") };
 }

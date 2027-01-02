@@ -1,13 +1,15 @@
 //! Layers sent by the Ink plugin in Figma.
 
 use ink_engine::Engine;
-use ink_model::{Batch, Command, Direction, Document, Kind, Node, Patch, Sizing};
+use ink_model::{Batch, Command, Direction, Document, Kind, Node, Page, Patch, Sizing};
 use ink_pen::figma::{
+    full::{self, Given, Same},
     live::{self, Auto},
     merge::{self, About, Plan},
-    outgoing::{self, Done, Offer, Scope},
+    outgoing::{self, Done, FromInk, Offer, Scope},
 };
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use tear_pbt::prelude::*;
 
 fn layer(id: &str, kind: &str, at: [f64; 2], size: [f64; 2], more: Value) -> Value {
@@ -579,6 +581,7 @@ fn offer(after: &Document, here: &Document, sent: &live::Sent, plan: &Plan) -> O
     let scope = Scope {
         layers: &sent.origins,
         is_whole: sent.order.is_none(),
+        from_ink: None,
     };
     outgoing::offer(after, here, &scope, &plan.clashes).unwrap()
 }
@@ -998,4 +1001,417 @@ fn moving_a_layer_in_a_group_comes_back_as_nothing_new() {
             .edits
             .is_empty()
     );
+}
+
+// Pages that began in Ink
+
+/// What Ink remembers of a page that it gave to Figma, and the page there.
+struct Shared {
+    engine: Engine,
+    page: String,
+    before: Document,
+    given: BTreeMap<String, Given>,
+    same: Same,
+    only: Option<BTreeSet<String>>,
+    figma: Vec<Value>,
+}
+
+impl Shared {
+    fn new(design: Document) -> Self {
+        let page = design.pages[0].id.clone();
+        let before = Document {
+            pages: vec![Page {
+                id: page.clone(),
+                name: "Home".into(),
+            }],
+            ..Document::default()
+        };
+        Self {
+            engine: Engine::new(design).unwrap(),
+            page,
+            before,
+            given: BTreeMap::new(),
+            same: Same::new(),
+            only: None,
+            figma: vec![],
+        }
+    }
+
+    fn sent(&self) -> live::Sent {
+        sync_of(&json!({"layers": self.figma, "pageInk": self.page})).unwrap()
+    }
+
+    /// One sync, the way the app does it. `done` is what Figma made of the last answer.
+    fn sync(&mut self, done: Option<&[Done]>) -> (Plan, Offer) {
+        let mut sent = self.sent();
+        full::restore(
+            &mut sent.document,
+            &sent.kept,
+            Some(&self.before),
+            &self.given,
+        );
+        let after = sent.document;
+        let mut before = self.before.clone();
+        if let Some(done) = done {
+            before = outgoing::agree(&before, &after, done);
+            let new = done.iter().filter(|done| done.part == outgoing::NEW);
+            let new = new.map(|done| done.id.as_str());
+            self.same.extend(full::pairs(&after, &self.given, new));
+        }
+        let here = full::alike(self.engine.document(), &before, &self.same);
+        let plan = merge::plan(Some(&before), &after, &here).unwrap();
+        if !plan.commands.is_empty() {
+            apply(&mut self.engine, "figma", plan.commands.clone());
+        }
+        let scope = Scope {
+            layers: &sent.origins,
+            is_whole: true,
+            from_ink: Some(FromInk {
+                same: &self.same,
+                kept: &sent.kept,
+                only: self.only.as_ref(),
+            }),
+        };
+        let here = self.engine.document().clone();
+        let mut offer = outgoing::offer(&after, &here, &scope, &plan.clashes).unwrap();
+        self.given = std::mem::take(&mut offer.given);
+        self.before = after;
+        (plan, offer)
+    }
+
+    /// Makes the new layers of an answer in Figma, and tells Ink. Returns what is left to do.
+    fn take(&mut self, offer: &Offer) -> (Plan, Offer) {
+        for edit in &offer.edits {
+            assert_eq!(edit.part, outgoing::NEW, "{edit:?}");
+            assert_eq!(edit.value["full"], true);
+            let into = edit.value["into"].as_str().map(str::to_owned);
+            let at = into
+                .as_ref()
+                .map(|id| corner(find(&mut self.figma, id).unwrap()));
+            let new = made(&edit.value["layer"], at.unwrap_or_default());
+            let list = match &into {
+                Some(id) => find(&mut self.figma, id).unwrap()["children"]
+                    .as_array_mut()
+                    .unwrap(),
+                None => &mut self.figma,
+            };
+            let below = edit.value["above"].as_array().unwrap().iter();
+            let below = below
+                .filter_map(|id| list.iter().position(|own| own["id"] == *id))
+                .next();
+            list.insert(below.map_or(0, |at| at + 1), new);
+        }
+        let done: Vec<Done> = offer
+            .edits
+            .iter()
+            .map(|edit| Done {
+                id: edit.id.clone(),
+                part: edit.part.into(),
+            })
+            .collect();
+        self.sync(Some(&done))
+    }
+}
+
+/// What the plugin makes of a layer, as it reports it. Only for layers that aren't turned.
+fn made(new: &Value, around: [f64; 2]) -> Value {
+    let at = [0, 1].map(|row| around[row] + new["transform"][row][2].as_f64().unwrap());
+    let size = ["width", "height"].map(|side| new[side].as_f64().unwrap());
+    let paints = |list: &Value| -> Value {
+        let paint = |paint: &Value| {
+            json!({"type": "SOLID", "color": paint["color"], "opacity": paint["opacity"],
+                "visible": paint["visible"]})
+        };
+        list.as_array().into_iter().flatten().map(paint).collect()
+    };
+    let kind = match new["type"].as_str().unwrap() {
+        "DRAWING" => "FRAME",
+        "FRAME" if new["component"] == true => "COMPONENT",
+        "VECTOR" if new["keeps"] == "ICON" => "FRAME",
+        kind => kind,
+    };
+    let inside: Vec<Value> = new["children"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|child| made(child, at))
+        .collect();
+    let mut more = json!({
+        "ink": new["id"], "name": new["name"], "opacity": new["opacity"],
+        "visible": new["visible"], "locked": new["locked"],
+        "fills": if kind == "FRAME" && new["type"] != "FRAME" { json!([]) } else { paints(&new["fills"]) },
+        "effects": new["effects"].as_array().cloned().unwrap_or_default(), "cornerRadii": new["corners"], "clipsContent": new["clip"] == true,
+        "children": inside,
+        "layoutSizingHorizontal": new["sizing"][0], "layoutSizingVertical": new["sizing"][1],
+    });
+    if new["id"].is_string() {
+        more["keeps"] = new["keeps"].clone();
+    }
+    // A drawing has layers of its own, which are nothing that Ink has.
+    if more["keeps"].is_string() && new["type"] != "FRAME" {
+        more["children"] = json!([layer("8:1", "VECTOR", at, [3., 3.], json!({}))]);
+    }
+    if let Some(layout) = new["layout"].as_object() {
+        for (to, from) in [
+            ("layoutMode", "mode"),
+            ("itemSpacing", "gap"),
+            ("padding", "padding"),
+            ("primaryAxisAlignItems", "justify"),
+            ("counterAxisAlignItems", "align"),
+        ] {
+            more[to] = layout[from].clone();
+        }
+    }
+    if let Some(text) = new["text"].as_object() {
+        let words = text["characters"].as_str().unwrap();
+        let all = json!({"start": 0, "end": words.len()});
+        let spans = text["spans"].as_array().unwrap();
+        let mut cuts: Vec<u64> = [&all]
+            .into_iter()
+            .chain(spans)
+            .flat_map(|span| ["start", "end"].map(|side| span[side].as_u64().unwrap()))
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let parts: Vec<Value> = cuts.windows(2).map(|cut| {
+            let own = spans.iter().find(|span| span["start"].as_u64() <= Some(cut[0]) && span["end"].as_u64() >= Some(cut[1]));
+            let get = |key: &str| own.map_or(&text[key], |span| &span[key]).clone();
+            let fill = own.map(|span| &span["fill"]).filter(|fill| !fill.is_null());
+            let fills = fill.map_or_else(|| paints(&new["fills"]), |fill| paints(&json!([fill])));
+            let words = &words[usize::try_from(cut[0]).unwrap()..usize::try_from(cut[1]).unwrap()];
+            let height = text["lineHeight"].as_f64().map(|lines| lines * 100.);
+            json!({"characters": words, "fontFamily": get("family"), "fontWeight": get("weight"),
+                "fontStyle": "Regular", "fontSize": get("size"), "fills": fills,
+                "lineHeight": {"value": height, "percent": true}})
+        }).collect();
+        more["text"] = json!({"segments": parts, "autoResize": text["resize"],
+            "alignHorizontal": text["align"], "alignVertical": text["verticalAlign"]});
+    }
+    let own = new["id"].as_str().unwrap_or("part");
+    layer(&format!("9:{own}:{}", around[0]), kind, at, size, more)
+}
+
+/// A whole page goes to Figma at once. After that neither side has anything new for the other, and
+/// nobody is asked anything.
+#[tear_pbt::test]
+fn a_page_from_ink_comes_back_as_it_was(spots: [Spot; 7], turned: bool) {
+    let mut spots = spots;
+    spots[6].0 = true;
+    let design = send(json!(page(&spots, turned)), None).unwrap().document;
+    let mut shared = Shared::new(design.clone());
+    let (plan, offer) = shared.sync(None);
+    prop_assert!(plan.commands.is_empty() && plan.clashes.is_empty());
+    prop_assert_eq!(offer.edits.len(), design.roots.len());
+    prop_assert!(offer.stays.is_empty(), "{:?}", offer.stays);
+
+    let after = [shared.take(&offer), shared.sync(None)];
+    for (plan, rest) in after {
+        prop_assert!(plan.commands.is_empty(), "{:?}", plan.commands);
+        prop_assert!(plan.clashes.is_empty(), "{:?}", plan.clashes);
+        prop_assert!(rest.edits.is_empty(), "{:?}", rest.edits);
+        prop_assert!(rest.stays.is_empty(), "{:?}", rest.stays);
+    }
+    prop_assert_eq!(shown(shared.engine.document()), shown(&design));
+}
+
+fn design(nodes: Vec<(Node, Option<&str>)>) -> Document {
+    let mut document = Document::default();
+    for (mut node, parent) in nodes {
+        node.page_id = document.pages[0].id.clone();
+        match parent {
+            Some(parent) => {
+                let parent = document.nodes.get_mut(parent).unwrap();
+                parent.children.push(node.id.clone());
+            }
+            None => document.roots.push(node.id.clone()),
+        }
+        document.nodes.insert(node.id.clone(), node);
+    }
+    document
+}
+
+fn shape(id: &str, kind: Kind, more: Value) -> Node {
+    let mut own = serde_json::to_value(Node {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        ..Node::default()
+    })
+    .unwrap();
+    own.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    serde_json::from_value(own).unwrap()
+}
+
+fn stays(offer: &Offer) -> Vec<(&str, &str)> {
+    let stays = offer.stays.iter();
+    stays
+        .map(|stay| (stay.name.as_str(), stay.what.as_str()))
+        .collect()
+}
+
+/// An icon, a copy of a component and a drawing are other layers in Figma. Ink keeps its own, and
+/// takes over where they are.
+#[test]
+fn what_figma_shows_another_way_stays_what_it_is_in_ink() {
+    let corners = [[4., 4.], [20., 4.], [12., 20.]];
+    let corners = corners.map(|[x, y]: [f64; 2]| json!({"position": {"x": x, "y": y}}));
+    let triangle = json!({"contours": [{"anchors": corners, "closed": true}]});
+    let icon = shape(
+        "Icon",
+        Kind::Path,
+        json!({"path": triangle, "view_box": [0., 0., 24., 24.], "width": 24., "height": 24.,
+            "fill": {"type": "solid", "color": "#112233"}}),
+    );
+    let card = Node {
+        component: true,
+        ..shape("Card", Kind::Frame, json!({"width": 80., "height": 60.}))
+    };
+    let label = shape(
+        "Label",
+        Kind::Rectangle,
+        json!({"width": 20., "height": 20.}),
+    );
+    let copy = shape(
+        "Copy",
+        Kind::Instance,
+        json!({"master": "Card", "x": 200., "width": 80., "height": 60.}),
+    );
+    let screen = shape(
+        "Screen",
+        Kind::Frame,
+        json!({"y": 300., "width": 400., "height": 400.}),
+    );
+    let union = shape(
+        "Union",
+        Kind::Group,
+        json!({"shape": {"boolean": "subtract"}, "width": 40., "height": 40.}),
+    );
+    let big = shape("Big", Kind::Rectangle, json!({"width": 40., "height": 40.}));
+    let small = shape(
+        "Small",
+        Kind::Rectangle,
+        json!({"width": 10., "height": 10.}),
+    );
+    let design = design(vec![
+        (card, None),
+        (label, Some("Card")),
+        (copy, None),
+        (screen, None),
+        (icon, Some("Screen")),
+        (union, Some("Screen")),
+        (big, Some("Union")),
+        (small, Some("Union")),
+    ]);
+    let mut shared = Shared::new(design.clone());
+    let (_, offer) = shared.sync(None);
+    let layers: Vec<_> = offer
+        .edits
+        .iter()
+        .map(|edit| &edit.value["layer"])
+        .collect();
+    assert_eq!(layers.len(), 3);
+    assert_eq!(
+        (&layers[0]["type"], &layers[0]["component"]),
+        (&json!("FRAME"), &json!(true))
+    );
+    assert_eq!(
+        (&layers[1]["keeps"], &layers[1]["master"]),
+        (&json!("COPY"), &json!("Card"))
+    );
+    // What is in a copy belongs to its component.
+    assert!(layers[1]["children"][0]["id"].is_null());
+    let inside = &layers[2]["children"];
+    assert_eq!(
+        (&inside[0]["type"], &inside[0]["keeps"]),
+        (&json!("VECTOR"), &json!("ICON"))
+    );
+    assert_eq!(inside[0]["at"], json!([4., 4.]));
+    assert_eq!(inside[1]["type"], "DRAWING");
+    assert!(inside[1]["svg"].as_str().unwrap().contains("<svg"));
+
+    let (plan, rest) = shared.take(&offer);
+    assert!(
+        plan.commands.is_empty() && plan.clashes.is_empty(),
+        "{:?}",
+        plan.commands
+    );
+    assert!(rest.edits.is_empty(), "{:?}", rest.edits);
+    assert_eq!(
+        stays(&rest),
+        [
+            ("Copy", "a copy without its component in Figma"),
+            ("Union", "a drawing in Figma"),
+        ]
+    );
+    assert_eq!(shown(shared.engine.document()), shown(&design));
+    let notes = shared.sent().notes;
+    assert!(
+        !notes.iter().any(|note| note.contains("instances")),
+        "{notes:?}"
+    );
+
+    // Someone moves the copy in Figma.
+    let id = shared.figma[1]["id"].as_str().unwrap().to_owned();
+    shift(find(&mut shared.figma, &id).unwrap(), [30., 5.]);
+    let (plan, rest) = shared.sync(None);
+    assert!(plan.clashes.is_empty() && rest.edits.is_empty());
+    let copy = &shared.engine.document().nodes["Copy"];
+    assert_eq!((copy.kind, copy.x, copy.y), (Kind::Instance, 230., 5.));
+    assert_eq!(copy.master.as_deref(), Some("Card"));
+}
+
+/// People can send some frames and keep working on the others in Ink.
+#[test]
+fn only_the_chosen_frames_go_to_figma() {
+    let frame = |id: &str| shape(id, Kind::Frame, json!({"width": 80., "height": 60.}));
+    let mut shared = Shared::new(design(vec![(frame("Done"), None), (frame("Draft"), None)]));
+    shared.only = Some(["Done".to_owned()].into());
+    let (_, offer) = shared.sync(None);
+    let sent: Vec<_> = offer.edits.iter().map(|edit| edit.id.as_str()).collect();
+    assert_eq!(sent, ["Done"]);
+    let (_, rest) = shared.take(&offer);
+    assert!(rest.edits.is_empty() && rest.stays.is_empty(), "{rest:?}");
+
+    // What is new in a chosen frame follows, and a new frame waits for someone to choose it.
+    let new = |id: &str, parent: Option<&str>| Command::Create {
+        node: Node {
+            page_id: shared.page.clone(),
+            ..frame(id)
+        },
+        parent: parent.map(str::to_owned),
+        index: None,
+    };
+    let commands = vec![new("Button", Some("Done")), new("Other", None)];
+    apply(&mut shared.engine, "human", commands);
+    let (_, offer) = shared.sync(None);
+    let sent: Vec<_> = offer.edits.iter().map(|edit| edit.id.as_str()).collect();
+    assert_eq!(sent, ["Button"]);
+    assert!(offer.stays.is_empty());
+}
+
+/// What Figma has nothing like is listed, so nobody takes the page there for the whole design.
+#[test]
+fn what_figma_cannot_show_is_listed() {
+    let grid = shape(
+        "Grid",
+        Kind::Frame,
+        json!({"width": 80., "height": 60., "layout": {"direction": "grid", "gap": 4.}}),
+    );
+    let cell = shape(
+        "Cell",
+        Kind::Rectangle,
+        json!({"width": 20., "height": 20.}),
+    );
+    let mut shared = Shared::new(design(vec![(grid, None), (cell, Some("Grid"))]));
+    let (_, offer) = shared.sync(None);
+    assert!(offer.edits[0].value["layer"]["layout"].is_null());
+    let (plan, rest) = shared.take(&offer);
+    assert!(
+        plan.commands.is_empty() && rest.edits.is_empty(),
+        "{:?} {rest:?}",
+        plan.commands
+    );
+    assert_eq!(stays(&rest), [("Grid", "layout settings")]);
 }

@@ -38,6 +38,8 @@ use crate::{
 const PORT: u16 = 47615;
 const MAX_HEAD: u64 = 16 * 1024;
 const MAX_ASK: u64 = 4096;
+/// A file can have many pages, and each has a name of up to 256 bytes.
+const MAX_GIVE: u64 = 1024 * 1024;
 const MAX_DESIGN: u64 = 256 * 1024 * 1024;
 const MAX_VISITORS: usize = 8;
 /// How long the question in Ink stays.
@@ -437,6 +439,24 @@ fn answer(reader: &mut impl BufRead, shared: &Shared) -> Result<Value, Refusal> 
                 &body,
             )
         }
+        ("POST", "/give") => {
+            let Some(token) = head
+                .token
+                .as_ref()
+                .filter(|token| shared.pairing().admits(token))
+            else {
+                return refuse(401, "Connect to Ink first");
+            };
+            let token = token.to_owned();
+            let body = read_body(reader, &head, MAX_GIVE)?;
+            design::give(
+                &design::Sender {
+                    link: &shared.link,
+                    token,
+                },
+                &body,
+            )
+        }
         ("POST", "/wait") => {
             let Some(token) = head
                 .token
@@ -618,7 +638,7 @@ pub fn panel(s: &Ink) -> El {
             } else if pairing.token.is_some() {
                 vec![
                     note(t(
-                        "Figma is connected. Press Sync with Ink in the plugin to open a design here. Both stay the same while the plugin is open.",
+                        "Figma is connected. In the plugin, press Sync with Ink to open a design here, or Get from Ink to take the page on screen to Figma. Both stay the same while the plugin is open.",
                     )),
                     button("figma-stop", "Disconnect", stop),
                 ]

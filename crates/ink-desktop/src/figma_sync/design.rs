@@ -1,7 +1,7 @@
 //! Keeps the design that a Figma file goes to, so that sending again updates it.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     sync::{
@@ -12,12 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ink_model::Document;
+use ink_model::{Document, Page};
 use ink_owner::{Library, Place};
 use ink_pen::figma::{
+    full::{self, Given, Same},
     live::{self, Auto, Settled},
     merge::{self, Clash},
-    outgoing::{self, Offer, Scope},
+    outgoing::{self, FromInk, NEW, Offer, Scope},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -58,6 +59,19 @@ struct Linked {
     pages: BTreeMap<String, Document>,
     /// What both sides changed and nobody chose yet, by page.
     clashes: BTreeMap<String, Vec<Clash>>,
+    /// The pages that began in Ink.
+    #[serde(default)]
+    from_ink: BTreeMap<String, Born>,
+}
+
+/// What Ink remembers of a page that it gave to Figma.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Born {
+    /// The frames that someone chose to send, or none for the whole page.
+    only: Option<BTreeSet<String>>,
+    /// The new layers of the last answer, until Figma says what it made of them.
+    given: BTreeMap<String, Given>,
+    same: Same,
 }
 
 fn broken<T>(error: impl std::fmt::Display) -> Result<T, Refusal> {
@@ -74,7 +88,7 @@ pub struct Sender<'a> {
 /// the edits from Ink for the plugin to make. It sends the page again once it has, and that time
 /// says which ones Figma took.
 pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
-    let sent = live::import(body).map_err(|error| (422, error))?;
+    let mut sent = live::import(body).map_err(|error| (422, error))?;
     let _memory = memory();
     let answers = ANSWERS.load(Ordering::Acquire);
     let known = find(&sent.file).or_else(broken)?;
@@ -102,6 +116,8 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     let (mut linked, after, done) = match linked.zip(tab) {
         Some((mut linked, tab)) => {
             let before = linked.pages.remove(&page);
+            let mut born = linked.from_ink.remove(&page).unwrap_or_default();
+            full::restore(&mut sent.document, &sent.kept, before.as_ref(), &born.given);
             let after = merge::latest(before.as_ref(), &sent);
             let before = match (&sent.settled, before) {
                 (Some(settled), Some(before)) => {
@@ -109,7 +125,16 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
                 }
                 (_, before) => before,
             };
+            if let Some(settled) = &sent.settled {
+                let new = settled.done.iter().filter(|done| done.part == NEW);
+                let new = new.map(|done| done.id.as_str());
+                let same = full::pairs(&after, &born.given, new);
+                born.same.extend(same);
+                born.same.retain(|id, _| after.nodes.contains_key(id));
+            }
             let update = Update {
+                born: sent.is_from_ink.then(|| born.clone()),
+                kept: sent.kept,
                 before,
                 after: after.clone(),
                 open: linked.clashes.remove(&page).unwrap_or_default(),
@@ -126,7 +151,12 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
             let Some(done) = done.flatten() else {
                 return refuse(409, t("The design was closed. Sync again."));
             };
-            (linked, after, done.map_err(|error| (409, error))?)
+            let mut done = done.map_err(|error| (409, error))?;
+            if sent.is_from_ink {
+                born.given = std::mem::take(&mut done.offer.given);
+                linked.from_ink.insert(page.clone(), born);
+            }
+            (linked, after, done)
         }
         None => {
             let after = sent.document.clone();
@@ -136,6 +166,7 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
                 place: None,
                 pages: BTreeMap::new(),
                 clashes: BTreeMap::new(),
+                from_ink: BTreeMap::new(),
             };
             (linked, after, done)
         }
@@ -158,9 +189,160 @@ pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
     Ok(json!({
         "layers": layers, "notes": notes, "updated": is_update, "questions": questions,
         "changes": done.changes, "edits": done.offer.edits, "stays": done.offer.stays,
+        "images": done.offer.images,
         "design": design, "before": done.before, "revision": done.revision,
         "answers": answers,
     }))
+}
+
+/// Gives a Figma file the page on screen, or the frames selected on it. Nothing goes there yet: from
+/// now on the two belong together, and the next sync of that page brings everything.
+pub fn give(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
+    #[derive(Deserialize)]
+    struct Request {
+        #[serde(rename = "fileId")]
+        file: String,
+        /// Ink's IDs of the pages that are in the file.
+        pages: Vec<String>,
+    }
+    let Ok(Request { file, pages }) = serde_json::from_slice(body) else {
+        return refuse(400, "The request is incomplete");
+    };
+    if !live::is_file(&file) {
+        return refuse(400, "The Figma plugin didn’t say which file this is");
+    }
+    let _memory = memory();
+    let known = find(&file).or_else(broken)?;
+    let linked = match &known {
+        Some(path) => read(path).or_else(broken)?,
+        None => None,
+    };
+    let shown = ask(from, |s, reply| reply(Shown::new(s)))?.flatten();
+    let Some(shown) = shown else {
+        return refuse(409, t("Open a design in Ink first"));
+    };
+    if shown.is_empty {
+        return refuse(409, t("This page in Ink has no layers yet"));
+    }
+    let linked = match linked {
+        Some(linked) if linked.design != shown.design => match name(from, &linked)? {
+            Some(name) => {
+                return refuse(
+                    409,
+                    &tf(
+                        "This Figma file already goes with “{0}” in Ink. Open that design, or use another Figma file.",
+                        &[&name],
+                    ),
+                );
+            }
+            None => None,
+        },
+        linked => linked,
+    };
+    let mut linked = linked.unwrap_or_else(|| Linked {
+        design: shown.design.clone(),
+        place: shown.place.clone(),
+        pages: BTreeMap::new(),
+        clashes: BTreeMap::new(),
+        from_ink: BTreeMap::new(),
+    });
+    let Page { id, name } = shown.page;
+    let is_there = pages.contains(&id) && linked.pages.contains_key(&id);
+    if !is_there {
+        // Someone may have deleted it in Figma, and wants it back.
+        linked.from_ink.remove(&id);
+        linked.clashes.remove(&id);
+        let blank = Document {
+            pages: vec![Page {
+                id: id.clone(),
+                name: name.clone(),
+            }],
+            ..Document::default()
+        };
+        linked.pages.insert(id.clone(), blank);
+    }
+    let born = linked.from_ink.entry(id.clone()).or_default();
+    born.only = match (shown.chosen, born.only.take()) {
+        (None, _) => None,
+        // The others are in Figma already and stay there.
+        (Some(_), None) if is_there => None,
+        (Some(chosen), before) => Some(
+            chosen
+                .into_iter()
+                .chain(before.into_iter().flatten())
+                .collect(),
+        ),
+    };
+    write(&linked, &file, known.as_deref()).or_else(broken)?;
+    Ok(json!({ "page": id, "name": name, "isNew": !is_there }))
+}
+
+/// What someone in Ink is looking at.
+struct Shown {
+    design: String,
+    place: Option<Place>,
+    page: Page,
+    is_empty: bool,
+    /// The layers directly on the page that have something selected in them.
+    chosen: Option<Vec<String>>,
+}
+
+impl Shown {
+    fn new(s: &Ink) -> Option<Self> {
+        if s.at_home {
+            return None;
+        }
+        let document = s.full();
+        let page = document
+            .pages
+            .iter()
+            .find(|page| page.id == s.page_id)?
+            .clone();
+        let is_here = |id: &&String| {
+            let node = document.nodes.get(*id);
+            node.is_some_and(|node| node.page_id == page.id)
+        };
+        let roots: Vec<&String> = document.roots.iter().filter(is_here).collect();
+        let holds = |id: &&&String| {
+            let inside = merge::subtree(document, id);
+            // What is in an instance has the instance's ID first.
+            let own = |id: &String| id.split('/').next().is_some_and(|id| inside.contains(&id));
+            s.selection.iter().any(own)
+        };
+        let chosen: Vec<String> = roots
+            .iter()
+            .filter(holds)
+            .map(|id| (**id).clone())
+            .collect();
+        Some(Self {
+            design: document.id.clone(),
+            place: s.owner.status().place,
+            is_empty: roots.is_empty(),
+            chosen: (!chosen.is_empty()).then_some(chosen),
+            page,
+        })
+    }
+}
+
+/// What a design is called, or nothing when it is gone.
+fn name(from: &Sender, linked: &Linked) -> Result<Option<String>, Refusal> {
+    let (design, place) = (linked.design.clone(), linked.place.clone());
+    let found = ask(from, move |s, reply| {
+        let open = tabs::with_design(s, &design).map(|tab| tabs::title(s, tab).to_owned());
+        reply((open, s.library.clone().ok()));
+    })?;
+    let Some((open, library)) = found else {
+        return Ok(None);
+    };
+    if open.is_some() {
+        return Ok(open);
+    }
+    let Some((place, library)) = place.zip(library) else {
+        return Ok(None);
+    };
+    let entries = library.entries().or_else(broken)?;
+    let entry = entries.into_iter().find(|entry| entry.place == place);
+    Ok(entry.map(|entry| entry.name))
 }
 
 /// What the window made of a sync.
@@ -176,6 +358,9 @@ struct Done {
 }
 
 struct Update {
+    /// Only for a page that began in Ink.
+    born: Option<Born>,
+    kept: BTreeMap<String, String>,
     before: Option<Document>,
     after: Document,
     /// Questions about this page that nobody answered.
@@ -199,6 +384,8 @@ impl Update {
             return Err(t("Finish the edit in Ink first").into());
         }
         let Self {
+            born,
+            kept,
             before,
             after,
             open,
@@ -214,7 +401,13 @@ impl Update {
             s.reload();
         }
         let here = s.full().clone();
-        let plan = merge::plan(before.as_ref(), &after, &here)?;
+        let plan = match before.as_ref().zip(born.as_ref()) {
+            Some((before, born)) => {
+                let here = full::alike(&here, before, &born.same);
+                merge::plan(Some(before), &after, &here)?
+            }
+            None => merge::plan(before.as_ref(), &after, &here)?,
+        };
         let changes = plan.count();
         let (commands, mut clashes) = (plan.commands, plan.clashes);
         let is_changed = !commands.is_empty();
@@ -234,6 +427,11 @@ impl Update {
         let scope = Scope {
             layers: &layers,
             is_whole,
+            from_ink: born.as_ref().map(|born| FromInk {
+                same: &born.same,
+                kept: &kept,
+                only: born.only.as_ref(),
+            }),
         };
         let mut offer = outgoing::offer(&after, s.full(), &scope, &clashes)?;
         let mut sent = 0;
