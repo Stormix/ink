@@ -59,7 +59,7 @@ return { table, issues: Check(table) };
 
 ## Charts
 
-For a plain chart, run `execute` with `preset: "bar-chart"` or `"line-chart"` instead of `source`, and `inputs` such as `{ "values": "Mon 12, Tue 18, Wed 9", "color": "#0F766E" }`. `at` sets the place. The layers stay editable.
+For a plain chart, run `execute` with `preset: "bar-chart"`, `"line-chart"` or `"donut-chart"` instead of `source`, and `inputs` such as `{ "values": "Mon 12, Tue 18, Wed 9", "color": "#0F766E" }`. `at` sets the place. The layers stay editable.
 
 When the chart is the main thing on the screen, draw it yourself so that it belongs to the design:
 

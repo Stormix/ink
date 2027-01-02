@@ -17,6 +17,7 @@ A diagram answers one question. Write that question down first, and leave out ev
 | When? | Timeline with a true scale |
 | What contains what? | Nested frames |
 | How do these compare? | Table or small charts. The `bar-chart` and `line-chart` presets help |
+| How does a total split? | One divided bar, or the `donut-chart` preset for two to four parts |
 
 More than about twelve boxes is usually two diagrams: an overview and a detail.
 

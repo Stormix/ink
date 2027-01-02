@@ -19,7 +19,7 @@ macro_rules! presets {
 }
 
 pub const PRESETS: &[Preset] = presets! {
-    "Charts": "bar-chart" "Bar chart", "line-chart" "Line chart";
+    "Charts": "bar-chart" "Bar chart", "line-chart" "Line chart", "donut-chart" "Donut chart";
     "Diagrams": "flowchart" "Flow", "calendar" "Calendar month";
     "Patterns": "columns" "Columns", "dot-grid" "Dot grid", "radial-burst" "Radial burst", "waves" "Waves";
     "Styles": "color-ramp" "Color ramp", "type-scale" "Type scale";

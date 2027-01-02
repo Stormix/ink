@@ -8,7 +8,7 @@ use ink_engine::Engine;
 use ink_model::{DEFAULT_PAGE, Node};
 use ink_review::layout;
 use ink_scene::resolve;
-use ink_script::{Output, Request};
+use ink_script::{Output, PRESETS, Request};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::LazyLock};
 use tear_pbt::prelude::*;
@@ -203,4 +203,58 @@ fn read_back_before_another_edit(size: u8, more: bool) {
     let actual: Value = serde_json::from_str(output.result.as_str().unwrap()).unwrap();
     let family = if more { "monospace" } else { "serif" };
     prop_assert_eq!(actual, json!([size, "serif", "a", family, size]));
+}
+
+/// A donut chart draws a slice for each value above zero and a legend row for every value. It
+/// stops with a reason when the values have no shares.
+#[tear_pbt::test]
+fn donut_chart_draws_shares_or_explains(values: Vec<u8>, negative: bool, own: bool) {
+    let mut engine = Engine::new(board()).unwrap();
+    let preset = PRESETS.iter().find(|p| p.id == "donut-chart").unwrap();
+    // Most generated lists are longer than the limit, so keep them close to it.
+    let values = &values[..values.len().min(12)];
+    let mut entries: Vec<String> = (values.iter().enumerate())
+        .map(|(i, value)| format!("Part-{i} {value}"))
+        .collect();
+    if negative {
+        entries.push("Loss -1".into());
+    }
+    let mut request = request(&engine, preset.source);
+    request.inputs = [("values".into(), json!(entries.join(", ")))].into();
+    if own {
+        let colors: Vec<String> = (0..values.len()).map(|i| format!("#0000{i:02X}")).collect();
+        request
+            .inputs
+            .insert("colors".into(), json!(colors.join(" ")));
+    }
+    let output = ink_script::run(request);
+    let problem = if negative {
+        Some("“Loss -1” is negative")
+    } else if values.is_empty() {
+        Some("at least one value")
+    } else if values.len() > 10 {
+        Some("up to 10 values")
+    } else if values.iter().all(|value| *value == 0) {
+        Some("add up to zero")
+    } else {
+        None
+    };
+    if let Some(problem) = problem {
+        let message = output.unwrap_err().message;
+        prop_assert!(message.contains(problem), "{message}");
+    } else {
+        let edit = batch("edit".into(), 0, output.unwrap().commands);
+        engine.apply_on(DEFAULT_PAGE, edit).unwrap();
+        let nodes = &engine.document().nodes;
+        let named = |name: &str| nodes.values().find(|node| node.name == name);
+        for (i, value) in values.iter().enumerate() {
+            let slice = named(&format!("Part-{i}"));
+            prop_assert_eq!(slice.is_some(), *value > 0);
+            prop_assert!(named(&format!("Part-{i} legend")).is_some());
+            if let (true, Some(slice)) = (own, slice) {
+                let fill = json!(slice.fill).to_string().to_uppercase();
+                prop_assert!(fill.contains(&format!("#0000{i:02X}")), "{fill}");
+            }
+        }
+    }
 }
