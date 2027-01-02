@@ -133,16 +133,46 @@ Use [Ink 0.3.2 or later](https://ink.stormix.dev/docs/install/) and Figma deskto
 
 1. [Download the Figma plugin ZIP](https://github.com/stormixlabs/ink/releases/latest/download/Ink-Figma-Plugin.zip) and extract it. Keep `manifest.json` and the `dist` folder together.
 2. Open a design in Figma, choose **Plugins → Development → Import plugin from manifest** and select the extracted `manifest.json`.
-3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Send to Ink**.
+3. Open Ink. In Figma, select layers or clear the selection for the whole page. Choose **Plugins → Development → Ink**, then **Sync with Ink**.
 4. The first time, both windows show a number. Choose **Allow** in Ink only if the numbers match.
 
-The first time opens a new design. After that, **Send to Ink** updates the same one, also when it is closed or was saved somewhere else. Every page of the Figma file goes to its own page. Nothing goes back to Figma. If the design is gone from Home, the plugin starts a new one.
+The first time opens a new design. From then on both sides stay the same by themselves, for as long as the plugin window is open. An edit in Figma reaches Ink about half a second after it ends, and an edit in Ink, also by an agent, goes back as soon. Choose **Pause** to keep edits on their own side. **Sync with Ink** brings both sides up to date again, also when the design is closed or was saved somewhere else. Every page of the Figma file goes to its own page. If the design is gone from Home, the plugin starts a new one.
+
+The plugin follows the page that you synced, also when you go to another one. To follow that one instead, choose **Pause** and sync there. Figma ends plugins with their file, so the file has to stay open too. If Ink closes, the plugin waits until it is back. If only the design is closed, the plugin stops and says so.
+
+What comes by itself never ends what you are typing or dragging in Ink, and never brings another design to the front. It is a **Live edit** by **Figma** in the history. Undo reaches it, like an agent’s edit.
 
 With layers selected, the plugin sends the whole frames around them and leaves the rest of the page as it was. Frames that are gone from the page in Figma go in Ink too.
 
-An update adds what changed in Figma since the last one, as one step to undo. Work done in Ink stays. If both sides changed the same property, or one deleted a layer that the other changed, Ink keeps what it has and asks. **Review** in the message, or in the import panel, lists each one with both versions. Whatever you leave for later comes up again with the next update.
+Simple edits made in Ink go back to Figma in the same sync, as one step to undo there:
+
+- words, and plain fill and stroke colors
+- size and position
+- gaps and padding in auto layout
+- new frames, rectangles, ellipses and text, with their name, size, plain fills, corner radius, font and auto layout
+
+Everything else stays in Ink and as it was in Figma, such as effects, gradients, images, fonts of existing layers, new names, deleted layers and layers that moved to another frame. The plugin and Ink’s import panel list it by layer. A layer that someone changes in Figma during the sync is left alone until the next one. Undoing an update in Ink is an edit too, so the next sync takes simple parts of it back to Figma.
+
+An update adds what changed in Figma since the last one, as one step to undo. Work done in Ink stays. If both sides changed the same property, or one deleted a layer that the other changed, Ink keeps what it has and asks. **Review** in the message, or in the import panel, lists each one with both versions. The message stays until you answer or dismiss it. Whatever you leave for later comes up again when something else changes on both sides, or when you press **Sync with Ink**.
 
 A copy of a Figma file updates the same design as the original, because Figma copies the plugin's name for the file too.
+
+### Get from Ink
+
+**Get from Ink** in the plugin takes the page on screen in Ink to Figma as editable layers. Select frames in Ink first to take only those. It fills the current Figma page if that is empty and makes a new one otherwise. After that the page syncs like any other, and getting it again updates the same Figma page. One Figma file goes with one design in Ink.
+
+| In Ink | In Figma |
+| --- | --- |
+| Frames, rows, columns and wrapping rows | Frames with auto layout, sizing and limits |
+| Text, styled words, bullets and numbers | Live text |
+| Paths and icons | Vectors, in a frame when there is room around them |
+| Fills, gradients, images, strokes, corners, shadows and blurs | The same |
+| Components | Components |
+| Instances that differ only in words, fills and what shows | Instances |
+| Other instances | Frames with the same layers |
+| Combined shapes, masks, text on a path and effects that Figma lacks | Drawings made of vectors |
+
+Grids arrive without auto layout, with every layer in its place. A component has to be on the same page as its instances. Text in a font that Figma doesn’t have shows in Inter or the nearest weight. The plugin and Ink’s import panel list all of this by layer. Icons, instances and drawings stay what they are in Ink when they come back: only their name, place, size and whether they show follow Figma.
 
 To build [the plugin](../apps/figma-plugin) from source, run `pnpm install --frozen-lockfile` and `pnpm --filter @ink/figma-plugin check` at the repository root. In step 2, select `apps/figma-plugin/manifest.json`.
 

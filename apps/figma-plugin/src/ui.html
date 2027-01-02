@@ -17,7 +17,7 @@
       #title { font-weight: 600; font-size: 13px; line-height: 20px; }
       #title.error { color: var(--figma-color-text-danger, #dc3412); }
       #number { margin-top: 8px; font: 600 32px/40px Inter, system-ui, sans-serif; }
-      #hint { margin-top: 4px; color: var(--figma-color-text-secondary, #757575); }
+      #hint, #more { margin-top: 4px; color: var(--figma-color-text-secondary, #757575); }
       button {
         width: 100%;
         margin-top: 12px;
@@ -29,9 +29,14 @@
         font: inherit;
         font-weight: 500;
       }
+      button + button { margin-top: 8px; }
       button:disabled { opacity: 0.4; }
+      button.quiet {
+        color: var(--figma-color-text, #1e1e1e);
+        background: var(--figma-color-bg-secondary, #f5f5f5);
+      }
       :focus-visible { outline: 2px solid var(--figma-color-border-selected, #0d99ff); outline-offset: 1px; }
-      #notes {
+      ul {
         display: grid;
         gap: 4px;
         max-height: 80px;
@@ -47,8 +52,11 @@
     <p id="title" role="status"></p>
     <p id="number"></p>
     <p id="hint"></p>
+    <ul id="stays"></ul>
+    <p id="more"></p>
     <ul id="notes"></ul>
-    <button id="send" type="button">Send to Ink</button>
+    <button id="send" type="button">Sync with Ink</button>
+    <button id="get" class="quiet" type="button">Get from Ink</button>
     <!-- script -->
   </body>
 </html>

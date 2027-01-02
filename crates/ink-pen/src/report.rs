@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Collects one line per kind of loss, with the layers it affects. Missing content comes first,
 /// since a notice may only have room for one line.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Report(BTreeMap<(Weight, String), BTreeSet<String>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

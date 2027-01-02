@@ -4,17 +4,54 @@
 //! is applied. Where both sides changed the same thing, or one deleted what the other changed, Ink
 //! keeps what it has and a [`Clash`] says what taking the other version would do.
 
-use super::{live::Sent, tree};
-use ink_model::{Command, Document, Kind, Node, Patch, SECTIONS};
+use super::{
+    live::Sent,
+    outgoing::{adopt, same_fills},
+    tree::{self, Tree},
+};
+use ink_model::{Command, Document, Kind, Node, Patch, SECTIONS, Sizing};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, to_value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// What bringing in a page does, and what it leaves for a person to decide.
 #[derive(Default)]
 pub struct Plan {
     pub commands: Vec<Command>,
     pub clashes: Vec<Clash>,
+}
+
+impl Plan {
+    /// How many layers it changes, not counting what is inside new ones.
+    pub fn count(&self) -> usize {
+        let mut new = BTreeSet::new();
+        let mut found = BTreeSet::new();
+        for command in &self.commands {
+            let id = match command {
+                Command::Create { node, parent, .. } => {
+                    let is_inside = parent.as_ref().is_some_and(|parent| new.contains(parent));
+                    new.insert(&node.id);
+                    if is_inside {
+                        continue;
+                    }
+                    &node.id
+                }
+                Command::Update { id, .. }
+                | Command::Delete { id }
+                | Command::Reparent { id, .. }
+                | Command::Reorder { id, .. }
+                | Command::RenamePage { id, .. }
+                | Command::MakeComponent { id }
+                | Command::UnmakeComponent { id } => id,
+                _ => continue,
+            };
+            found.insert(id);
+        }
+        found.len()
+    }
 }
 
 /// Something that both sides changed since the last time.
@@ -137,7 +174,8 @@ pub fn is_open(clash: &Clash, before: &Document, after: &Document, here: &Docume
     }
 }
 
-fn subtree<'a>(document: &'a Document, root: &'a str) -> Vec<&'a str> {
+/// A layer and everything in it.
+pub fn subtree<'a>(document: &'a Document, root: &'a str) -> Vec<&'a str> {
     let mut found = vec![];
     let mut stack = vec![root];
     while let Some(id) = stack.pop() {
@@ -149,7 +187,7 @@ fn subtree<'a>(document: &'a Document, root: &'a str) -> Vec<&'a str> {
     found
 }
 
-type Parent = Option<String>;
+pub(super) type Parent = Option<String>;
 
 fn roots<'a>(document: &'a Document, page: &str) -> impl Iterator<Item = &'a String> {
     let on_page = move |id: &&String| {
@@ -175,7 +213,7 @@ fn parents(document: &Document, page: &str) -> BTreeMap<String, Parent> {
     found
 }
 
-fn members<'a>(document: &'a Document, parent: &Parent) -> &'a [String] {
+pub(super) fn members<'a>(document: &'a Document, parent: &Parent) -> &'a [String] {
     match parent {
         None => &document.roots,
         Some(id) => document.nodes.get(id).map_or(&[], |node| &node.children),
@@ -189,6 +227,18 @@ pub fn plan(before: Option<&Document>, after: &Document, here: &Document) -> Res
     let shown = here.pages.iter().find(|shown| shown.id == page.id);
     // Whoever deleted the page in Ink and sends it again wants it back.
     let before = before.filter(|_| shown.is_some());
+    // Figma may have a layer from Ink although nobody heard that it took it. Its version is then
+    // the last one, and whatever Ink has beyond that stays.
+    let own = parents(here, &page.id);
+    let mut known = before.map(Cow::Borrowed);
+    if let Some(known) = &mut known {
+        for id in after.nodes.keys().filter(|id| own.contains_key(*id)) {
+            if !known.nodes.contains_key(id) {
+                adopt(known.to_mut(), after, id);
+            }
+        }
+    }
+    let before = known.as_deref();
     let mut out = vec![];
     let mut clashes = vec![];
     match shown {
@@ -234,7 +284,7 @@ pub fn plan(before: Option<&Document>, after: &Document, here: &Document) -> Res
         before,
         after,
         was: before.map(|before| parents(before, &page.id)),
-        parents: parents(here, &page.id),
+        parents: own,
         lists: BTreeMap::new(),
         replaced: BTreeSet::new(),
         kept: BTreeSet::new(),
@@ -510,6 +560,11 @@ impl Merge<'_> {
             .before
             .map(|before| tree::moved(before, self.after, here))
             .unwrap_or_default();
+        let trees = self.before.map(Tree::new).zip(Some(Tree::new(here)));
+        let is_moved = |id: &str| {
+            let trees = trees.as_ref();
+            trees.is_some_and(|(last, own)| last.is_moved(own, id))
+        };
         for (id, node) in &self.after.nodes {
             let Some(own) = here.nodes.get(id) else {
                 continue;
@@ -546,7 +601,7 @@ impl Merge<'_> {
                 // Taking them over would send them back changed, again and again.
                 patch.retain(|key, _| !SPOT.contains(&key.as_str()));
             }
-            self.settle(&last, own, patch);
+            self.settle(&last, own, patch, is_moved(&id));
         }
         for (id, patch) in places {
             if let Some(own) = here.nodes.get(&id)
@@ -555,15 +610,23 @@ impl Merge<'_> {
                 && !self.replaced.contains(&id)
             {
                 let last = self.last(&id).unwrap_or(own).clone();
-                self.settle(&last, own, patch);
+                self.settle(&last, own, patch, is_moved(&id));
             }
         }
     }
 
     /// Applies what only Figma changed, and asks about what someone changed in Ink too.
-    fn settle(&mut self, last: &Node, own: &Node, mut patch: Patch) {
+    fn settle(&mut self, last: &Node, own: &Node, mut patch: Patch, is_moved: bool) {
         let (last_value, own_value) = (value(last), value(own));
-        let is_changed = |path: &str| at(&last_value, path) != at(&own_value, path);
+        let is_changed = |path: &str| {
+            // Only someone who sets a size has chosen it.
+            let is_chosen = match path {
+                "width" => own.width_mode == Sizing::Fixed,
+                "height" => own.height_mode == Sizing::Fixed,
+                _ => true,
+            };
+            is_chosen && !near(at(&last_value, path), at(&own_value, path))
+        };
         let mut parts: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for path in paths(&patch) {
             parts.entry(part(&path)).or_default().push(path);
@@ -571,6 +634,9 @@ impl Merge<'_> {
         let mut clashing = parts.clone();
         clashing.retain(|name, changed| {
             match PARTS.iter().find(|(part, _)| part == name) {
+                Some(("position", _)) => is_moved,
+                Some(("size", _)) if own.kind == Kind::Group => is_moved,
+                Some(("fill", _)) => !same_fills(last, own),
                 Some((_, all)) => all.iter().any(|path| is_changed(path)),
                 // Each side can set other parts of a layout.
                 None if name == "layout" => {
@@ -695,7 +761,7 @@ const PARTS: [(&str, &[&str]); 8] = [
     ("path", &["path", "even_odd", "view_box"]),
 ];
 
-fn part(path: &str) -> String {
+pub(super) fn part(path: &str) -> String {
     let known = PARTS.iter().find(|(_, paths)| paths.contains(&path));
     known.map_or(path, |(part, _)| part).to_owned()
 }
@@ -713,7 +779,7 @@ fn paths(patch: &Patch) -> Vec<String> {
     found
 }
 
-fn at<'a>(node: &'a Value, path: &str) -> &'a Value {
+pub(super) fn at<'a>(node: &'a Value, path: &str) -> &'a Value {
     match path.split_once('.') {
         Some((section, key)) => &node[section][key],
         None => &node[path],
@@ -737,9 +803,50 @@ fn take(from: &mut Patch, to: &mut Patch, path: &str) {
     }
 }
 
-fn value(node: &Node) -> Value {
+pub(super) fn value(node: &Node) -> Value {
     // Every layer has a form in JSON, because documents are saved that way.
     to_value(node).unwrap_or_default()
+}
+
+/// Whether two values are the same apart from rounding, which Figma and Ink do differently.
+pub(super) fn near(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(one), Value::Number(other)) => match (one.as_f64(), other.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() <= 2e-3 + 1e-6 * a.abs().max(b.abs()),
+            _ => a == b,
+        },
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            let is_near = |(key, a): (&String, &Value)| b.get(key).is_some_and(|b| near(a, b));
+            a.len() == b.len() && a.iter().all(is_near)
+        }
+        _ => a == b,
+    }
+}
+
+/// `to` with some properties from `from`.
+pub(super) fn copy(paths: &[&str], from: &Node, to: &Node) -> Node {
+    let (source, mut target) = (value(from), value(to));
+    for path in paths {
+        let (section, key) = path.split_once('.').unwrap_or(("", path));
+        let (source, target) = if section.is_empty() {
+            (&source, &mut target)
+        } else {
+            (&source[section], &mut target[section])
+        };
+        let Some(target) = target.as_object_mut() else {
+            continue;
+        };
+        // Settings are left out while they have their usual value.
+        match source.get(key) {
+            Some(value) => target.insert(key.into(), value.clone()),
+            None => target.remove(key),
+        };
+    }
+    // Both halves are layers already, so their mix reads like one.
+    serde_json::from_value(target).unwrap_or_else(|_| to.clone())
 }
 
 /// Whether two versions of a layer are the same, on whatever page.

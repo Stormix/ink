@@ -1,3 +1,5 @@
+import { inkId, inkKind } from "./names";
+
 // Reports layers in the plugin API's own terms. Ink decides what to make of them, in
 // crates/ink-pen/src/figma/live.rs.
 
@@ -11,7 +13,20 @@ export class Reader {
 
   read(node: SceneNode): object {
     return {
+      ...this.own(node),
+      // A boolean group arrives as its combined outline.
+      ...("children" in node && node.type !== "BOOLEAN_OPERATION"
+        ? { children: node.children.map((child) => this.read(child)) }
+        : {}),
+    };
+  }
+
+  /** A layer without what is inside it. */
+  own(node: SceneNode): object {
+    return {
       id: node.id,
+      ink: inkId(node),
+      keeps: inkKind(node),
       name: node.name,
       type: node.type,
       visible: node.visible,
@@ -25,10 +40,6 @@ export class Reader {
       ...layout(node),
       ...place(node),
       ...(node.type === "TEXT" ? { text: this.text(node) } : {}),
-      // A boolean group arrives as its combined outline.
-      ...("children" in node && node.type !== "BOOLEAN_OPERATION"
-        ? { children: node.children.map((child) => this.read(child)) }
-        : {}),
     };
   }
 
